@@ -1,0 +1,334 @@
+{
+  "tool_latency_slope_s_per_tool": 10.63,
+  "tool_latency_pearson_r": 0.891,
+  "commands": {
+    "total": 63,
+    "voice": 55,
+    "typed": 8,
+    "done": 54,
+    "failed": 8,
+    "stopped": 1,
+    "undo_pushed": 51,
+    "voice_3stage_n": 44,
+    "latency_groups_voice_3stage": {
+      "Exact Edits (\u2264200 ch)": {
+        "n": 21,
+        "stt_med_s": 0.84,
+        "refine_med_s": 3.19,
+        "edit_med_s": 13.25,
+        "total_med_s": 20.02,
+        "total_iqr_s": [
+          13.84,
+          33.21
+        ],
+        "edit_p90_s": 41.81,
+        "tools_med": 1
+      },
+      "Unity Host (Voice)": {
+        "n": 8,
+        "stt_med_s": 1.25,
+        "refine_med_s": 4.19,
+        "edit_med_s": 18.77,
+        "total_med_s": 27.38,
+        "total_iqr_s": [
+          20.52,
+          48.32
+        ],
+        "edit_p90_s": 127.26,
+        "tools_med": 3.0
+      },
+      "Claude Opus 5.5": {
+        "n": 27,
+        "stt_med_s": 1.3,
+        "refine_med_s": 5.21,
+        "edit_med_s": 23.78,
+        "total_med_s": 33.53,
+        "total_iqr_s": [
+          14.91,
+          86.59
+        ],
+        "edit_p90_s": 200.24,
+        "tools_med": 4
+      },
+      "All Voice (3-Stage)": {
+        "n": 44,
+        "stt_med_s": 1.16,
+        "refine_med_s": 5.53,
+        "edit_med_s": 33.89,
+        "total_med_s": 42.01,
+        "total_iqr_s": [
+          19.18,
+          107.72
+        ],
+        "edit_p90_s": 259.86,
+        "tools_med": 4.0
+      },
+      "Blender Host (Voice)": {
+        "n": 36,
+        "stt_med_s": 1.16,
+        "refine_med_s": 5.88,
+        "edit_med_s": 40.63,
+        "total_med_s": 48.09,
+        "total_iqr_s": [
+          19.18,
+          161.92
+        ],
+        "edit_p90_s": 261.62,
+        "tools_med": 4.0
+      },
+      "Generative Builds (>200 ch)": {
+        "n": 23,
+        "stt_med_s": 1.46,
+        "refine_med_s": 7.42,
+        "edit_med_s": 83.17,
+        "total_med_s": 90.65,
+        "total_iqr_s": [
+          44.04,
+          238.94
+        ],
+        "edit_p90_s": 287.85,
+        "tools_med": 8
+      },
+      "DeepSeek Flash": {
+        "n": 13,
+        "stt_med_s": 0.87,
+        "refine_med_s": 8.11,
+        "edit_med_s": 145.66,
+        "total_med_s": 158.94,
+        "total_iqr_s": [
+          31.71,
+          258.71
+        ],
+        "edit_p90_s": 287.85,
+        "tools_med": 12
+      }
+    },
+    "top_tools": {
+      "execute_blender_code": 409,
+      "execute_csharp": 83,
+      "get_screenshot_of_area_as_image": 26,
+      "capture_scene_view": 25,
+      "read_console": 19,
+      "get_compile_status": 11,
+      "get_objects_summary": 10,
+      "write_script": 7,
+      "get_blendfile_summary_datablocks": 6,
+      "jump_to_view3d_object_by_name": 5
+    }
+  },
+  "gaze_ablation_strict_cv": {
+    "screen_width_cm": 29.05,
+    "train_rows": 326,
+    "test_rows": 183,
+    "dot_frames": {
+      "frames": 720,
+      "no_face": 106,
+      "half_read": 0,
+      "shut": 105,
+      "errors": 0
+    },
+    "valid_face_frames": 509,
+    "head_distance_cm_med": 27.92,
+    "head_yaw_deg_range": [
+      -0.76,
+      5.67
+    ],
+    "models": [
+      {
+        "label": "Center\nBaseline",
+        "med_2d": 30.000000000000004,
+        "med_x": 30.0,
+        "med_y": 30.0,
+        "p90": 42.42640687119285,
+        "cv_alpha_share": null,
+        "cv_med": null
+      },
+      {
+        "label": "Iris Only\n(No Yaw)",
+        "med_2d": 18.34117627970528,
+        "med_x": 14.063536701336405,
+        "med_y": 10.345287382659391,
+        "p90": 41.01984307240416,
+        "cv_alpha_share": 0.001,
+        "cv_med": 20.38
+      },
+      {
+        "label": "Iris Only\n+ Yaw*",
+        "med_2d": 17.768547759128218,
+        "med_x": 12.92935474691318,
+        "med_y": 10.345287382659391,
+        "p90": 40.21661503701942,
+        "cv_alpha_share": 0.001,
+        "cv_med": 20.87
+      },
+      {
+        "label": "Iris + Lids\n(No Yaw)",
+        "med_2d": 17.13441459903466,
+        "med_x": 12.364918227113419,
+        "med_y": 9.39287145438859,
+        "p90": 39.91463757576865,
+        "cv_alpha_share": 0.01,
+        "cv_med": 20.94
+      },
+      {
+        "label": "Iris + Lids\n+ Yaw",
+        "med_2d": 16.01880637910777,
+        "med_x": 11.165468698294434,
+        "med_y": 9.39287145438859,
+        "p90": 38.68655208467611,
+        "cv_alpha_share": 0.01,
+        "cv_med": 21.44
+      },
+      {
+        "label": "Curved\n+ Yaw",
+        "med_2d": 17.473577315895987,
+        "med_x": 10.958316883667163,
+        "med_y": 10.023193377482603,
+        "p90": 36.007783442422266,
+        "cv_alpha_share": 0.1,
+        "cv_med": 22.11
+      }
+    ],
+    "held_out_dots": [
+      {
+        "target": [
+          0.2,
+          0.2
+        ],
+        "pred_med": [
+          0.179,
+          0.273
+        ],
+        "err_pct": 7.57
+      },
+      {
+        "target": [
+          0.2,
+          0.5
+        ],
+        "pred_med": [
+          0.393,
+          0.385
+        ],
+        "err_pct": 22.45
+      },
+      {
+        "target": [
+          0.2,
+          0.8
+        ],
+        "pred_med": [
+          0.322,
+          0.748
+        ],
+        "err_pct": 13.27
+      },
+      {
+        "target": [
+          0.5,
+          0.2
+        ],
+        "pred_med": [
+          0.514,
+          0.183
+        ],
+        "err_pct": 2.21
+      },
+      {
+        "target": [
+          0.5,
+          0.8
+        ],
+        "pred_med": [
+          0.302,
+          0.505
+        ],
+        "err_pct": 35.47
+      },
+      {
+        "target": [
+          0.8,
+          0.2
+        ],
+        "pred_med": [
+          0.887,
+          0.102
+        ],
+        "err_pct": 13.08
+      },
+      {
+        "target": [
+          0.8,
+          0.5
+        ],
+        "pred_med": [
+          0.592,
+          0.296
+        ],
+        "err_pct": 29.18
+      },
+      {
+        "target": [
+          0.8,
+          0.8
+        ],
+        "pred_med": [
+          0.614,
+          0.615
+        ],
+        "err_pct": 26.26
+      }
+    ]
+  },
+  "grounding_algorithm": {
+    "rays": 24,
+    "confident_score": 0.6,
+    "confident_gap": 0.25,
+    "lone_guess_floor": 0.2,
+    "mesh_spike_s4_24rays": {
+      "naive_correct": 2,
+      "cage_bvh_correct": 19,
+      "adopted_correct": 24,
+      "total": 24
+    }
+  },
+  "engineering_scale": {
+    "total_loc": 22470,
+    "subsystems": {
+      "Control Center, OS & ML-Agents Core (Py)": 5856,
+      "Voice Loop, Grounding & Brains (Py + Prompts)": 5254,
+      "Component Drivers (Host / Gaze / Audio)": 3469,
+      "Dashboard Frontend (JS / CSS / HTML)": 3343,
+      "Unity Desktop & VR Bridge Package (C#)": 2892,
+      "Blender Bridge Add-on (Python bpy)": 1656
+    },
+    "total_tests": 2196,
+    "test_files": 52,
+    "test_domains": {
+      "Voice Loop, Grounding & Viewport Pictures": {
+        "tests": 584,
+        "files": 9
+      },
+      "Dashboard UI, Server & OS Infrastructure": {
+        "tests": 479,
+        "files": 18
+      },
+      "Webcam Gaze Model, Worker & Tracker": {
+        "tests": 478,
+        "files": 6
+      },
+      "Unity Desktop, VR & ML-Agents": {
+        "tests": 397,
+        "files": 9
+      },
+      "Blender Bridge & MCP Integration": {
+        "tests": 183,
+        "files": 5
+      },
+      "Brains & OpenAI-Compat API Providers": {
+        "tests": 75,
+        "files": 5
+      }
+    }
+  }
+}

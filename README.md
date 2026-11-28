@@ -370,6 +370,26 @@ The default data root is `~/Library/Application Support/GazeVoice` on macOS and 
 - **Save often:** Blender's MCP server runs AI-written Python inside Blender without guards.
 - **Personal use:** running on your own Claude login is fine for you. Anthropic doesn't allow products for other people to use claude.ai logins without approval.
 
+## Research figures & automated A/B benchmarks
+
+LaTeX-ready architecture diagrams (`fig01`–`fig03`) and quantitative engineering charts (`fig04`–`fig07`) live in [docs/report_figures/](docs/report_figures/README.md) as vector `.pdf`, 300-DPI `.png`, and `.svg` files.
+
+To run the automated, zero-human-interference live-host A/B benchmarks (**Without vs. With Refiner**, **Roslyn `execute_csharp` vs. `write_script` domain reload**, and **Gaze-Grounded vs. Selection-Only Focus**) and automatically render LaTeX figures (`fig08`–`fig11`), open an isolated Unity project with the GazeVoice Bridge package (`127.0.0.1:9878`) and run one command:
+
+**Windows (PowerShell):**
+
+```powershell
+& "$env:LOCALAPPDATA\GazeVoice\venvs\gaze\Scripts\python.exe" docs/report_figures/benchmarks/run_live_ab_benchmarks.py --host unity
+```
+
+**macOS:**
+
+```bash
+~/Library/"Application Support"/GazeVoice/venvs/gaze/bin/python3 docs/report_figures/benchmarks/run_live_ab_benchmarks.py --host unity
+```
+
+Optional flags: `--reps 1` for a quick smoke run, `--experiments csharp` for the zero-token C# vs. domain-reload benchmark only, `--backends claude,deepseek` to compare multiple configured brains, or `--plot-only <path/to/ab_results.json>` to re-plot saved results. See [docs/report_figures/benchmarks/README.md](docs/report_figures/benchmarks/README.md) for details.
+
 ## Develop
 
 ```bash
@@ -384,5 +404,6 @@ python3 -m unittest discover -s tests -t . -v
 | `gazevoice/server/static/` | The dashboard: plain HTML, CSS and JS |
 | `blender_addon/gazevoice_bridge/` | Our Blender add-on |
 | `unity_package/` | Unity Editor package and the matching local bridge protocol |
+| `docs/report_figures/` | LaTeX-ready architecture diagrams, quantitative charts, and automated live-host A/B benchmarks |
 | `DESIGN.md` | The dashboard's visual system |
 | `PRODUCT.md` | What the product is for |
