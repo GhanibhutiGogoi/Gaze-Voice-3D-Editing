@@ -22,6 +22,8 @@ from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.gridspec as gridspec
+import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -72,11 +74,274 @@ def save_all(fig, out_dir: Path, stem: str):
 
 
 # =============================================================================
-# FIG 08: With Refiner vs. Without Refiner
+# FIG 08 & 08b: With Refiner vs. Without Refiner — 3D Asset Quality Assessment
 # =============================================================================
-def plot_refiner(trials: list[dict], out_dir: Path, md_lines: list[str]):
+_DIM_SPECS = [
+    ("geometry", "Geometry &\nDetail"),
+    ("materials", "Materials &\nPBR Craft"),
+    ("hierarchy", "Hierarchy &\nNaming"),
+    ("scale_grounding", "Scale &\nGrounding"),
+    ("functional", "Functional\nSpec"),
+]
+
+
+def _pick_representative_trial(rows: list[dict], base_dir: Path) -> dict | None:
+    """Choose the best-rendered trial (preferring rep=1 with an existing PNG, else highest quality)."""
+    if not rows:
+        return None
+    with_img = [r for r in rows if r.get("render_path") and (base_dir / r["render_path"]).exists()]
+    pool = with_img or rows
+    pool_sorted = sorted(pool, key=lambda r: (r.get("rep", 99), -float(r.get("quality_score", 0.0))))
+    return pool_sorted[0]
+
+
+def _plot_refiner_visual_gallery(sub: list[dict], res_dir: Path, out_dir: Path, md_lines: list[str]) -> None:
+    """Render side-by-side Unity studio screenshots (Without Refiner vs. With Refiner)."""
+    task_ids = list(dict.fromkeys(t["task_id"] for t in sub))
+    pairs = []
+    for tid in task_ids:
+        no_rows = [t for t in sub if t["task_id"] == tid and t["condition"] == "without_refiner"]
+        yes_rows = [t for t in sub if t["task_id"] == tid and t["condition"] == "with_refiner"]
+        t_no = _pick_representative_trial(no_rows, res_dir)
+        t_yes = _pick_representative_trial(yes_rows, res_dir)
+        p_no = (res_dir / t_no["render_path"]) if (t_no and t_no.get("render_path")) else None
+        p_yes = (res_dir / t_yes["render_path"]) if (t_yes and t_yes.get("render_path")) else None
+        if (p_no and p_no.exists()) or (p_yes and p_yes.exists()):
+            label = (t_yes or t_no).get("asset_label") or tid
+            heard = (t_yes or t_no).get("heard") or ""
+            pairs.append((tid, label, heard, t_no, p_no, t_yes, p_yes))
+
+    if not pairs:
+        return
+
+    pair_cols = 2 if len(pairs) >= 4 else 1
+    n_rows = int(np.ceil(len(pairs) / pair_cols))
+    fig_w = 13.4 if pair_cols == 2 else 7.2
+    fig_h = max(3.4, n_rows * 2.95)
+    fig = plt.figure(figsize=(fig_w, fig_h))
+
+    outer = gridspec.GridSpec(n_rows, pair_cols, figure=fig, wspace=0.14, hspace=0.34)
+
+    md_lines.append("#### Live Unity Studio Renders (`fig08b_refiner_visual_gallery.pdf`)\n")
+    md_lines.append("| Asset | Spoken Prompt | Without Refiner | With Refiner |")
+    md_lines.append("|---|---|---|---|")
+
+    for idx, (tid, label, heard, t_no, p_no, t_yes, p_yes) in enumerate(pairs):
+        r_idx, c_idx = divmod(idx, pair_cols)
+        inner = gridspec.GridSpecFromSubplotSpec(1, 2, subplot_spec=outer[r_idx, c_idx], wspace=0.06)
+
+        # Shared pair header positioned cleanly above the two side-by-side renders
+        ax_left = fig.add_subplot(inner[0, 0])
+        ax_right = fig.add_subplot(inner[0, 1])
+
+        for ax, trial, img_path, cond_lbl, border_col in [
+            (ax_left, t_no, p_no, "Without Refiner", C_BRICK),
+            (ax_right, t_yes, p_yes, "With Refiner", C_NAVY),
+        ]:
+            if img_path and img_path.exists():
+                img = mpimg.imread(str(img_path))
+                ax.imshow(img)
+            else:
+                ax.set_facecolor("#F1F5F9")
+                ax.text(0.5, 0.5, "No asset rendered", ha="center", va="center",
+                        transform=ax.transAxes, fontsize=8.0, color="#64748B")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for sp in ax.spines.values():
+                sp.set_visible(True)
+                sp.set_edgecolor(border_col)
+                sp.set_linewidth(1.3)
+
+            if trial:
+                q = float(trial.get("quality_score", 0.0))
+                det = trial.get("details") or {}
+                parts = det.get("parts", 0)
+                tris = det.get("triangles", 0)
+                mats = det.get("distinct_materials", 0)
+                cap = f"{cond_lbl}  |  Q = {q:.1f}/100\n{parts} parts · {tris:,} tris · {mats} mats"
+            else:
+                cap = f"{cond_lbl}  |  N/A"
+            ax.set_xlabel(cap, fontsize=6.9, labelpad=4, color="#1E293B")
+
+        # Pair title centered above both left and right tiles
+        pos_l = ax_left.get_position()
+        pos_r = ax_right.get_position()
+        mid_x = 0.5 * (pos_l.x0 + pos_r.x1)
+        top_y = max(pos_l.y1, pos_r.y1) + 0.012
+        title_str = f"{label}" + (f'  ("{heard}")' if heard else "")
+        fig.text(mid_x, top_y, title_str, ha="center", va="bottom",
+                 fontsize=8.2, fontweight="bold", color="#0F172A")
+
+        no_md = f"`Q={t_no['quality_score']:.1f}` ([PNG]({t_no['render_path']}))" if (t_no and t_no.get("render_path")) else "—"
+        yes_md = f"`Q={t_yes['quality_score']:.1f}` ([PNG]({t_yes['render_path']}))" if (t_yes and t_yes.get("render_path")) else "—"
+        md_lines.append(f"| {label} | `{heard}` | {no_md} | {yes_md} |")
+
+    md_lines.append("")
+    save_all(fig, out_dir, "fig08b_refiner_visual_gallery")
+
+
+_SHORT_LABELS = {
+    "Q1_desk_lamp": "Desk\nLamp",
+    "Q2_wooden_table": "Dining\nTable",
+    "Q3_armchair": "Cozy\nChair",
+    "Q4_street_lamp": "Street\nLamp",
+    "Q5_bookshelf": "Book-\nshelf",
+    "Q6_workstation": "Desk\nSetup",
+}
+
+
+def _plot_refiner_quality(sub: list[dict], res_dir: Path, out_dir: Path, md_lines: list[str]) -> None:
+    """Publication-grade 3-panel quantitative Quality Assessment figure + visual gallery."""
+    task_ids = list(dict.fromkeys(t["task_id"] for t in sub))
+    task_labels = {}
+    for t in sub:
+        task_labels.setdefault(t["task_id"], t.get("asset_label") or t["task_id"])
+
+    fig, (axA, axB, axC) = plt.subplots(
+        1, 3, figsize=(13.6, 4.2),
+        gridspec_kw={"wspace": 0.34, "width_ratios": [1.45, 1.15, 0.96]},
+    )
+
+    # Panel (a): Composite Quality Score (0–100) per Asset + Overall Mean
+    md_lines.append("### Experiment 1: 3D Asset Quality Assessment — Without vs. With Refiner (`fig08_ab_refiner.pdf`)\n")
+    md_lines.append("| Asset | Without Refiner Q (0–100) | With Refiner Q (0–100) | Delta | Parts (No -> With) | Triangles (No -> With) | Materials (No -> With) |")
+    md_lines.append("|---|---:|---:|---:|---:|---:|---:|")
+
+    x_labels, q_no_vals, q_yes_vals = [], [], []
+    for tid in task_ids:
+        r_no = [t for t in sub if t["task_id"] == tid and t["condition"] == "without_refiner"]
+        r_yes = [t for t in sub if t["task_id"] == tid and t["condition"] == "with_refiner"]
+        q_no = statistics.mean([float(t["quality_score"]) for t in r_no]) if r_no else 0.0
+        q_yes = statistics.mean([float(t["quality_score"]) for t in r_yes]) if r_yes else 0.0
+        p_no = statistics.median([t.get("details", {}).get("parts", 0) for t in r_no]) if r_no else 0
+        p_yes = statistics.median([t.get("details", {}).get("parts", 0) for t in r_yes]) if r_yes else 0
+        tr_no = statistics.median([t.get("details", {}).get("triangles", 0) for t in r_no]) if r_no else 0
+        tr_yes = statistics.median([t.get("details", {}).get("triangles", 0) for t in r_yes]) if r_yes else 0
+        m_no = statistics.median([t.get("details", {}).get("distinct_materials", 0) for t in r_no]) if r_no else 0
+        m_yes = statistics.median([t.get("details", {}).get("distinct_materials", 0) for t in r_yes]) if r_yes else 0
+
+        short_lbl = _SHORT_LABELS.get(tid, task_labels[tid].replace(" ", "\n", 1))
+        x_labels.append(short_lbl)
+        q_no_vals.append(q_no)
+        q_yes_vals.append(q_yes)
+        md_lines.append(
+            f"| {task_labels[tid]} | {q_no:.1f} | {q_yes:.1f} | {q_yes - q_no:+.1f} | "
+            f"{p_no:.0f} -> {p_yes:.0f} | {tr_no:,.0f} -> {tr_yes:,.0f} | {m_no:.0f} -> {m_yes:.0f} |"
+        )
+
+    r_no_all = [t for t in sub if t["condition"] == "without_refiner"]
+    r_yes_all = [t for t in sub if t["condition"] == "with_refiner"]
+    mean_no = statistics.mean([float(t["quality_score"]) for t in r_no_all]) if r_no_all else 0.0
+    mean_yes = statistics.mean([float(t["quality_score"]) for t in r_yes_all]) if r_yes_all else 0.0
+    x_labels.append("Mean")
+    q_no_vals.append(mean_no)
+    q_yes_vals.append(mean_yes)
+    md_lines.append(f"| **Overall Mean** | **{mean_no:.1f}** | **{mean_yes:.1f}** | **{mean_yes - mean_no:+.1f}** | — | — | — |\n")
+
+    x = np.arange(len(x_labels))
+    w = 0.36
+    b1 = axA.bar(x - w / 2, q_no_vals, width=w, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="///", label="Without Refiner")
+    b2 = axA.bar(x + w / 2, q_yes_vals, width=w, color=C_NAVY, edgecolor="#1E293B", lw=0.6, label="With Refiner")
+    for bars in (b1, b2):
+        for b in bars:
+            h = b.get_height()
+            axA.text(b.get_x() + b.get_width() / 2, h + 1.8, f"{h:.0f}", ha="center", va="bottom", fontsize=6.5)
+    if len(task_ids) >= 1:
+        axA.axvline(len(task_ids) - 0.5, color="#94A3B8", ls="--", lw=0.8)
+    axA.set_xticks(x)
+    axA.set_xticklabels(x_labels, fontsize=7.2)
+    axA.set_ylim(0, 120)
+    axA.set_yticks([0, 20, 40, 60, 80, 100])
+    axA.set_ylabel("Composite Quality Score (0–100)")
+    axA.set_title("(a)  Asset Quality Score by Prompt", fontweight="bold", loc="left", pad=6)
+    axA.legend(loc="upper left", ncol=2, frameon=True, facecolor="white", edgecolor="#94A3B8", fontsize=6.9)
+    clean_spines(axA)
+
+    # Panel (b): 5-Axis Quality Dimension Breakdown (0–20 pts each)
+    md_lines.append("#### Five-Axis Quality Breakdown (Mean, 0–20 pts per Dimension)\n")
+    md_lines.append("| Quality Dimension | Without Refiner | With Refiner | Delta |")
+    md_lines.append("|---|---:|---:|---:|")
+
+    dim_no_means, dim_yes_means = [], []
+    for dk, dlbl in _DIM_SPECS:
+        vn = [float((t.get("dimensions") or {}).get(dk, 0.0)) for t in r_no_all]
+        vy = [float((t.get("dimensions") or {}).get(dk, 0.0)) for t in r_yes_all]
+        mn = statistics.mean(vn) if vn else 0.0
+        my = statistics.mean(vy) if vy else 0.0
+        dim_no_means.append(mn)
+        dim_yes_means.append(my)
+        md_lines.append(f"| {dlbl.replace(chr(10), ' ')} | {mn:.1f} / 20 | {my:.1f} / 20 | {my - mn:+.1f} |")
+    md_lines.append("")
+
+    yb = np.arange(len(_DIM_SPECS))
+    hb = 0.34
+    axB.barh(yb + hb / 2, dim_no_means, height=hb, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="///", label="Without Refiner")
+    axB.barh(yb - hb / 2, dim_yes_means, height=hb, color=C_TEAL, edgecolor="#1E293B", lw=0.6, label="With Refiner")
+    for i in range(len(_DIM_SPECS)):
+        delta = dim_yes_means[i] - dim_no_means[i]
+        mx = max(dim_no_means[i], dim_yes_means[i])
+        axB.text(mx + 0.5, yb[i], f"{delta:+.1f}", va="center", ha="left", fontsize=7.0,
+                 fontweight="bold", color=(C_SAGE if delta >= 0 else C_BRICK))
+    axB.set_yticks(yb)
+    axB.set_yticklabels([lbl for _, lbl in _DIM_SPECS], fontsize=7.2)
+    axB.set_ylim(len(_DIM_SPECS) - 0.35, -1.15)
+    axB.set_xlim(0, 25.0)
+    axB.set_xticks([0, 5, 10, 15, 20])
+    axB.set_xlabel("Mean Sub-Score (0–20 pts)")
+    axB.set_title("(b)  Quality Dimension Breakdown", fontweight="bold", loc="left", pad=6)
+    axB.legend(loc="upper center", ncol=2, frameon=True, facecolor="white", edgecolor="#94A3B8", fontsize=6.7)
+    clean_spines(axB)
+
+    # Panel (c): Structural & Material Craft Richness + Triangle / Refiner Latency Callout
+    def _med(rows, key):
+        vals = [float((t.get("details") or {}).get(key, 0.0)) for t in rows]
+        return statistics.median(vals) if vals else 0.0
+
+    c_no = [_med(r_no_all, "parts"), _med(r_no_all, "distinct_materials"), _med(r_no_all, "pbr_materials")]
+    c_yes = [_med(r_yes_all, "parts"), _med(r_yes_all, "distinct_materials"), _med(r_yes_all, "pbr_materials")]
+    xc = np.arange(3)
+    wc = 0.35
+    cb1 = axC.bar(xc - wc / 2, c_no, width=wc, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="///", label="Without Refiner")
+    cb2 = axC.bar(xc + wc / 2, c_yes, width=wc, color=C_SAGE, edgecolor="#1E293B", lw=0.6, label="With Refiner")
+    for bars in (cb1, cb2):
+        for b in bars:
+            axC.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, f"{b.get_height():.1f}",
+                     ha="center", va="bottom", fontsize=7.0)
+    tri_no = _med(r_no_all, "triangles")
+    tri_yes = _med(r_yes_all, "triangles")
+    ref_med = statistics.median([float(t.get("refine_s", 0.0)) for t in r_yes_all]) if r_yes_all else 0.0
+    axC.text(
+        0.97, 0.78,
+        f"Med. tris: {tri_no:,.0f} → {tri_yes:,.0f}\nRefiner cost: +{ref_med:.1f} s",
+        transform=axC.transAxes, ha="right", va="top", fontsize=6.7, color="#1E293B",
+        bbox=dict(boxstyle="square,pad=0.3", facecolor="#F8FAFC", edgecolor="#94A3B8", lw=0.6),
+    )
+    axC.set_xticks(xc)
+    axC.set_xticklabels(["Mesh\nParts", "Distinct\nMaterials", "PBR-Tuned\nMaterials"], fontsize=7.2)
+    axC.set_ylim(0, max(c_no + c_yes + [4.0]) * 1.48)
+    axC.set_ylabel("Median Count per Asset")
+    axC.set_title("(c)  Structural & PBR Richness", fontweight="bold", loc="left", pad=6)
+    axC.legend(loc="upper center", ncol=2, frameon=True, facecolor="white", edgecolor="#94A3B8", fontsize=6.6)
+    clean_spines(axC)
+
+    md_lines.append(
+        "> **What this graph means:** Panel (a) compares the composite 0–100 Unity scene-graph quality score per spoken prompt "
+        "(Geometry, PBR Materials, Hierarchy/Naming, Scale/Grounding, and Functional Spec — 20 pts each). Panel (b) isolates "
+        "each axis gain ($+\\Delta$), and Panel (c) contrasts median mesh parts, materials, PBR-tuned materials, and triangle counts "
+        "against the Refiner's Stage-1 latency cost. See `docs/report_figures/benchmarks/GRAPH_GUIDE.md` for full rubric details.\n"
+    )
+    save_all(fig, out_dir, "fig08_ab_refiner")
+    _plot_refiner_visual_gallery(sub, res_dir, out_dir, md_lines)
+
+
+def plot_refiner(trials: list[dict], out_dir: Path, md_lines: list[str], res_dir: Path | None = None):
     sub = [t for t in trials if t.get("experiment") == "refiner"]
     if not sub:
+        return
+
+    # Use new multi-dimensional Quality Assessment + Unity render gallery when quality_score is present
+    if any("quality_score" in t for t in sub):
+        _plot_refiner_quality(sub, res_dir or out_dir, out_dir, md_lines)
         return
 
     cats = [
@@ -240,6 +505,11 @@ def plot_csharp_vs_reload(trials: list[dict], out_dir: Path, md_lines: list[str]
     md_lines.append(f"- **`execute_csharp` median:** {med_d:.2f} s (p95: {np.percentile(direct, 95):.2f} s, n={len(direct)})")
     md_lines.append(f"- **`write_script` + domain reload median:** {med_r:.2f} s (p95: {np.percentile(reload, 95):.2f} s, n={len(reload)})")
     md_lines.append(f"- **Speedup:** **{speedup:.1f}x** per scene edit.\n")
+    md_lines.append(
+        "> **What this graph means:** Panel (a) shows per-edit live Unity execution time with zero LLM calls: GazeVoice's "
+        "out-of-process Roslyn compilation avoids Unity's full C# assembly recompile and AppDomain reload. Panel (b) shows how "
+        "this saving compounds over a 5-edit session (median line + 25th–75th percentile IQR band).\n"
+    )
     save_all(fig, out_dir, "fig09_ab_csharp_vs_reload")
 
 
@@ -296,6 +566,12 @@ def plot_grounding(trials: list[dict], out_dir: Path, md_lines: list[str]):
     clean_spines(ax)
 
     md_lines.append("")
+    md_lines.append(
+        "> **What this graph means:** On a scene with three identically named `Pillar` objects where the wrong pillar is stale-selected, "
+        "`Selection Only` silently corrupts the wrong object (red cross-hatched share). Passing GazeVoice's Unity instance ID and "
+        "$Y=0$ empty-space placement point eliminates wrong-object edits (`Gaze-Grounded`), while `No Gaze / Empty` confirms the "
+        "editor safely refuses ambiguous deictic commands instead of guessing.\n"
+    )
     save_all(fig, out_dir, "fig10_ab_focus_grounding")
 
 
@@ -355,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
         f"- **Total logged trials:** `{len(trials)}`\n",
     ]
 
-    plot_refiner(trials, out_dir, md_lines)
+    plot_refiner(trials, out_dir, md_lines, res_dir=res_path.parent)
     plot_csharp_vs_reload(trials, out_dir, md_lines)
     plot_grounding(trials, out_dir, md_lines)
     plot_backends(trials, out_dir, md_lines)

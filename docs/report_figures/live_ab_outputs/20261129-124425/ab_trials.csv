@@ -1,0 +1,121 @@
+brain,category,condition,cumulative_s,edit_s,experiment,heard_words,latency_s,op,prompt_words,reason,refine_s,refiner_fallback,rep,reply,step,success,task_id,tool_calls,total_s,undo_pushed,undo_restored,wrong_object_edit
+,,execute_csharp,2.984,,csharp_vs_reload,,2.984,create,,,,,1,,1,True,,,,,,
+,,execute_csharp,5.819,,csharp_vs_reload,,2.835,scale,,,,,1,,2,True,,,,,,
+,,execute_csharp,8.575,,csharp_vs_reload,,2.756,rotate,,,,,1,,3,True,,,,,,
+,,execute_csharp,11.842,,csharp_vs_reload,,3.267,color,,,,,1,,4,True,,,,,,
+,,execute_csharp,14.602,,csharp_vs_reload,,2.76,move,,,,,1,,5,True,,,,,,
+,,write_script_reload,25.343,,csharp_vs_reload,,25.343,create,,,,,1,,1,True,,,,,,
+,,write_script_reload,33.522,,csharp_vs_reload,,8.179,scale,,,,,1,,2,True,,,,,,
+,,write_script_reload,41.836,,csharp_vs_reload,,8.314,rotate,,,,,1,,3,True,,,,,,
+,,write_script_reload,49.363,,csharp_vs_reload,,7.527,color,,,,,1,,4,True,,,,,,
+,,write_script_reload,56.715,,csharp_vs_reload,,7.352,move,,,,,1,,5,True,,,,,,
+,,execute_csharp,2.341,,csharp_vs_reload,,2.341,create,,,,,2,,1,True,,,,,,
+,,execute_csharp,4.733,,csharp_vs_reload,,2.392,scale,,,,,2,,2,True,,,,,,
+,,execute_csharp,6.998,,csharp_vs_reload,,2.265,rotate,,,,,2,,3,True,,,,,,
+,,execute_csharp,9.438,,csharp_vs_reload,,2.44,color,,,,,2,,4,True,,,,,,
+,,execute_csharp,11.892,,csharp_vs_reload,,2.454,move,,,,,2,,5,True,,,,,,
+,,write_script_reload,7.927,,csharp_vs_reload,,7.927,create,,,,,2,,1,True,,,,,,
+,,write_script_reload,15.863,,csharp_vs_reload,,7.936,scale,,,,,2,,2,True,,,,,,
+,,write_script_reload,23.828,,csharp_vs_reload,,7.965,rotate,,,,,2,,3,True,,,,,,
+,,write_script_reload,31.58,,csharp_vs_reload,,7.752,color,,,,,2,,4,True,,,,,,
+,,write_script_reload,39.092,,csharp_vs_reload,,7.512,move,,,,,2,,5,True,,,,,,
+,,execute_csharp,2.605,,csharp_vs_reload,,2.605,create,,,,,3,,1,True,,,,,,
+,,execute_csharp,5.074,,csharp_vs_reload,,2.469,scale,,,,,3,,2,True,,,,,,
+,,execute_csharp,7.385,,csharp_vs_reload,,2.311,rotate,,,,,3,,3,True,,,,,,
+,,execute_csharp,9.847,,csharp_vs_reload,,2.462,color,,,,,3,,4,True,,,,,,
+,,execute_csharp,12.319,,csharp_vs_reload,,2.472,move,,,,,3,,5,True,,,,,,
+,,write_script_reload,7.075,,csharp_vs_reload,,7.075,create,,,,,3,,1,True,,,,,,
+,,write_script_reload,13.995,,csharp_vs_reload,,6.92,scale,,,,,3,,2,True,,,,,,
+,,write_script_reload,21.243,,csharp_vs_reload,,7.248,rotate,,,,,3,,3,True,,,,,,
+,,write_script_reload,28.545,,csharp_vs_reload,,7.302,color,,,,,3,,4,True,,,,,,
+,,write_script_reload,35.603,,csharp_vs_reload,,7.058,move,,,,,3,,5,True,,,,,,
+,,execute_csharp,2.397,,csharp_vs_reload,,2.397,create,,,,,4,,1,True,,,,,,
+,,execute_csharp,4.788,,csharp_vs_reload,,2.391,scale,,,,,4,,2,True,,,,,,
+,,execute_csharp,7.068,,csharp_vs_reload,,2.28,rotate,,,,,4,,3,True,,,,,,
+,,execute_csharp,9.53,,csharp_vs_reload,,2.462,color,,,,,4,,4,True,,,,,,
+,,execute_csharp,12.026,,csharp_vs_reload,,2.496,move,,,,,4,,5,True,,,,,,
+,,write_script_reload,7.124,,csharp_vs_reload,,7.124,create,,,,,4,,1,True,,,,,,
+,,write_script_reload,14.322,,csharp_vs_reload,,7.198,scale,,,,,4,,2,True,,,,,,
+,,write_script_reload,21.591,,csharp_vs_reload,,7.269,rotate,,,,,4,,3,True,,,,,,
+,,write_script_reload,28.674,,csharp_vs_reload,,7.083,color,,,,,4,,4,True,,,,,,
+,,write_script_reload,35.817,,csharp_vs_reload,,7.143,move,,,,,4,,5,True,,,,,,
+,,execute_csharp,3.169,,csharp_vs_reload,,3.169,create,,,,,5,,1,True,,,,,,
+,,execute_csharp,6.721,,csharp_vs_reload,,3.552,scale,,,,,5,,2,True,,,,,,
+,,execute_csharp,10.271,,csharp_vs_reload,,3.55,rotate,,,,,5,,3,True,,,,,,
+,,execute_csharp,12.842,,csharp_vs_reload,,2.571,color,,,,,5,,4,True,,,,,,
+,,execute_csharp,15.381,,csharp_vs_reload,,2.539,move,,,,,5,,5,True,,,,,,
+,,write_script_reload,7.416,,csharp_vs_reload,,7.416,create,,,,,5,,1,True,,,,,,
+,,write_script_reload,14.932,,csharp_vs_reload,,7.516,scale,,,,,5,,2,True,,,,,,
+,,write_script_reload,22.988,,csharp_vs_reload,,8.056,rotate,,,,,5,,3,True,,,,,,
+,,write_script_reload,30.859,,csharp_vs_reload,,7.871,color,,,,,5,,4,True,,,,,,
+,,write_script_reload,39.357,,csharp_vs_reload,,8.498,move,,,,,5,,5,True,,,,,,
+deepseek,disfluent_edit,without_refiner,,7.31,refiner,15,,,15,ok,0.0,False,1,Doubled TargetBox's Y scale to 2 and raised it so its base stays on the ground.,,True,R1_scale_correction,2,11.308,True,True,
+deepseek,disfluent_edit,with_refiner,,2.982,refiner,15,,,11,ok,0.925,False,1,"Doubled the TargetBox's height along Y, keeping its base on the ground.",,True,R1_scale_correction,2,7.068,True,True,
+deepseek,disfluent_edit,without_refiner,,1.651,refiner,10,,,10,ok,0.0,False,1,Made TargetBox blue.,,True,R2_color_correction,1,5.958,False,,
+deepseek,disfluent_edit,with_refiner,,2.723,refiner,10,,,3,ok,0.623,False,1,Made TargetBox blue (heard your correction).,,True,R2_color_correction,2,6.077,False,,
+deepseek,disfluent_edit,without_refiner,,4.378,refiner,14,,,14,ok,0.0,False,1,Rotated TargetBox 45 degrees around Y.,,True,R3_rotate_correction,2,7.354,True,True,
+deepseek,disfluent_edit,with_refiner,,1.791,refiner,14,,,8,ok,0.78,False,1,Rotated TargetBox 45 degrees around Y.,,True,R3_rotate_correction,2,5.382,True,True,
+deepseek,disfluent_edit,without_refiner,,2.298,refiner,13,,,13,ok,0.0,False,1,Moved TargetBox two meters along positive X.,,True,R4_move_filler,2,5.232,True,True,
+deepseek,disfluent_edit,with_refiner,,5.268,refiner,13,,,9,ok,0.866,False,1,Moved TargetBox 2 meters along +X.,,True,R4_move_filler,2,8.965,True,True,
+deepseek,disfluent_edit,without_refiner,,1.007,refiner,8,,,8,ok,0.0,False,1,Duplicated TargetBox as TargetBox (1).,,True,R5_duplicate_filler,1,3.932,True,True,
+deepseek,disfluent_edit,with_refiner,,1.198,refiner,8,,,3,ok,0.424,False,1,Duplicated TargetBox as TargetBox (1).,,True,R5_duplicate_filler,1,4.295,True,True,
+deepseek,disfluent_edit,without_refiner,,2.153,refiner,8,,,8,ok,0.0,False,1,Deleted DistractorSphere; the TargetBox cube is untouched.,,True,R6_delete_named,2,4.963,True,True,
+deepseek,disfluent_edit,with_refiner,,2.143,refiner,8,,,6,ok,0.653,False,1,Deleted DistractorSphere; TargetBox is untouched.,,True,R6_delete_named,2,5.693,True,True,
+deepseek,jargon_fix,without_refiner,,5.251,refiner,9,,,9,ok,0.0,False,1,Added a Rigidbody to TargetBox.,,True,R7_jargon_rigidbody,2,7.894,True,True,
+deepseek,jargon_fix,with_refiner,,3.724,refiner,9,,,7,ok,0.51,False,1,Added a Rigidbody component to TargetBox with default mass.,,True,R7_jargon_rigidbody,1,7.116,True,True,
+deepseek,jargon_fix,without_refiner,,6.162,refiner,8,,,8,ok,0.0,False,1,Swapped TargetBox's box collider for a sphere collider of radius 0.5.,,True,R8_jargon_collider,2,8.937,True,True,
+deepseek,jargon_fix,with_refiner,,4.842,refiner,8,,,6,ok,0.762,False,1,Added a SphereCollider (radius 0.5) to TargetBox; the existing BoxCollider is still there.,,True,R8_jargon_collider,2,8.185,True,True,
+deepseek,jargon_fix,without_refiner,,4.09,refiner,9,,,9,ok,0.0,False,1,Added a point light to TargetBox.,,True,R9_jargon_light,1,6.794,True,True,
+deepseek,jargon_fix,with_refiner,,5.173,refiner,9,,,8,ok,0.477,False,1,Added a point Light component to TargetBox.,,True,R9_jargon_light,2,8.49,True,True,
+deepseek,generative_build,without_refiner,,37.354,refiner,4,,,4,ok,0.0,False,1,"Made a wooden table (1.6 × 0.9 m, 75 cm high) with four legs, aprons and brown wood materials, at the Scene view pivot.",,True,R10_build_table,10,40.755,True,,
+deepseek,generative_build,with_refiner,,81.747,refiner,4,,,154,ok,3.799,False,1,"Built the beveled wooden table by the sofa: nine named parts, box colliders, warm and dark wood materials, no Rigidbody.",,True,R10_build_table,9,88.557,True,,
+deepseek,generative_build,without_refiner,,108.143,refiner,4,,,4,ok,0.0,False,1,"Built a desk lamp where you were looking: tapered base, jointed arms, cream shade and warm bulb light.",,True,R11_build_lamp,12,112.917,True,,
+deepseek,generative_build,with_refiner,,149.931,refiner,4,,,208,ok,3.644,False,1,Built Desk Lamp on the floor in front of the XR Origin; no wooden table exists in the scene.,,True,R11_build_lamp,15,157.273,True,,
+deepseek,generative_build,without_refiner,,49.253,refiner,4,,,4,ok,0.0,False,1,"Created a simple wooden chair in front of the sofa, with seat, four legs and a slatted back.",,True,R12_build_chair,12,53.323,True,,
+deepseek,generative_build,with_refiner,,55.242,refiner,4,,,143,ok,1.617,False,1,"Made the Chair (-2.06, 0, 1.55): seat, four tapered legs, backrest with uprights and two slats, light wood, box colliders, no rigidbody.",,True,R12_build_chair,7,60.747,True,,
+deepseek,disfluent_edit,without_refiner,,3.74,refiner,15,,,15,ok,0.0,False,2,Doubled TargetBox's height on Y and lifted it so its base stays on the floor.,,True,R1_scale_correction,2,7.873,True,True,
+deepseek,disfluent_edit,with_refiner,,3.668,refiner,15,,,20,ok,0.862,False,2,"Doubled TargetBox's Y scale to 2, X and Z untouched, and raised it to 1 so it still sits on the ground.",,True,R1_scale_correction,2,6.687,True,True,
+deepseek,disfluent_edit,without_refiner,,1.279,refiner,10,,,10,ok,0.0,False,2,Made TargetBox blue instead of red.,,True,R2_color_correction,1,4.956,False,,
+deepseek,disfluent_edit,with_refiner,,1.705,refiner,10,,,8,ok,0.81,False,2,"Made TargetBox blue, its own material, not red.",,True,R2_color_correction,1,7.172,False,,
+deepseek,disfluent_edit,without_refiner,,2.525,refiner,14,,,14,ok,0.0,False,2,Rotated TargetBox 45 degrees around Y.,,True,R3_rotate_correction,2,6.235,True,True,
+deepseek,disfluent_edit,with_refiner,,3.58,refiner,14,,,13,ok,0.862,False,2,Rotated TargetBox 45 degrees around Y.,,True,R3_rotate_correction,2,8.081,True,True,
+deepseek,disfluent_edit,without_refiner,,4.79,refiner,13,,,13,ok,0.0,False,2,Moved TargetBox two meters along positive X.,,True,R4_move_filler,2,8.36,True,True,
+deepseek,disfluent_edit,with_refiner,,2.16,refiner,13,,,14,ok,0.577,False,2,"Moved TargetBox 2 meters along positive X, from x=0 to x=2.",,True,R4_move_filler,2,6.213,True,True,
+deepseek,disfluent_edit,without_refiner,,1.362,refiner,8,,,8,ok,0.0,False,2,"Duplicated TargetBox as ""TargetBox Copy"".",,True,R5_duplicate_filler,1,4.823,True,True,
+deepseek,disfluent_edit,with_refiner,,2.261,refiner,8,,,7,ok,0.673,False,2,Duplicated TargetBox as TargetBox (1).,,True,R5_duplicate_filler,2,6.357,True,True,
+deepseek,disfluent_edit,without_refiner,,2.335,refiner,8,,,8,ok,0.0,False,2,Deleted DistractorSphere; TargetBox is untouched.,,True,R6_delete_named,2,5.43,True,True,
+deepseek,disfluent_edit,with_refiner,,1.854,refiner,8,,,8,ok,0.598,False,2,Deleted DistractorSphere; TargetBox is unchanged.,,True,R6_delete_named,2,5.824,True,True,
+deepseek,jargon_fix,without_refiner,,4.856,refiner,9,,,9,ok,0.0,False,2,"Added a Rigidbody to TargetBox; it already has a collider, so it will fall under gravity.",,True,R7_jargon_rigidbody,1,8.165,True,True,
+deepseek,jargon_fix,with_refiner,,4.891,refiner,9,,,11,ok,0.916,False,2,Added a Rigidbody component to TargetBox.,,True,R7_jargon_rigidbody,1,9.261,True,True,
+deepseek,jargon_fix,without_refiner,,9.182,refiner,8,,,8,ok,0.0,False,2,"Put a sphere collider on TargetBox, replacing its box collider.",,True,R8_jargon_collider,4,12.6,True,True,
+deepseek,jargon_fix,with_refiner,,5.454,refiner,8,,,12,ok,0.625,False,2,"Added a Sphere Collider to TargetBox; being a Unit sphere radius 0.5, it fits the box poorly — resize if needed.",,True,R8_jargon_collider,1,9.41,True,True,
+deepseek,jargon_fix,without_refiner,,5.332,refiner,9,,,9,ok,0.0,False,2,Added a point Light component to TargetBox.,,True,R9_jargon_light,2,8.797,True,True,
+deepseek,jargon_fix,with_refiner,,5.512,refiner,9,,,12,ok,0.518,False,2,Added a Point Light component to TargetBox with default ranges.,,True,R9_jargon_light,2,9.399,True,True,
+deepseek,generative_build,without_refiner,,38.308,refiner,4,,,4,ok,0.0,False,2,"Made a 1.4 m wooden table with top, aprons and four legs, standing in front of the sofa.",,True,R10_build_table,9,41.565,True,,
+deepseek,generative_build,with_refiner,,75.817,refiner,4,,,156,ok,2.544,False,2,"Built WoodenTable at the origin: beveled top, apron, four legs, box collider and wood materials.",,True,R10_build_table,9,81.606,True,,
+deepseek,generative_build,without_refiner,,97.118,refiner,4,,,4,ok,0.0,False,2,"Built a desk lamp with a brass-and-metal base, angled arm, tapered shade, glowing bulb and warm point light, beside the sofa.",,True,R11_build_lamp,22,100.394,True,,
+deepseek,generative_build,with_refiner,,119.447,refiner,4,,,182,ok,2.667,False,2,"Built DeskLamp near the origin: base, jointed arms, shade, emissive bulb and a warm soft-shadow point light.",,True,R11_build_lamp,13,125.55,True,,
+deepseek,generative_build,without_refiner,,18.713,refiner,4,,,4,ok,0.0,False,2,"Made a simple wooden Chair: seat, four legs and a slatted back, 0.45 m seat height.",,True,R12_build_chair,3,21.797,True,,
+deepseek,generative_build,with_refiner,,59.617,refiner,4,,,155,ok,1.674,False,2,"Created Chair at the origin: beveled seat, tilted back, four legs, feet at Y=0, Chair_Lit URP material.",,True,R12_build_chair,10,64.793,True,,
+deepseek,,selection_only,,9.97,grounding,,,,,"scale_err=0.50,xz=0.00,mut=['Pillar']",,,1,,,False,G1_scale_deictic,3,,,,True
+deepseek,,gaze_grounded,,3.654,grounding,,,,,ok,,,1,,,True,G1_scale_deictic,2,,,,False
+deepseek,,selection_only,,11.33,grounding,,,,,"color=[0.7, 0.7, 0.7],mut=['Pillar']",,,1,,,False,G2_color_deictic,4,,,,True
+deepseek,,gaze_grounded,,2.464,grounding,,,,,ok,,,1,,,True,G2_color_deictic,2,,,,False
+deepseek,,selection_only,,3.301,grounding,,,,,"rot_err=30.0deg,mut=['Pillar']",,,1,,,False,G3_rotate_deictic,3,,,,True
+deepseek,,gaze_grounded,,9.606,grounding,,,,,ok,,,1,,,True,G3_rotate_deictic,3,,,,False
+deepseek,,selection_only,,2.571,grounding,,,,,"pos_err=2.00m,mut=['Pillar']",,,1,,,False,G4_move_deictic,2,,,,True
+deepseek,,gaze_grounded,,2.771,grounding,,,,,ok,,,1,,,True,G4_move_deictic,2,,,,False
+deepseek,,selection_only,,14.067,grounding,,,,,"place_err=2.92m,mut=[]",,,1,,,False,G5_place_empty,4,,,,False
+deepseek,,gaze_grounded,,5.583,grounding,,,,,ok,,,1,,,True,G5_place_empty,3,,,,False
+deepseek,,ungrounded_guard,,1.934,grounding,,,,,clean_refusal,,,1,,,True,G6_ungrounded_refusal,0,,,,False
+deepseek,,selection_only,,8.339,grounding,,,,,"scale_err=0.50,xz=0.00,mut=['Pillar']",,,2,,,False,G1_scale_deictic,2,,,,True
+deepseek,,gaze_grounded,,12.423,grounding,,,,,ok,,,2,,,True,G1_scale_deictic,3,,,,False
+deepseek,,selection_only,,7.731,grounding,,,,,"color=[0.7, 0.7, 0.7],mut=['Pillar']",,,2,,,False,G2_color_deictic,3,,,,True
+deepseek,,gaze_grounded,,9.98,grounding,,,,,ok,,,2,,,True,G2_color_deictic,3,,,,False
+deepseek,,selection_only,,2.982,grounding,,,,,"rot_err=30.0deg,mut=['Pillar']",,,2,,,False,G3_rotate_deictic,2,,,,True
+deepseek,,gaze_grounded,,11.144,grounding,,,,,ok,,,2,,,True,G3_rotate_deictic,2,,,,False
+deepseek,,selection_only,,6.558,grounding,,,,,"pos_err=2.00m,mut=['Pillar']",,,2,,,False,G4_move_deictic,2,,,,True
+deepseek,,gaze_grounded,,3.232,grounding,,,,,ok,,,2,,,True,G4_move_deictic,2,,,,False
+deepseek,,selection_only,,7.841,grounding,,,,,"place_err=2.92m,mut=[]",,,2,,,False,G5_place_empty,2,,,,False
+deepseek,,gaze_grounded,,3.583,grounding,,,,,ok,,,2,,,True,G5_place_empty,2,,,,False
+deepseek,,ungrounded_guard,,1.943,grounding,,,,,clean_refusal,,,2,,,True,G6_ungrounded_refusal,0,,,,False

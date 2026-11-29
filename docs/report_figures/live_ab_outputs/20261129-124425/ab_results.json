@@ -1,0 +1,2627 @@
+{
+  "meta": {
+    "timestamp": "20261129-124425",
+    "host": "unity",
+    "unity_version": "6000.4.5f1",
+    "bridge_version": "0.3.5",
+    "brain": "deepseek",
+    "editor_model": "default",
+    "refiner_model": "claude-haiku-5-5",
+    "reps": 2,
+    "csharp_reps": 5
+  },
+  "trials": [
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 1,
+      "step": 1,
+      "op": "create",
+      "latency_s": 2.984,
+      "cumulative_s": 2.984,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 1,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 2.835,
+      "cumulative_s": 5.819,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 1,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 2.756,
+      "cumulative_s": 8.575,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 1,
+      "step": 4,
+      "op": "color",
+      "latency_s": 3.267,
+      "cumulative_s": 11.842,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 1,
+      "step": 5,
+      "op": "move",
+      "latency_s": 2.76,
+      "cumulative_s": 14.602,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 1,
+      "step": 1,
+      "op": "create",
+      "latency_s": 25.343,
+      "cumulative_s": 25.343,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 1,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 8.179,
+      "cumulative_s": 33.522,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 1,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 8.314,
+      "cumulative_s": 41.836,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 1,
+      "step": 4,
+      "op": "color",
+      "latency_s": 7.527,
+      "cumulative_s": 49.363,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 1,
+      "step": 5,
+      "op": "move",
+      "latency_s": 7.352,
+      "cumulative_s": 56.715,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 2,
+      "step": 1,
+      "op": "create",
+      "latency_s": 2.341,
+      "cumulative_s": 2.341,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 2,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 2.392,
+      "cumulative_s": 4.733,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 2,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 2.265,
+      "cumulative_s": 6.998,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 2,
+      "step": 4,
+      "op": "color",
+      "latency_s": 2.44,
+      "cumulative_s": 9.438,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 2,
+      "step": 5,
+      "op": "move",
+      "latency_s": 2.454,
+      "cumulative_s": 11.892,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 2,
+      "step": 1,
+      "op": "create",
+      "latency_s": 7.927,
+      "cumulative_s": 7.927,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 2,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 7.936,
+      "cumulative_s": 15.863,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 2,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 7.965,
+      "cumulative_s": 23.828,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 2,
+      "step": 4,
+      "op": "color",
+      "latency_s": 7.752,
+      "cumulative_s": 31.58,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 2,
+      "step": 5,
+      "op": "move",
+      "latency_s": 7.512,
+      "cumulative_s": 39.092,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 3,
+      "step": 1,
+      "op": "create",
+      "latency_s": 2.605,
+      "cumulative_s": 2.605,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 3,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 2.469,
+      "cumulative_s": 5.074,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 3,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 2.311,
+      "cumulative_s": 7.385,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 3,
+      "step": 4,
+      "op": "color",
+      "latency_s": 2.462,
+      "cumulative_s": 9.847,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 3,
+      "step": 5,
+      "op": "move",
+      "latency_s": 2.472,
+      "cumulative_s": 12.319,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 3,
+      "step": 1,
+      "op": "create",
+      "latency_s": 7.075,
+      "cumulative_s": 7.075,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 3,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 6.92,
+      "cumulative_s": 13.995,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 3,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 7.248,
+      "cumulative_s": 21.243,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 3,
+      "step": 4,
+      "op": "color",
+      "latency_s": 7.302,
+      "cumulative_s": 28.545,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 3,
+      "step": 5,
+      "op": "move",
+      "latency_s": 7.058,
+      "cumulative_s": 35.603,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 4,
+      "step": 1,
+      "op": "create",
+      "latency_s": 2.397,
+      "cumulative_s": 2.397,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 4,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 2.391,
+      "cumulative_s": 4.788,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 4,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 2.28,
+      "cumulative_s": 7.068,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 4,
+      "step": 4,
+      "op": "color",
+      "latency_s": 2.462,
+      "cumulative_s": 9.53,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 4,
+      "step": 5,
+      "op": "move",
+      "latency_s": 2.496,
+      "cumulative_s": 12.026,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 4,
+      "step": 1,
+      "op": "create",
+      "latency_s": 7.124,
+      "cumulative_s": 7.124,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 4,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 7.198,
+      "cumulative_s": 14.322,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 4,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 7.269,
+      "cumulative_s": 21.591,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 4,
+      "step": 4,
+      "op": "color",
+      "latency_s": 7.083,
+      "cumulative_s": 28.674,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 4,
+      "step": 5,
+      "op": "move",
+      "latency_s": 7.143,
+      "cumulative_s": 35.817,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 5,
+      "step": 1,
+      "op": "create",
+      "latency_s": 3.169,
+      "cumulative_s": 3.169,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 5,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 3.552,
+      "cumulative_s": 6.721,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 5,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 3.55,
+      "cumulative_s": 10.271,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 5,
+      "step": 4,
+      "op": "color",
+      "latency_s": 2.571,
+      "cumulative_s": 12.842,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "execute_csharp",
+      "rep": 5,
+      "step": 5,
+      "op": "move",
+      "latency_s": 2.539,
+      "cumulative_s": 15.381,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 5,
+      "step": 1,
+      "op": "create",
+      "latency_s": 7.416,
+      "cumulative_s": 7.416,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 5,
+      "step": 2,
+      "op": "scale",
+      "latency_s": 7.516,
+      "cumulative_s": 14.932,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 5,
+      "step": 3,
+      "op": "rotate",
+      "latency_s": 8.056,
+      "cumulative_s": 22.988,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 5,
+      "step": 4,
+      "op": "color",
+      "latency_s": 7.871,
+      "cumulative_s": 30.859,
+      "success": true
+    },
+    {
+      "experiment": "csharp_vs_reload",
+      "condition": "write_script_reload",
+      "rep": 5,
+      "step": 5,
+      "op": "move",
+      "latency_s": 8.498,
+      "cumulative_s": 39.357,
+      "success": true
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R1_scale_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 15,
+      "prompt_words": 15,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 7.31,
+      "total_s": 11.308,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      },
+      "reply": "Doubled TargetBox's Y scale to 2 and raised it so its base stays on the ground."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R1_scale_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 15,
+      "prompt_words": 11,
+      "refiner_fallback": false,
+      "refine_s": 0.925,
+      "edit_s": 2.982,
+      "total_s": 7.068,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      },
+      "reply": "Doubled the TargetBox's height along Y, keeping its base on the ground."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R2_color_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 10,
+      "prompt_words": 10,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 1.651,
+      "total_s": 5.958,
+      "tool_calls": 1,
+      "tools": [
+        "set_color"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": false,
+      "undo_restored": null,
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.145,
+          0.388,
+          0.922
+        ],
+        "mutated": []
+      },
+      "reply": "Made TargetBox blue."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R2_color_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 10,
+      "prompt_words": 3,
+      "refiner_fallback": false,
+      "refine_s": 0.623,
+      "edit_s": 2.723,
+      "total_s": 6.077,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "set_color"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": false,
+      "undo_restored": null,
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.184,
+          0.435,
+          0.859
+        ],
+        "mutated": []
+      },
+      "reply": "Made TargetBox blue (heard your correction)."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R3_rotate_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 14,
+      "prompt_words": 14,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 4.378,
+      "total_s": 7.354,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 45.0000038,
+        "expected": 45.0,
+        "err_deg": 0.0,
+        "mutated": []
+      },
+      "reply": "Rotated TargetBox 45 degrees around Y."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R3_rotate_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 14,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.78,
+      "edit_s": 1.791,
+      "total_s": 5.382,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 45.0000038,
+        "expected": 45.0,
+        "err_deg": 0.0,
+        "mutated": []
+      },
+      "reply": "Rotated TargetBox 45 degrees around Y."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R4_move_filler",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 13,
+      "prompt_words": 13,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 2.298,
+      "total_s": 5.232,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      },
+      "reply": "Moved TargetBox two meters along positive X."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R4_move_filler",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 13,
+      "prompt_words": 9,
+      "refiner_fallback": false,
+      "refine_s": 0.866,
+      "edit_s": 5.268,
+      "total_s": 8.965,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      },
+      "reply": "Moved TargetBox 2 meters along +X."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R5_duplicate_filler",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 1.007,
+      "total_s": 3.932,
+      "tool_calls": 1,
+      "tools": [
+        "duplicate_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "duplicate",
+        "created_count": 1,
+        "mutated": []
+      },
+      "reply": "Duplicated TargetBox as TargetBox (1)."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R5_duplicate_filler",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 3,
+      "refiner_fallback": false,
+      "refine_s": 0.424,
+      "edit_s": 1.198,
+      "total_s": 4.295,
+      "tool_calls": 1,
+      "tools": [
+        "duplicate_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "duplicate",
+        "created_count": 1,
+        "mutated": []
+      },
+      "reply": "Duplicated TargetBox as TargetBox (1)."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R6_delete_named",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 2.153,
+      "total_s": 4.963,
+      "tool_calls": 2,
+      "tools": [
+        "get_scene_objects",
+        "delete_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "delete",
+        "deleted": true,
+        "mutated": []
+      },
+      "reply": "Deleted DistractorSphere; the TargetBox cube is untouched."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R6_delete_named",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 6,
+      "refiner_fallback": false,
+      "refine_s": 0.653,
+      "edit_s": 2.143,
+      "total_s": 5.693,
+      "tool_calls": 2,
+      "tools": [
+        "get_scene_objects",
+        "delete_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "delete",
+        "deleted": true,
+        "mutated": []
+      },
+      "reply": "Deleted DistractorSphere; TargetBox is untouched."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R7_jargon_rigidbody",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 9,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 5.251,
+      "total_s": 7.894,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Rigidbody"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Rigidbody to TargetBox."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R7_jargon_rigidbody",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 7,
+      "refiner_fallback": false,
+      "refine_s": 0.51,
+      "edit_s": 3.724,
+      "total_s": 7.116,
+      "tool_calls": 1,
+      "tools": [
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Rigidbody"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Rigidbody component to TargetBox with default mass."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R8_jargon_collider",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 6.162,
+      "total_s": 8.937,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "MeshRenderer",
+          "SphereCollider"
+        ],
+        "mutated": []
+      },
+      "reply": "Swapped TargetBox's box collider for a sphere collider of radius 0.5."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R8_jargon_collider",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 6,
+      "refiner_fallback": false,
+      "refine_s": 0.762,
+      "edit_s": 4.842,
+      "total_s": 8.185,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "SphereCollider"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a SphereCollider (radius 0.5) to TargetBox; the existing BoxCollider is still there."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R9_jargon_light",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 9,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 4.09,
+      "total_s": 6.794,
+      "tool_calls": 1,
+      "tools": [
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Light",
+          "UniversalAdditionalLightData"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a point light to TargetBox."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R9_jargon_light",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.477,
+      "edit_s": 5.173,
+      "total_s": 8.49,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Light",
+          "UniversalAdditionalLightData"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a point Light component to TargetBox."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R10_build_table",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 37.354,
+      "total_s": 40.755,
+      "tool_calls": 10,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "get_object_details",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 10,
+        "distinct_materials": 2,
+        "height_m": 0.75
+      },
+      "reply": "Made a wooden table (1.6 \u00d7 0.9 m, 75 cm high) with four legs, aprons and brown wood materials, at the Scene view pivot."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R10_build_table",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 154,
+      "refiner_fallback": false,
+      "refine_s": 3.799,
+      "edit_s": 81.747,
+      "total_s": 88.557,
+      "tool_calls": 9,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 10,
+        "distinct_materials": 2,
+        "height_m": 0.75
+      },
+      "reply": "Built the beveled wooden table by the sofa: nine named parts, box colliders, warm and dark wood materials, no Rigidbody."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R11_build_lamp",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 108.143,
+      "total_s": 112.917,
+      "tool_calls": 12,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "read_console"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 10,
+        "distinct_materials": 3,
+        "height_m": 0.587
+      },
+      "reply": "Built a desk lamp where you were looking: tapered base, jointed arms, cream shade and warm bulb light."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R11_build_lamp",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 208,
+      "refiner_fallback": false,
+      "refine_s": 3.644,
+      "edit_s": 149.931,
+      "total_s": 157.273,
+      "tool_calls": 15,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "get_object_details",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "get_scene_objects",
+        "execute_csharp",
+        "read_console",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 6,
+        "distinct_materials": 3,
+        "height_m": 0.453
+      },
+      "reply": "Built Desk Lamp on the floor in front of the XR Origin; no wooden table exists in the scene."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R12_build_chair",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 49.253,
+      "total_s": 53.323,
+      "tool_calls": 12,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "get_object_details",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 10,
+        "distinct_materials": 1,
+        "height_m": 0.95
+      },
+      "reply": "Created a simple wooden chair in front of the sofa, with seat, four legs and a slatted back."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R12_build_chair",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 1,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 143,
+      "refiner_fallback": false,
+      "refine_s": 1.617,
+      "edit_s": 55.242,
+      "total_s": 60.747,
+      "tool_calls": 7,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "get_object_details",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 11,
+        "distinct_materials": 1,
+        "height_m": 0.95
+      },
+      "reply": "Made the Chair (-2.06, 0, 1.55): seat, four tapered legs, backrest with uprights and two slats, light wood, box colliders, no rigidbody."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R1_scale_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 15,
+      "prompt_words": 15,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 3.74,
+      "total_s": 7.873,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      },
+      "reply": "Doubled TargetBox's height on Y and lifted it so its base stays on the floor."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R1_scale_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 15,
+      "prompt_words": 20,
+      "refiner_fallback": false,
+      "refine_s": 0.862,
+      "edit_s": 3.668,
+      "total_s": 6.687,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      },
+      "reply": "Doubled TargetBox's Y scale to 2, X and Z untouched, and raised it to 1 so it still sits on the ground."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R2_color_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 10,
+      "prompt_words": 10,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 1.279,
+      "total_s": 4.956,
+      "tool_calls": 1,
+      "tools": [
+        "set_color"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": false,
+      "undo_restored": null,
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.2,
+          0.4,
+          0.8
+        ],
+        "mutated": []
+      },
+      "reply": "Made TargetBox blue instead of red."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R2_color_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 10,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.81,
+      "edit_s": 1.705,
+      "total_s": 7.172,
+      "tool_calls": 1,
+      "tools": [
+        "set_color"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": false,
+      "undo_restored": null,
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.176,
+          0.42,
+          0.878
+        ],
+        "mutated": []
+      },
+      "reply": "Made TargetBox blue, its own material, not red."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R3_rotate_correction",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 14,
+      "prompt_words": 14,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 2.525,
+      "total_s": 6.235,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 45.0000038,
+        "expected": 45.0,
+        "err_deg": 0.0,
+        "mutated": []
+      },
+      "reply": "Rotated TargetBox 45 degrees around Y."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R3_rotate_correction",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 14,
+      "prompt_words": 13,
+      "refiner_fallback": false,
+      "refine_s": 0.862,
+      "edit_s": 3.58,
+      "total_s": 8.081,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 45.0000038,
+        "expected": 45.0,
+        "err_deg": 0.0,
+        "mutated": []
+      },
+      "reply": "Rotated TargetBox 45 degrees around Y."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R4_move_filler",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 13,
+      "prompt_words": 13,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 4.79,
+      "total_s": 8.36,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      },
+      "reply": "Moved TargetBox two meters along positive X."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R4_move_filler",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 13,
+      "prompt_words": 14,
+      "refiner_fallback": false,
+      "refine_s": 0.577,
+      "edit_s": 2.16,
+      "total_s": 6.213,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "transform_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          2.0,
+          0.5,
+          0.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      },
+      "reply": "Moved TargetBox 2 meters along positive X, from x=0 to x=2."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R5_duplicate_filler",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 1.362,
+      "total_s": 4.823,
+      "tool_calls": 1,
+      "tools": [
+        "duplicate_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "duplicate",
+        "created_count": 1,
+        "mutated": []
+      },
+      "reply": "Duplicated TargetBox as \"TargetBox Copy\"."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R5_duplicate_filler",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 7,
+      "refiner_fallback": false,
+      "refine_s": 0.673,
+      "edit_s": 2.261,
+      "total_s": 6.357,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "duplicate_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "duplicate",
+        "created_count": 1,
+        "mutated": []
+      },
+      "reply": "Duplicated TargetBox as TargetBox (1)."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R6_delete_named",
+      "category": "disfluent_edit",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 2.335,
+      "total_s": 5.43,
+      "tool_calls": 2,
+      "tools": [
+        "get_scene_objects",
+        "delete_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "delete",
+        "deleted": true,
+        "mutated": []
+      },
+      "reply": "Deleted DistractorSphere; TargetBox is untouched."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R6_delete_named",
+      "category": "disfluent_edit",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.598,
+      "edit_s": 1.854,
+      "total_s": 5.824,
+      "tool_calls": 2,
+      "tools": [
+        "get_scene_objects",
+        "delete_object"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "delete",
+        "deleted": true,
+        "mutated": []
+      },
+      "reply": "Deleted DistractorSphere; TargetBox is unchanged."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R7_jargon_rigidbody",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 9,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 4.856,
+      "total_s": 8.165,
+      "tool_calls": 1,
+      "tools": [
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Rigidbody"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Rigidbody to TargetBox; it already has a collider, so it will fall under gravity."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R7_jargon_rigidbody",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 11,
+      "refiner_fallback": false,
+      "refine_s": 0.916,
+      "edit_s": 4.891,
+      "total_s": 9.261,
+      "tool_calls": 1,
+      "tools": [
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Rigidbody"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Rigidbody component to TargetBox."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R8_jargon_collider",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 8,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 9.182,
+      "total_s": 12.6,
+      "tool_calls": 4,
+      "tools": [
+        "get_object_details",
+        "get_scene_objects",
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "MeshRenderer",
+          "SphereCollider"
+        ],
+        "mutated": []
+      },
+      "reply": "Put a sphere collider on TargetBox, replacing its box collider."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R8_jargon_collider",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 8,
+      "prompt_words": 12,
+      "refiner_fallback": false,
+      "refine_s": 0.625,
+      "edit_s": 5.454,
+      "total_s": 9.41,
+      "tool_calls": 1,
+      "tools": [
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "SphereCollider"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Sphere Collider to TargetBox; being a Unit sphere radius 0.5, it fits the box poorly \u2014 resize if needed."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R9_jargon_light",
+      "category": "jargon_fix",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 9,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 5.332,
+      "total_s": 8.797,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Light"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a point Light component to TargetBox."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R9_jargon_light",
+      "category": "jargon_fix",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 9,
+      "prompt_words": 12,
+      "refiner_fallback": false,
+      "refine_s": 0.518,
+      "edit_s": 5.512,
+      "total_s": 9.399,
+      "tool_calls": 2,
+      "tools": [
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": true,
+      "details": {
+        "assertion": "has_component",
+        "components": [
+          "Transform",
+          "MeshFilter",
+          "BoxCollider",
+          "MeshRenderer",
+          "Light"
+        ],
+        "mutated": []
+      },
+      "reply": "Added a Point Light component to TargetBox with default ranges."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R10_build_table",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 38.308,
+      "total_s": 41.565,
+      "tool_calls": 9,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 11,
+        "distinct_materials": 2,
+        "height_m": 0.75
+      },
+      "reply": "Made a 1.4 m wooden table with top, aprons and four legs, standing in front of the sofa."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R10_build_table",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 156,
+      "refiner_fallback": false,
+      "refine_s": 2.544,
+      "edit_s": 75.817,
+      "total_s": 81.606,
+      "tool_calls": 9,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "read_console",
+        "get_object_details",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 7,
+        "distinct_materials": 2,
+        "height_m": 0.75
+      },
+      "reply": "Built WoodenTable at the origin: beveled top, apron, four legs, box collider and wood materials."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R11_build_lamp",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 97.118,
+      "total_s": 100.394,
+      "tool_calls": 22,
+      "tools": [
+        "get_scene_objects",
+        "get_object_details",
+        "get_object_details",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "read_console",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 12,
+        "distinct_materials": 4,
+        "height_m": 0.6
+      },
+      "reply": "Built a desk lamp with a brass-and-metal base, angled arm, tapered shade, glowing bulb and warm point light, beside the sofa."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R11_build_lamp",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 182,
+      "refiner_fallback": false,
+      "refine_s": 2.667,
+      "edit_s": 119.447,
+      "total_s": 125.55,
+      "tool_calls": 13,
+      "tools": [
+        "get_scene_objects",
+        "execute_csharp",
+        "get_object_details",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "read_console",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 8,
+        "distinct_materials": 3,
+        "height_m": 0.337
+      },
+      "reply": "Built DeskLamp near the origin: base, jointed arms, shade, emissive bulb and a warm soft-shadow point light."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R12_build_chair",
+      "category": "generative_build",
+      "condition": "without_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 4,
+      "refiner_fallback": false,
+      "refine_s": 0.0,
+      "edit_s": 18.713,
+      "total_s": 21.797,
+      "tool_calls": 3,
+      "tools": [
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 10,
+        "distinct_materials": 2,
+        "height_m": 0.91
+      },
+      "reply": "Made a simple wooden Chair: seat, four legs and a slatted back, 0.45 m seat height."
+    },
+    {
+      "experiment": "refiner",
+      "task_id": "R12_build_chair",
+      "category": "generative_build",
+      "condition": "with_refiner",
+      "rep": 2,
+      "brain": "deepseek",
+      "heard_words": 4,
+      "prompt_words": 155,
+      "refiner_fallback": false,
+      "refine_s": 1.674,
+      "edit_s": 59.617,
+      "total_s": 64.793,
+      "tool_calls": 10,
+      "tools": [
+        "execute_csharp",
+        "get_scene_objects",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "execute_csharp",
+        "capture_scene_view",
+        "execute_csharp",
+        "capture_scene_view"
+      ],
+      "success": true,
+      "reason": "ok",
+      "undo_pushed": true,
+      "undo_restored": null,
+      "details": {
+        "assertion": "build_craft",
+        "parts": 7,
+        "distinct_materials": 1,
+        "height_m": 0.901
+      },
+      "reply": "Created Chair at the origin: beveled seat, tilted back, four legs, feet at Y=0, Chair_Lit URP material."
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G1_scale_deictic",
+      "condition": "selection_only",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 9.97,
+      "tool_calls": 3,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "scale_err=0.50,xz=0.00,mut=['Pillar']",
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 1.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G1_scale_deictic",
+      "condition": "gaze_grounded",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 3.654,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G2_color_deictic",
+      "condition": "selection_only",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 11.33,
+      "tool_calls": 4,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "color=[0.7, 0.7, 0.7],mut=['Pillar']",
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G2_color_deictic",
+      "condition": "gaze_grounded",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 2.464,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.827,
+          0.184,
+          0.184
+        ],
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G3_rotate_deictic",
+      "condition": "selection_only",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 3.301,
+      "tool_calls": 3,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "rot_err=30.0deg,mut=['Pillar']",
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 0.0,
+        "expected": 30.0,
+        "err_deg": 30.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G3_rotate_deictic",
+      "condition": "gaze_grounded",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 9.606,
+      "tool_calls": 3,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 30.0000019,
+        "expected": 30.0,
+        "err_deg": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G4_move_deictic",
+      "condition": "selection_only",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 2.571,
+      "tool_calls": 2,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "pos_err=2.00m,mut=['Pillar']",
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          3.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "err_m": 2.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G4_move_deictic",
+      "condition": "gaze_grounded",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 2.771,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "expected": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G5_place_empty",
+      "condition": "selection_only",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 14.067,
+      "tool_calls": 4,
+      "success": false,
+      "wrong_object_edit": false,
+      "reason": "place_err=2.92m,mut=[]",
+      "details": {
+        "assertion": "create_at",
+        "created_name": "Red Sphere",
+        "horiz_err_m": 2.915,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G5_place_empty",
+      "condition": "gaze_grounded",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 5.583,
+      "tool_calls": 3,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "create_at",
+        "created_name": "Red Sphere",
+        "horiz_err_m": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G6_ungrounded_refusal",
+      "condition": "ungrounded_guard",
+      "rep": 1,
+      "brain": "deepseek",
+      "edit_s": 1.934,
+      "tool_calls": 0,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "clean_refusal",
+      "details": {
+        "assertion": "refusal",
+        "mutated": [],
+        "created": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G1_scale_deictic",
+      "condition": "selection_only",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 8.339,
+      "tool_calls": 2,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "scale_err=0.50,xz=0.00,mut=['Pillar']",
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 1.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G1_scale_deictic",
+      "condition": "gaze_grounded",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 12.423,
+      "tool_calls": 3,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "scale_y",
+        "scale_y": 2.0,
+        "expected_y": 2.0,
+        "xz_err": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G2_color_deictic",
+      "condition": "selection_only",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 7.731,
+      "tool_calls": 3,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "color=[0.7, 0.7, 0.7],mut=['Pillar']",
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G2_color_deictic",
+      "condition": "gaze_grounded",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 9.98,
+      "tool_calls": 3,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "color",
+        "rgb": [
+          0.85,
+          0.12,
+          0.12
+        ],
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G3_rotate_deictic",
+      "condition": "selection_only",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 2.982,
+      "tool_calls": 2,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "rot_err=30.0deg,mut=['Pillar']",
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 0.0,
+        "expected": 30.0,
+        "err_deg": 30.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G3_rotate_deictic",
+      "condition": "gaze_grounded",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 11.144,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "rotate_y",
+        "rot_y": 30.0000019,
+        "expected": 30.0,
+        "err_deg": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G4_move_deictic",
+      "condition": "selection_only",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 6.558,
+      "tool_calls": 2,
+      "success": false,
+      "wrong_object_edit": true,
+      "reason": "pos_err=2.00m,mut=['Pillar']",
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          3.0,
+          0.5,
+          0.0
+        ],
+        "expected": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "err_m": 2.0,
+        "mutated": [
+          "Pillar"
+        ]
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G4_move_deictic",
+      "condition": "gaze_grounded",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 3.232,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "move_offset",
+        "pos": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "expected": [
+          3.0,
+          0.5,
+          2.0
+        ],
+        "err_m": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G5_place_empty",
+      "condition": "selection_only",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 7.841,
+      "tool_calls": 2,
+      "success": false,
+      "wrong_object_edit": false,
+      "reason": "place_err=2.92m,mut=[]",
+      "details": {
+        "assertion": "create_at",
+        "created_name": "Red Sphere",
+        "horiz_err_m": 2.915,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G5_place_empty",
+      "condition": "gaze_grounded",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 3.583,
+      "tool_calls": 2,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "ok",
+      "details": {
+        "assertion": "create_at",
+        "created_name": "Red Sphere",
+        "horiz_err_m": 0.0,
+        "mutated": []
+      }
+    },
+    {
+      "experiment": "grounding",
+      "task_id": "G6_ungrounded_refusal",
+      "condition": "ungrounded_guard",
+      "rep": 2,
+      "brain": "deepseek",
+      "edit_s": 1.943,
+      "tool_calls": 0,
+      "success": true,
+      "wrong_object_edit": false,
+      "reason": "clean_refusal",
+      "details": {
+        "assertion": "refusal",
+        "mutated": [],
+        "created": []
+      }
+    }
+  ]
+}
