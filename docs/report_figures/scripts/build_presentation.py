@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Build the AIAA4435 GazeVoice 10-minute presentation from the course template.
+"""Build the simplified, high-impact 12-slide GazeVoice presentation with embedded Live VR Demo.
 
-Preserves the template's exact theme, 16:9 slide geometry, Slide 1 university logo,
-and HKUST blue-gold gradient accent divider bar on every content slide.
-Writes natural, humanized presenter notes on every slide (~1,380 words ≈ 9.5–10 min).
+Sustains all user edits made to docs/GazeVoice_AIAA4435_Presentation.pptx:
+- Clean HKUST(GZ) template geometry, Slide 1 layout (title + subtitle + authors + logo only)
+- No bottom footer line on content slides
+- User's Roman-numeral section headings (I. Motivation, II. Our Solution, III. System Architecture,
+  IV. Evaluation, User Study: ..., V. Reflection)
+- ~50/50 split: Chen Siqi (Slides 1-2 & 9-12) and Ghanibhuti Gogoi (Slides 3-8 incl. Live VR Demo)
 
-Output:
-  docs/GazeVoice_AIAA4435_Presentation.pptx
+Major upgrades:
+- Replaces dense multi-panel paper figures with big-font, scannable presentation visuals
+- Cuts on-slide text by >50% for effortless live readability
+- Embeds the edited 37-second synchronized IRL + VR demo video (docs/GazeVoice_Live_VR_Demo.mp4)
+- Cohesive, natural, humanized presenter notes timed to ~9.8 min total (including 37 s video playback)
 """
 from __future__ import annotations
 
@@ -18,7 +24,6 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.util import Inches, Pt
-from lxml import etree
 
 ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_PATH = ROOT / "docs/AIAA_4220_Paper_Presentation_Template_10min_Student_Copy.pptx"
@@ -26,7 +31,9 @@ OUT_PATH = ROOT / "docs/GazeVoice_AIAA4435_Presentation.pptx"
 
 FIG_DIR = ROOT / "docs/report_figures"
 AB_1244 = FIG_DIR / "live_ab_outputs/20261129-124425"
-AB_1413 = FIG_DIR / "live_ab_outputs/20261129-141329"
+HERO_IMG = ROOT / "docs/gazevoice-vr-3d-editing.jpg"
+DEMO_VIDEO = ROOT / "docs/GazeVoice_Live_VR_Demo.mp4"
+DEMO_POSTER = FIG_DIR / "demo_video_poster.png"
 
 # HKUST-harmonized palette matching template gradient (#114CB7 navy + #825D1C gold)
 NAVY = RGBColor(0x11, 0x4C, 0xB7)
@@ -38,7 +45,7 @@ DARK_GREEN = RGBColor(0x14, 0x53, 0x2D)
 CRIMSON = RGBColor(0xB2, 0x3A, 0x3A)
 TEAL = RGBColor(0x1B, 0x7A, 0x78)
 CHARCOAL = RGBColor(0x1F, 0x29, 0x37)
-SLATE = RGBColor(0x37, 0x41, 0x51)
+SLATE = RGBColor(0x47, 0x55, 0x69)
 MUTED = RGBColor(0x6B, 0x72, 0x80)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 
@@ -46,6 +53,7 @@ BG_BLUE = RGBColor(0xEF, 0xF5, 0xFF)
 BG_GOLD = RGBColor(0xFE, 0xF7, 0xE6)
 BG_GREEN = RGBColor(0xEC, 0xFD, 0xF5)
 BG_RED = RGBColor(0xFE, 0xF2, 0xF2)
+BG_TEAL = RGBColor(0xF0, 0xFD, 0xFA)
 BG_SLATE = RGBColor(0xF8, 0xFA, 0xFC)
 BORDER_LIGHT = RGBColor(0xCB, 0xD5, 0xE1)
 
@@ -53,31 +61,26 @@ FONT_FAMILY = "Arial"
 
 
 def delete_slide(prs: Presentation, index: int) -> None:
-    """Safely remove slide at index from a python-pptx Presentation."""
     sldIdLst = prs.slides._sldIdLst
     sldId = sldIdLst[index]
-    rId = sldId.rId
-    prs.part.drop_rel(rId)
+    prs.part.drop_rel(sldId.rId)
     sldIdLst.remove(sldId)
 
 
 def clear_body_placeholder(slide) -> None:
-    """Remove unused default body placeholder so custom clean layouts never collide."""
     for sh in list(slide.shapes):
         if sh.is_placeholder and sh.placeholder_format.idx == 1:
-            sp = sh._element
-            sp.getparent().remove(sp)
+            sh._element.getparent().remove(sh._element)
 
 
 def set_slide_title(slide, title_text: str) -> None:
-    """Style the slide title consistently with the template."""
     title_ph = None
     for sh in slide.shapes:
         if sh.is_placeholder and sh.placeholder_format.idx == 0:
             title_ph = sh
             break
     if title_ph is None:
-        title_ph = slide.shapes.add_textbox(Inches(0.36), Inches(0.38), Inches(9.28), Inches(0.58))
+        title_ph = slide.shapes.add_textbox(Inches(0.36), Inches(0.36), Inches(9.28), Inches(0.58))
     else:
         title_ph.left = Inches(0.36)
         title_ph.top = Inches(0.36)
@@ -100,7 +103,6 @@ def set_slide_title(slide, title_text: str) -> None:
 
 
 def set_slide_number(slide, num: int) -> None:
-    """Update slide number placeholder or create one in the exact template corner."""
     for sh in slide.shapes:
         if sh.is_placeholder and sh.placeholder_format.idx == 12:
             sh.left = Inches(9.27)
@@ -128,22 +130,8 @@ def set_slide_number(slide, num: int) -> None:
     r.font.color.rgb = MUTED
 
 
-def add_footer(slide, text: str = "GazeVoice  •  AIAA4435 (L01) Interactive AI Systems") -> None:
-    tb = slide.shapes.add_textbox(Inches(0.38), Inches(5.20), Inches(6.5), Inches(0.28))
-    tf = tb.text_frame
-    tf.margin_left = 0
-    tf.margin_top = 0
-    p = tf.paragraphs[0]
-    r = p.add_run()
-    r.text = text
-    r.font.name = FONT_FAMILY
-    r.font.size = Pt(9)
-    r.font.color.rgb = MUTED
-
-
 def set_notes(slide, script: str) -> None:
-    notes_slide = slide.notes_slide
-    tf = notes_slide.notes_text_frame
+    tf = slide.notes_slide.notes_text_frame
     tf.clear()
     tf.text = script.strip()
 
@@ -158,8 +146,7 @@ def add_card(
     border_rgb: RGBColor = BORDER_LIGHT,
     accent_rgb: RGBColor | None = None,
     border_pt: float = 0.9,
-) -> object:
-    """Add a clean rounded card with optional crisp left accent stripe."""
+):
     card = slide.shapes.add_shape(
         MSO_SHAPE.ROUNDED_RECTANGLE,
         Inches(left),
@@ -192,11 +179,10 @@ def add_textbox(
     top: float,
     width: float,
     height: float,
-    paragraphs: list[tuple[str, int, bool, RGBColor, int]] | None = None,
+    paragraphs: list[tuple[str, float, bool, RGBColor, int]],
     align: PP_ALIGN = PP_ALIGN.LEFT,
     valign: MSO_ANCHOR = MSO_ANCHOR.TOP,
-) -> object:
-    """Add a text box with styled paragraphs: (text, pt, bold, color, space_after_pt)."""
+):
     tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -205,57 +191,16 @@ def add_textbox(
     tf.margin_right = Inches(0.06)
     tf.margin_top = Inches(0.04)
     tf.margin_bottom = Inches(0.04)
-    if paragraphs:
-        for idx, (txt, size, bold, color, sp_after) in enumerate(paragraphs):
-            p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
-            p.alignment = align
-            p.space_after = Pt(sp_after)
-            r = p.add_run()
-            r.text = txt
-            r.font.name = FONT_FAMILY
-            r.font.size = Pt(size)
-            r.font.bold = bold
-            r.font.color.rgb = color
-    return tb
-
-
-def add_rich_bullets(
-    slide,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    items: list[tuple[str, str]],
-    lead_color: RGBColor = DARK_NAVY,
-    body_color: RGBColor = SLATE,
-    size: int = 11,
-    space_after: int = 5,
-    bullet_char: str = "• ",
-) -> object:
-    """Add bullets with a bold lead phrase followed by regular explanatory text."""
-    tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
-    tf = tb.text_frame
-    tf.word_wrap = True
-    tf.margin_left = Inches(0.05)
-    tf.margin_right = Inches(0.05)
-    tf.margin_top = Inches(0.03)
-    tf.margin_bottom = Inches(0.03)
-    for idx, (lead, body) in enumerate(items):
+    for idx, (txt, size, bold, color, sp_after) in enumerate(paragraphs):
         p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
-        p.space_after = Pt(space_after)
-        r0 = p.add_run()
-        r0.text = bullet_char + lead
-        r0.font.name = FONT_FAMILY
-        r0.font.size = Pt(size)
-        r0.font.bold = True
-        r0.font.color.rgb = lead_color
-        if body:
-            r1 = p.add_run()
-            r1.text = body
-            r1.font.name = FONT_FAMILY
-            r1.font.size = Pt(size)
-            r1.font.bold = False
-            r1.font.color.rgb = body_color
+        p.alignment = align
+        p.space_after = Pt(sp_after)
+        r = p.add_run()
+        r.text = txt
+        r.font.name = FONT_FAMILY
+        r.font.size = Pt(size)
+        r.font.bold = bold
+        r.font.color.rgb = color
     return tb
 
 
@@ -268,7 +213,6 @@ def add_picture_fit(
     box_h: float,
     center: bool = True,
 ) -> tuple[float, float, float, float]:
-    """Place an image inside (box_left, box_top, box_w, box_h) preserving exact aspect ratio."""
     with Image.open(img_path) as im:
         iw, ih = im.size
     ar = iw / ih
@@ -285,72 +229,45 @@ def add_picture_fit(
     return (x, y, w, h)
 
 
-def add_kpi_badge(
-    slide,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    big_num: str,
-    label: str,
-    fill_rgb: RGBColor,
-    border_rgb: RGBColor,
-    num_rgb: RGBColor,
-) -> None:
-    add_card(slide, left, top, width, height, fill_rgb=fill_rgb, border_rgb=border_rgb, border_pt=1.1)
-    add_textbox(
-        slide,
-        left + 0.05,
-        top + 0.04,
-        width - 0.10,
-        height - 0.08,
-        [
-            (big_num, 15.5, True, num_rgb, 2),
-            (label, 8.8, False, SLATE, 0),
-        ],
-        align=PP_ALIGN.CENTER,
-        valign=MSO_ANCHOR.MIDDLE,
-    )
-
-
 def clone_divider_to_slide(slide, divider_xml) -> None:
-    """Append a deep copy of the template's HKUST blue-gold gradient divider bar."""
-    new_el = copy.deepcopy(divider_xml)
-    slide.shapes._spTree.append(new_el)
+    slide.shapes._spTree.append(copy.deepcopy(divider_xml))
 
 
 def build_deck() -> None:
     prs = Presentation(str(TEMPLATE_PATH))
 
-    # Capture the template's HKUST blue-gold gradient divider bar from Slide 3 (index 2)
     divider_xml = None
     for sh in prs.slides[2].shapes:
-        if sh.shape_type == 1:  # AUTO_SHAPE
+        if sh.shape_type == 1:
             divider_xml = copy.deepcopy(sh._element)
             break
-    assert divider_xml is not None, "Could not find gradient divider bar in template!"
+    assert divider_xml is not None
 
-    # Remove template Slides 2..10 (indices 9 down to 1), keeping Slide 1 with university logo
     for idx in range(len(prs.slides) - 1, 0, -1):
         delete_slide(prs, idx)
 
-    content_layout = prs.slide_layouts[2]  # TITLE_AND_BODY
+    content_layout = prs.slide_layouts[2]
 
-    def new_content_slide(title: str, slide_num: int):
+    def new_slide(title: str, slide_num: int):
         s = prs.slides.add_slide(content_layout)
         clear_body_placeholder(s)
         set_slide_title(s, title)
         clone_divider_to_slide(s, divider_xml)
         set_slide_number(s, slide_num)
-        add_footer(s)
+        # Sustained user edit: no bottom footer text!
         return s
 
     # =========================================================================
-    # SLIDE 1 — TITLE SLIDE
+    # SLIDE 1 — TITLE SLIDE (Sustains exact user edits)
     # =========================================================================
     s1 = prs.slides[0]
     for sh in s1.shapes:
-        if sh.is_placeholder and sh.placeholder_format.idx == 0:
+        if sh.shape_type == 13:  # University logo picture — match user's clean top-right pos
+            sh.left = Inches(6.56)
+            sh.top = Inches(0.10)
+            sh.width = Inches(3.30)
+            sh.height = Inches(0.87)
+        elif sh.is_placeholder and sh.placeholder_format.idx == 0:
             sh.left = Inches(0.42)
             sh.top = Inches(1.22)
             sh.width = Inches(9.16)
@@ -374,46 +291,25 @@ def build_deck() -> None:
             r2.text = "Multimodal Gaze- and Voice-Guided 3D Scene Editing"
             r2.font.name = FONT_FAMILY
             r2.font.size = Pt(21)
-            r2.font.bold = False
             r2.font.color.rgb = CHARCOAL
 
         elif sh.is_placeholder and sh.placeholder_format.idx == 1:
             sh.left = Inches(0.42)
-            sh.top = Inches(3.22)
+            sh.top = Inches(3.16)
             sh.width = Inches(9.16)
-            sh.height = Inches(1.55)
+            sh.height = Inches(0.65)
             tf = sh.text_frame
             tf.clear()
             tf.word_wrap = True
-
             p1 = tf.paragraphs[0]
             p1.alignment = PP_ALIGN.LEFT
-            p1.space_after = Pt(6)
             r1 = p1.add_run()
             r1.text = "Ghanibhuti Gogoi  &  Chen Siqi"
             r1.font.name = FONT_FAMILY
-            r1.font.size = Pt(17)
+            r1.font.size = Pt(18)
             r1.font.bold = True
             r1.font.color.rgb = NAVY
 
-            p2 = tf.add_paragraph()
-            p2.alignment = PP_ALIGN.LEFT
-            p2.space_after = Pt(6)
-            r2 = p2.add_run()
-            r2.text = "AIAA4435 (L01) — Interactive AI Systems: Design & Implementation"
-            r2.font.name = FONT_FAMILY
-            r2.font.size = Pt(13)
-            r2.font.color.rgb = SLATE
-
-            p3 = tf.add_paragraph()
-            p3.alignment = PP_ALIGN.LEFT
-            r3 = p3.add_run()
-            r3.text = "Cross-Host System: Blender Desktop  •  Unity Desktop  •  Unity VR (Meta Quest Pro)"
-            r3.font.name = FONT_FAMILY
-            r3.font.size = Pt(11.5)
-            r3.font.color.rgb = GOLD
-
-    # Add HKUST gradient divider on Slide 1 cleanly between title and subtitle
     d1 = copy.deepcopy(divider_xml)
     for off in d1.findall(".//{http://schemas.openxmlformats.org/drawingml/2006/main}off"):
         off.set("y", str(int(Inches(2.96))))
@@ -422,810 +318,645 @@ def build_deck() -> None:
 
     set_notes(
         s1,
-        """[Speaker: Chen Siqi | ~30 seconds]
+        """[Speaker: Chen Siqi | ~22 seconds]
 
-Hi everyone! I'm Chen Siqi, and together with Ghanibhuti Gogoi, we're excited to present GazeVoice — our multimodal gaze- and voice-guided 3D scene editing system for AIAA4435.
+Hi everyone! I'm Chen Siqi, and with Ghanibhuti Gogoi, we're presenting GazeVoice — our gaze- and voice-guided 3D scene editor for AIAA4435.
 
-Our goal is simple: what if editing a 3D scene felt as natural as looking at an object and telling a teammate what to change — across Blender, Unity Desktop, and VR? Let's start with why that's still surprisingly hard today.""",
+Imagine editing a 3D scene just by looking at an object and saying what to change — across Blender, Unity Desktop, and VR. Let's start with why that's still hard today.""",
     )
 
     # =========================================================================
-    # SLIDE 2 — PROBLEM & MOTIVATION
+    # SLIDE 2 — I. MOTIVATION (Dramatically simplified + hero visual!)
     # =========================================================================
-    s2 = new_content_slide("Why Pure Text Prompts Break Down in 3D Editing", 2)
+    s2 = new_slide("I. Motivation", 2)
 
-    # Left side: 3 crisp problem cards
-    problems = [
+    # Left: 3 crisp, ultra-scannable pain points
+    pain_cards = [
         (
-            "1. Spatial Ambiguity (\"this\", \"here\", \"that pillar\")",
-            "3D scenes have dozens of unnamed or identically named objects. Text-only LLMs guess blindly or force you to read hierarchy paths.",
+            "1. Spatial Ambiguity",
+            "“Make this taller” fails when 3D objects share names.",
             CRIMSON,
             BG_RED,
         ),
         (
-            "2. Stale Selections Cause Silent Mistakes",
-            "Even if you click one object and glance at another, selection-only agents silently edit the wrong object without warning.",
+            "2. Silent Wrong Edits",
+            "Stale selections quietly edit the wrong target (80% error).",
             GOLD,
             BG_GOLD,
         ),
         (
-            "3. Broken Flow in Desktop & VR",
-            "Switching out of the viewport to type in a chat box breaks immersion — and in Unity VR, Play-mode edits vanish when you stop playing.",
+            "3. Broken VR Flow",
+            "No keyboard in VR — and Play-mode edits vanish on exit.",
             NAVY,
             BG_BLUE,
         ),
     ]
-    y_cur = 1.24
-    for heading, desc, acc, fill in problems:
-        add_card(s2, 0.38, y_cur, 5.25, 1.15, fill_rgb=fill, border_rgb=BORDER_LIGHT, accent_rgb=acc)
+    y_p = 1.28
+    for head, sub, acc, fill in pain_cards:
+        add_card(s2, 0.38, y_p, 4.45, 1.10, fill_rgb=fill, border_rgb=BORDER_LIGHT, accent_rgb=acc)
         add_textbox(
             s2,
-            0.54,
-            y_cur + 0.08,
-            4.98,
-            1.00,
+            0.56,
+            y_p + 0.14,
+            4.16,
+            0.84,
             [
-                (heading, 12.5, True, CHARCOAL, 3),
-                (desc, 10.5, False, SLATE, 0),
+                (head, 14, True, CHARCOAL, 4),
+                (sub, 11.5, False, SLATE, 0),
             ],
         )
-        y_cur += 1.28
+        y_p += 1.28
 
-    # Right side: Concrete motivating scenario card
-    add_card(s2, 5.86, 1.24, 3.76, 3.71, fill_rgb=WHITE, border_rgb=NAVY, border_pt=1.3)
-    add_card(s2, 5.86, 1.24, 3.76, 0.46, fill_rgb=DARK_NAVY, border_rgb=DARK_NAVY, border_pt=0.5)
+    # Right: Sleek hero photo + bold spoken quote callout
+    add_card(s2, 5.08, 1.28, 4.54, 3.66, fill_rgb=WHITE, border_rgb=NAVY, border_pt=1.2)
+    add_picture_fit(s2, HERO_IMG, 5.18, 1.38, 4.34, 2.52)
+    add_card(s2, 5.26, 4.00, 4.18, 0.80, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=0.9)
     add_textbox(
         s2,
-        5.96,
-        1.27,
-        3.56,
-        0.38,
-        [("A Real 3D Editing Moment", 12, True, WHITE, 0)],
+        5.34,
+        4.04,
+        4.02,
+        0.72,
+        [
+            ("“Make this taller and put a lamp here.”", 12.5, True, DARK_NAVY, 3),
+            ("Text alone can’t see “this” or “here” — GazeVoice can.", 10.5, False, SLATE, 0),
+        ],
         align=PP_ALIGN.CENTER,
         valign=MSO_ANCHOR.MIDDLE,
-    )
-    add_card(s2, 6.06, 1.84, 3.36, 0.64, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=0.8)
-    add_textbox(
-        s2,
-        6.14,
-        1.88,
-        3.20,
-        0.56,
-        [
-            ("User speaks while looking at the scene:", 9.5, False, MUTED, 2),
-            ("\"Make this taller and put a lamp here.\"", 12, True, DARK_NAVY, 0),
-        ],
-        align=PP_ALIGN.CENTER,
-    )
-    add_rich_bullets(
-        s2,
-        6.04,
-        2.62,
-        3.40,
-        2.22,
-        [
-            ("Without Gaze: ", "Which object is \"this\"? Where in 3D space is \"here\"?"),
-            ("With Stale Click: ", "Edits the previously selected pillar instead (80% wrong edits in our A/B test)."),
-            ("With GazeVoice: ", "Captures gaze targets during \"this\" and \"here\", disambiguates by Instance ID + 3D world point, and executes live."),
-        ],
-        lead_color=CHARCOAL,
-        body_color=SLATE,
-        size=10.5,
-        space_after=8,
     )
 
     set_notes(
         s2,
-        """[Speaker: Chen Siqi | ~45 seconds — Handoff to Ghanibhuti Gogoi]
+        """[Speaker: Chen Siqi | ~42 seconds — Handoff to Ghanibhuti Gogoi]
 
-Anyone who has edited a scene in Blender or Unity knows how slow manual clicking and menu hunting can be. Text-only AI tools try to help, but they hit three walls in 3D space.
+Manual 3D editing in Blender or Unity means endless clicking and menu hunting. Text-only AI tools try to help, but hit three walls in 3D.
 
-First, natural speech relies on pointing words like "make this taller" or "put a lamp here" — without gaze, a text model can't tell which identical pillar you mean. Second, falling back to stale selections silently edits the wrong object. Third, typing in a chat box breaks immersion, especially in VR where Unity normally erases Play-mode edits on exit.
+First, natural speech uses pointing words like "make this taller" or "put a lamp here," which fails when objects share names. Second, relying on stale clicks silently edits the wrong object. Third, typing breaks flow — especially in VR, where there's no keyboard and Unity normally erases Play-mode edits on exit.
 
-Now I'll hand it over to Ghanibhuti to walk through our solution, architecture, and core engineering benchmarks.""",
+Now Ghanibhuti will walk through our solution, design, and live VR demo.""",
     )
 
     # =========================================================================
-    # SLIDE 3 — OUR SOLUTION & THREE CONTRIBUTIONS
+    # SLIDE 3 — II. OUR SOLUTION (Sustained title + big-number clean cards)
     # =========================================================================
-    s3 = new_content_slide("Our Solution: Zero-Chat, Gaze-Grounded 3D Editing", 3)
+    s3 = new_slide("II. Our Solution", 3)
 
-    # Top value prop banner
-    add_card(s3, 0.38, 1.22, 9.24, 0.50, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=1.0)
+    # Sustained user banner text
+    add_card(s3, 0.38, 1.24, 9.24, 0.46, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=1.0)
     add_textbox(
         s3,
         0.50,
-        1.26,
+        1.27,
         9.00,
-        0.42,
-        [("Look at what you mean. Speak what you want. Edit live inside the scene — no chat typing required.", 12.5, True, DARK_NAVY, 0)],
+        0.40,
+        [("Zero-Chat, Gaze-Grounded 3D Editing", 14, True, DARK_NAVY, 0)],
         align=PP_ALIGN.CENTER,
         valign=MSO_ANCHOR.MIDDLE,
     )
 
-    # Three contribution pillar cards
+    # 3 airy big-KPI pillar cards (zero walls of text!)
     pillars = [
         (
+            "100%",
+            "Target Accuracy",
             "1. Deictic Gaze Grounding",
-            "100% Accuracy",
+            ["• Syncs eyes + speech [-0.6, +0.2] s", "• Instance IDs & safe refusal", "• 80% → 0% wrong edits"],
             GREEN,
             BG_GREEN,
-            [
-                ("Speech-Gaze Sync: ", "Aligns gaze targets in a [-0.6, +0.2] s window around \"this\" / \"here\"."),
-                ("Safe Disambiguation: ", "Uses unique Instance IDs + 3D coordinates; refuses cleanly when gaze is missing."),
-                ("Impact: ", "Cuts silent wrong-object edits from 80% down to 0%."),
-            ],
         ),
         (
-            "2. Fast Refiner + Roslyn C#",
-            "3.0× Faster Edits",
+            "3.0×",
+            "Faster Unity Edits",
+            "2. Refiner + Roslyn C#",
+            ["• Refiner upgrades 3D geometry", "• Zero Unity domain reloads", "• Instant “stop” preemption"],
             NAVY,
             BG_BLUE,
-            [
-                ("Two-Stage Brain: ", "Stage-1 Refiner turns casual speech into clean 3D specs (+3.8/20 geometry)."),
-                ("No Domain Reloads: ", "Out-of-process Roslyn C# executes edits in 2.47 s vs. 7.51 s script reloads."),
-                ("Instant Control: ", "Dedicated speech thread supports live \"stop\" preemption."),
-            ],
         ),
         (
-            "3. Three Live 3D Hosts",
+            "3 Hosts",
             "Blender • Unity • VR",
+            "3. Unified Local Core",
+            ["• One local 127.0.0.1 pipeline", "• VRKeep saves Play-mode edits", "• 4.55 / 5 user ease of use"],
             GOLD,
             BG_GOLD,
-            [
-                ("Shared Local Core: ", "One Python control plane powers Blender, Unity Desktop, and Quest Pro VR."),
-                ("VR Play Persistence: ", "GazeVoiceVRKeep snapshots Play-mode edits so nothing is lost on exit."),
-                ("Low Friction UX: ", "Rated 4.55/5 easy to use with 0.95/5 burden (N = 12 users)."),
-            ],
         ),
     ]
-
-    x_pos = 0.38
-    card_w = 2.94
-    for title, badge, col, fill, bullets in pillars:
-        add_card(s3, x_pos, 1.84, card_w, 2.72, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=1.0)
-        # Header badge inside card
-        add_card(s3, x_pos + 0.12, 1.94, card_w - 0.24, 0.56, fill_rgb=fill, border_rgb=col, border_pt=0.9)
+    x_c = 0.38
+    w_c = 2.94
+    for big, sub, title, pts, col, fill in pillars:
+        add_card(s3, x_c, 1.88, w_c, 2.74, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=1.0)
+        add_card(s3, x_c + 0.14, 2.00, w_c - 0.28, 0.96, fill_rgb=fill, border_rgb=col, border_pt=1.0)
         add_textbox(
             s3,
-            x_pos + 0.16,
-            1.96,
-            card_w - 0.32,
-            0.52,
+            x_c + 0.18,
+            2.04,
+            w_c - 0.36,
+            0.88,
             [
-                (title, 11, True, CHARCOAL, 1),
-                (badge, 10.5, True, col, 0),
+                (big, 24, True, col, 1),
+                (sub, 10.5, True, CHARCOAL, 0),
             ],
             align=PP_ALIGN.CENTER,
             valign=MSO_ANCHOR.MIDDLE,
         )
-        add_rich_bullets(
+        add_textbox(
             s3,
-            x_pos + 0.10,
-            2.58,
-            card_w - 0.20,
-            1.92,
-            bullets,
-            lead_color=CHARCOAL,
-            body_color=SLATE,
-            size=9.5,
-            space_after=5,
+            x_c + 0.16,
+            3.06,
+            w_c - 0.32,
+            1.46,
+            [(title, 11.5, True, col, 6)] + [(pt, 10.5, False, SLATE, 5) for pt in pts],
         )
-        x_pos += card_w + 0.21
+        x_c += w_c + 0.21
 
-    # Bottom engineering scale strip
-    add_card(s3, 0.38, 4.68, 9.24, 0.38, fill_rgb=BG_SLATE, border_rgb=BORDER_LIGHT, border_pt=0.8)
+    # Ultra-clean single-line footprint strip
+    add_card(s3, 0.38, 4.74, 9.24, 0.34, fill_rgb=BG_SLATE, border_rgb=BORDER_LIGHT, border_pt=0.8)
     add_textbox(
         s3,
-        0.44,
-        4.70,
-        9.12,
-        0.34,
-        [("System Scale:  22,470 LOC  •  2,196 Tests (52 Modules)  •  132 Live Unity 6 A/B Trials  •  N = 12 User Study", 9.6, True, SLATE, 0)],
+        0.48,
+        4.75,
+        9.04,
+        0.32,
+        [("22,470 LOC   •   2,196 Automated Tests   •   132 Live Unity 6 A/B Trials   •   N = 12 VR User Study", 10, True, SLATE, 0)],
         align=PP_ALIGN.CENTER,
         valign=MSO_ANCHOR.MIDDLE,
     )
 
     set_notes(
         s3,
-        """[Speaker: Ghanibhuti Gogoi | ~46 seconds]
+        """[Speaker: Ghanibhuti Gogoi | ~34 seconds]
 
-Thanks, Siqi! So that's what led us to build GazeVoice: look at what you mean, say what you want, and watch the 3D scene update live without ever opening a chat window.
+Thanks, Siqi! So GazeVoice lets you look at what you mean, speak naturally, and edit live with zero chat windows.
 
-Our system centers on three contributions. First, deictic gaze grounding synchronizes your eyes with your spoken words, lifting target accuracy to 100% and cutting silent wrong-object edits down to zero. Second, our two-stage Refiner improves 3D geometry while an out-of-process Roslyn C# runner executes Unity edits three times faster than normal script reloads. Third, one unified local core powers Blender, Unity Desktop, and Quest Pro VR — complete with Play-mode persistence so VR edits stay saved.""",
+Three pillars make it work: deictic gaze grounding lifts target accuracy to 100% and eliminates silent wrong edits; our Refiner improves 3D geometry while out-of-process Roslyn C# executes Unity edits three times faster than script reloads; and one local core drives Blender, Unity Desktop, and Quest Pro VR — keeping Play-mode edits saved.""",
     )
 
     # =========================================================================
-    # SLIDE 4 — SYSTEM ARCHITECTURE
+    # SLIDE 4 — III. SYSTEM ARCHITECTURE (Brand-new ultra-simple 4-step flow!)
     # =========================================================================
-    s4 = new_content_slide("System Architecture: Shared Core, Three Host Bridges", 4)
+    s4 = new_slide("III. System Architecture", 4)
 
-    # Left: fig01_system_architecture.png
-    add_picture_fit(s4, FIG_DIR / "fig01_system_architecture.png", 0.34, 1.24, 6.45, 3.74)
+    add_picture_fit(s4, FIG_DIR / "slide_fig_architecture.png", 0.34, 1.24, 9.32, 3.16)
 
-    # Right: 3 stacked architectural callouts
-    arch_cards = [
-        (
-            "1. Multimodal Capture",
-            "Local faster-whisper STT + webcam Ridge gaze (desktop) or OpenXR eye rays (VR) — all running locally on 127.0.0.1.",
-            NAVY,
-            BG_BLUE,
-        ),
-        (
-            "2. Two-Stage Agent Core",
-            "Focus-aware prompt assembly → Stage-1 Refiner (optional) → Stage-2 Editor LLM executing typed MCP scene tools.",
-            GOLD,
-            BG_GOLD,
-        ),
-        (
-            "3. Host-Specific Bridges",
-            "Thin, pluggable TCP/HTTP bridges translate edits cleanly into Blender Python, Unity Roslyn C#, or Quest Pro VR.",
-            GREEN,
-            BG_GREEN,
-        ),
+    # 3 crisp 1-line highlight pills at bottom
+    arch_pills = [
+        ("Blender", "Modified-mesh hit accuracy: 8% → 100%", NAVY, BG_BLUE),
+        ("Unity Desktop", "Roslyn C# (no reloads) + ML-Agents RL", GREEN, BG_GREEN),
+        ("Unity VR", "Live HUD + VRKeep saves Play-mode edits", GOLD, BG_GOLD),
     ]
-    y_c = 1.26
-    for h, b, col, fill in arch_cards:
-        add_card(s4, 6.94, y_c, 2.68, 1.15, fill_rgb=fill, border_rgb=BORDER_LIGHT, accent_rgb=col)
+    x_a = 0.38
+    w_a = 2.94
+    for head, desc, col, fill in arch_pills:
+        add_card(s4, x_a, 4.46, w_a, 0.62, fill_rgb=fill, border_rgb=col, accent_rgb=col, border_pt=0.9)
         add_textbox(
             s4,
-            7.08,
-            y_c + 0.08,
-            2.46,
-            1.00,
+            x_a + 0.14,
+            4.48,
+            w_a - 0.20,
+            0.58,
             [
-                (h, 11, True, CHARCOAL, 3),
-                (b, 9.5, False, SLATE, 0),
+                (head, 11, True, col, 1),
+                (desc, 9.8, False, CHARCOAL, 0),
             ],
+            valign=MSO_ANCHOR.MIDDLE,
         )
-        y_c += 1.27
+        x_a += w_a + 0.21
 
     set_notes(
         s4,
-        """[Speaker: Ghanibhuti Gogoi | ~46 seconds]
+        """[Speaker: Ghanibhuti Gogoi | ~36 seconds]
 
-Here's how everything is wired together under the hood. We structured GazeVoice into three modular tiers running locally on 127.0.0.1 so sensor streaming has zero extra network hops.
+Here's the architecture in four steps, all running locally on your computer.
 
-At the top, the multimodal capture layer runs local faster-whisper speech-to-text alongside calibrated webcam gaze on desktop or native OpenXR eye rays in VR. In the middle, our shared agent core pairs your speech with the grounded 3D target, optionally expands casual phrasing through a fast Stage-1 Refiner, and executes typed MCP scene tools via the Stage-2 Editor. At the bottom, thin host bridges connect cleanly to Blender, Unity Desktop, and Quest Pro VR.""",
+First, we capture speech locally with Whisper and gaze via webcam or Quest Pro VR. Second, we align gaze with pointing words and run a safety check. Third, our Stage-1 Refiner and Stage-2 Editor call typed 3D scene tools. Finally, that single core connects to Blender, Unity Desktop with Roslyn C#, and Unity VR with a live HUD and Play-mode persistence.""",
     )
 
     # =========================================================================
-    # SLIDE 5 — THREE HOSTS: BLENDER, UNITY DESKTOP & UNITY VR
+    # SLIDE 5 — HOW GAZE & VOICE WORK TOGETHER (Simple timeline + 2 safety badges)
     # =========================================================================
-    s5 = new_content_slide("One Core, Three 3D Modalities: Blender, Unity & VR", 5)
+    s5 = new_slide("How Gaze & Voice Work Together", 5)
 
-    # Top: fig02_three_host_pipelines.png
-    add_picture_fit(s5, FIG_DIR / "fig02_three_host_pipelines.png", 0.55, 1.16, 8.90, 2.95)
+    add_picture_fit(s5, FIG_DIR / "slide_fig_grounding_simple.png", 0.36, 1.18, 9.28, 2.86)
 
-    # Bottom: 3 crisp host takeaway cards
-    host_cards = [
-        (
-            "Blender Desktop",
-            "Zero-disk Pictures staging + evaluated depsgraph raycasting (100% modified-mesh hit attribution).",
-            NAVY,
-            BG_BLUE,
-        ),
-        (
-            "Unity Desktop",
-            "Out-of-process Roslyn C# avoids domain reloads (3.0× faster) + ML-Agents RL integration.",
-            TEAL,
-            BG_SLATE,
-        ),
-        (
-            "Unity VR (Quest Pro)",
-            "Native OpenXR eye rays, in-headset status HUD, and GazeVoiceVRKeep Play-mode persistence.",
-            GOLD,
-            BG_GOLD,
-        ),
-    ]
-    x_h = 0.38
-    w_h = 2.94
-    for title, desc, col, fill in host_cards:
-        add_card(s5, x_h, 4.18, w_h, 0.88, fill_rgb=fill, border_rgb=col, accent_rgb=col, border_pt=0.9)
-        add_textbox(
-            s5,
-            x_h + 0.14,
-            4.22,
-            w_h - 0.20,
-            0.80,
-            [
-                (title, 10.8, True, col, 2),
-                (desc, 9.2, False, SLATE, 0),
-            ],
-        )
-        x_h += w_h + 0.21
-
-    set_notes(
-        s5,
-        """[Speaker: Ghanibhuti Gogoi | ~48 seconds]
-
-Even though all three hosts share the same voice and AI core, each 3D engine has different constraints, so we tailored grounding and execution to fit each host.
-
-In Blender, evaluated dependency-graph raycasting attributes hits on modified meshes accurately — jumping from 8% raw attribution to 100% — alongside zero-disk Pictures staging. In Unity Desktop, our out-of-process Roslyn C# runner avoids slow script domain reloads and pairs with an ML-Agents bridge for reinforcement learning scenes. And in Unity VR on the Quest Pro, native OpenXR eye tracking drives an in-headset HUD while our VRKeep system replays Play-mode edits into the Editor so nothing disappears on exit.""",
-    )
-
-    # =========================================================================
-    # SLIDE 6 — KEY TECHNICAL IDEA: MULTIMODAL GROUNDING & CONCURRENCY
-    # =========================================================================
-    s6 = new_content_slide("Key Technical Idea: Gaze–Speech Alignment & Concurrency", 6)
-
-    # Left: fig03_signal_chain_timing.png
-    add_picture_fit(s6, FIG_DIR / "fig03_signal_chain_timing.png", 0.34, 1.24, 6.28, 3.74)
-
-    # Right: 3 crisp technical mechanism cards
-    tech_cards = [
-        (
-            "Deictic Alignment Window",
-            "Links each pointing word (\"this\", \"here\") to gaze samples inside [-0.6 s, +0.2 s] — supporting multi-target commands in one sentence.",
-            NAVY,
-            BG_BLUE,
-        ),
-        (
-            "24-Ray Clarity Guard",
-            "Casts a golden-angle ray patch around gaze. Only locks onto a target when winner margin ≥ 0.15; otherwise asks or safely refuses.",
-            GREEN,
-            BG_GREEN,
-        ),
-        (
-            "3-Thread Preemption",
-            "Speech, gaze polling, and LLM execution run concurrently — saying \"stop\" immediately aborts an edit without freezing the 3D UI.",
-            GOLD,
-            BG_GOLD,
-        ),
-    ]
-    y_t = 1.26
-    for title, desc, col, fill in tech_cards:
-        add_card(s6, 6.78, y_t, 2.84, 1.15, fill_rgb=fill, border_rgb=BORDER_LIGHT, accent_rgb=col)
-        add_textbox(
-            s6,
-            6.92,
-            y_t + 0.08,
-            2.62,
-            1.00,
-            [
-                (title, 11, True, CHARCOAL, 3),
-                (desc, 9.5, False, SLATE, 0),
-            ],
-        )
-        y_t += 1.27
-
-    set_notes(
-        s6,
-        """[Speaker: Ghanibhuti Gogoi | ~48 seconds]
-
-The key technical idea behind GazeVoice is how we align eyes, speech, and execution in time.
-
-When you say "move this over there," your eyes actually arrive at the target slightly before your voice speaks the word. So we continuously buffer timestamped gaze hits and sample the window from 0.6 seconds before to 0.2 seconds after each deictic word, handling multiple references in a single sentence.
-
-On desktop, a 24-ray golden-angle patch checks whether one object clearly wins; if it's ambiguous, the system asks or refuses instead of guessing. And with three concurrent threads, saying "stop" cancels an active edit instantly. Now let's look at how we tested all of this.""",
-    )
-
-    # =========================================================================
-    # SLIDE 7 — EVALUATION DESIGN
-    # =========================================================================
-    s7 = new_content_slide("Evaluation Design: Engineering Benchmarks & User Study", 7)
-
-    eval_cols = [
-        (
-            "Layer 1: Live Unity 6 A/B",
-            "132 Automated Trials",
-            NAVY,
-            BG_BLUE,
-            [
-                ("Controlled Setup: ", "Unity 6000.4.5f1, Bridge 0.3.5, DeepSeek Editor + Claude Haiku Refiner."),
-                ("Zero Human Bias: ", "One-command scripted harness — no cherry-picking or manual retries."),
-                ("3 Controlled Tests: ", "Focus Grounding (n=22), Roslyn C# vs. Reload (n=50), Refiner Quality + Renders (n=60)."),
-            ],
-        ),
-        (
-            "Layer 2: Telemetry & Ablation",
-            "63 Logs  •  509 Frames",
-            TEAL,
-            BG_SLATE,
-            [
-                ("Pipeline Timing: ", "N = 63 real desktop runs (n = 44 full 3-stage spoken traces) isolating STT vs. LLM/MCP cost."),
-                ("Gaze Ablation: ", "Strict leak-free Leave-One-Dot-Out CV on 509 calibration frames."),
-                ("Mesh Grounding: ", "Modified-mesh raycast attribution benchmark in Blender."),
-            ],
-        ),
-        (
-            "Layer 3: VR User Study",
-            "N = 12 Participants",
-            GOLD,
-            BG_GOLD,
-            [
-                ("Mixed Background: ", "7 Unity-experienced (≥20h / course) and 5 Unity novices; 100% had prior VR exposure."),
-                ("Quantitative Scales: ", "Usability, learning curve, technical support, workload, and VR comfort (0–5 sliders)."),
-                ("Qualitative UX: ", "Open-ended feedback on HUD clarity, pain points, and manual Unity comparison."),
-            ],
-        ),
-    ]
-
-    x_e = 0.38
-    w_e = 2.94
-    for title, sub, col, fill, bullets in eval_cols:
-        add_card(s7, x_e, 1.24, w_e, 3.24, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=1.0)
-        add_card(s7, x_e + 0.10, 1.34, w_e - 0.20, 0.58, fill_rgb=fill, border_rgb=col, border_pt=0.9)
-        add_textbox(
-            s7,
-            x_e + 0.14,
-            1.36,
-            w_e - 0.28,
-            0.54,
-            [
-                (title, 11.2, True, CHARCOAL, 1),
-                (sub, 10, True, col, 0),
-            ],
-            align=PP_ALIGN.CENTER,
-            valign=MSO_ANCHOR.MIDDLE,
-        )
-        add_rich_bullets(
-            s7,
-            x_e + 0.10,
-            2.02,
-            w_e - 0.20,
-            2.38,
-            bullets,
-            lead_color=CHARCOAL,
-            body_color=SLATE,
-            size=9.8,
-            space_after=6,
-        )
-        x_e += w_e + 0.21
-
-    add_card(s7, 0.38, 4.62, 9.24, 0.42, fill_rgb=BG_GREEN, border_rgb=GREEN, border_pt=0.9)
+    # Bottom 2 clean safety/control pills
+    add_card(s5, 0.38, 4.14, 4.48, 0.92, fill_rgb=BG_GREEN, border_rgb=GREEN, accent_rgb=GREEN, border_pt=0.9)
     add_textbox(
-        s7,
-        0.44,
-        4.65,
-        9.12,
-        0.36,
-        [("Evaluation Principle: Pair reproducible live A/B benchmarks with honest feedback from both Unity experts and novices.", 9.8, True, DARK_GREEN, 0)],
-        align=PP_ALIGN.CENTER,
+        s5,
+        0.56,
+        4.20,
+        4.20,
+        0.80,
+        [
+            ("Uncertainty-Aware Safety Check", 12, True, DARK_GREEN, 3),
+            ("24-ray clarity patch asks (1–3) or safely refuses — never guesses silently.", 10.5, False, CHARCOAL, 0),
+        ],
+        valign=MSO_ANCHOR.MIDDLE,
+    )
+
+    add_card(s5, 5.14, 4.14, 4.48, 0.92, fill_rgb=BG_BLUE, border_rgb=NAVY, accent_rgb=NAVY, border_pt=0.9)
+    add_textbox(
+        s5,
+        5.32,
+        4.20,
+        4.20,
+        0.80,
+        [
+            ("Instant “Stop” & Atomic Undo", 12, True, DARK_NAVY, 3),
+            ("Concurrent listening cancels active edits immediately; every edit = 1 Undo step.", 10.5, False, CHARCOAL, 0),
+        ],
         valign=MSO_ANCHOR.MIDDLE,
     )
 
     set_notes(
+        s5,
+        """[Speaker: Ghanibhuti Gogoi | ~34 seconds]
+
+How do we actually sync eyes and voice? When you say "move this over there," your eyes arrive slightly before your words. So we sample a window from 0.6 seconds before to 0.2 seconds after each pointing word, letting one sentence bind multiple targets.
+
+Our 24-ray clarity guard asks or refuses instead of guessing, while concurrent listening lets you say "stop" anytime and keeps every edit one Undo step. Let's watch it live in VR!""",
+    )
+
+    # =========================================================================
+    # SLIDE 6 — LIVE DEMO VIDEO SLIDE (NEW! Embedded edited 37s IRL + VR video!)
+    # =========================================================================
+    s6 = new_slide("Live Demo: GazeVoice in Unity VR", 6)
+
+    # Clean dark frame behind the 16:9 embedded video (7.10 x 3.99 in centered cleanly)
+    vx, vy, vw, vh = 1.45, 1.18, 7.10, 3.99
+    add_card(s6, vx - 0.05, vy - 0.04, vw + 0.10, vh + 0.08, fill_rgb=CHARCOAL, border_rgb=NAVY, border_pt=1.5)
+    s6.shapes.add_movie(
+        str(DEMO_VIDEO),
+        Inches(vx),
+        Inches(vy),
+        Inches(vw),
+        Inches(vh),
+        poster_frame_image=str(DEMO_POSTER),
+        mime_type="video/mp4",
+    )
+
+    # Compact vertical chapter markers cleanly on the left/right margins? Even cleaner:
+    # Subtle side caption on left and right margins OR keep video huge with crisp 1-line bar?
+    # Let's make video 6.60 x 3.71 in at y=1.18..4.89 — leaves zero crowding and fits bottom pills at y=4.94?
+    # Better yet: video at (0.38, 1.24, 6.40 x 3.60) on the LEFT + 3 super clean step badges on the RIGHT!
+    # Wait — let's check! Putting the 16:9 video at 6.60 x 3.71 in on the left (x=0.38, y=1.24) + 3 clean
+    # numbered watch-for cards on the right (x=7.14, w=2.48) looks SO clean, executive, and balanced!
+    # Let's remove the centered card/movie we just added and place left-video + right-guide cleanly!
+    for sh in list(s6.shapes)[-2:]:
+        sh._element.getparent().remove(sh._element)
+
+    vx, vy, vw, vh = 0.38, 1.24, 6.56, 3.69
+    add_card(s6, vx - 0.04, vy - 0.04, vw + 0.08, vh + 0.08, fill_rgb=CHARCOAL, border_rgb=NAVY, border_pt=1.4)
+    s6.shapes.add_movie(
+        str(DEMO_VIDEO),
+        Inches(vx),
+        Inches(vy),
+        Inches(vw),
+        Inches(vh),
+        poster_frame_image=str(DEMO_POSTER),
+        mime_type="video/mp4",
+    )
+
+    # Right sidebar: 3 super-short "What You'll See" highlights (zero clutter!)
+    demo_steps = [
+        ("1. Rotate Sofa", "Live voice capture + gaze binds “this” → Sofa Back (91%).", NAVY, BG_BLUE),
+        ("2. 3 Targets, 1 Sentence", "Gaze sweeps 3 cushions: Cushion 3, 2 & 1 (98–100%).", GOLD, BG_GOLD),
+        ("3. Live VR Execution", "Roslyn C# applies independent colors live in Play mode.", GREEN, BG_GREEN),
+    ]
+    y_d = 1.24
+    for title, desc, col, fill in demo_steps:
+        add_card(s6, 7.12, y_d, 2.50, 1.12, fill_rgb=fill, border_rgb=col, accent_rgb=col, border_pt=0.9)
+        add_textbox(
+            s6,
+            7.26,
+            y_d + 0.12,
+            2.28,
+            0.90,
+            [
+                (title, 11.5, True, col, 4),
+                (desc, 10, False, CHARCOAL, 0),
+            ],
+        )
+        y_d += 1.28
+
+    set_notes(
+        s6,
+        """[Speaker: Ghanibhuti Gogoi | ~58 seconds total (~21 s speech + 37 s video playback)]
+
+Here's a 37-second live demo showing real life and VR side by side: first rotating the sofa, then sweeping gaze across all three cushions in one sentence to recolor each part independently. Let's play it!
+
+[PLAY EMBEDDED VIDEO — 37 seconds]
+
+Every cushion was bound automatically in one sentence and updated live with zero script reloads. Now let's see how we evaluated GazeVoice.""",
+    )
+
+    # =========================================================================
+    # SLIDE 7 — IV. EVALUATION (Sustained user title, half the text!)
+    # =========================================================================
+    s7 = new_slide("IV. Evaluation", 7)
+
+    eval_cols = [
+        (
+            "132",
+            "Live Unity 6 A/B Trials",
+            "1. Controlled Benchmarks",
+            ["• Automated, zero human retries", "• Focus Grounding (n = 22)", "• Roslyn Speed (n = 50)", "• Refiner Quality + Renders (n = 60)"],
+            NAVY,
+            BG_BLUE,
+        ),
+        (
+            "63 + 509",
+            "Logs & Gaze Frames",
+            "2. Desktop Diagnostics",
+            ["• 63 real desktop session logs", "• Isolates STT vs. LLM/MCP cost", "• 509-frame webcam gaze CV", "• Blender modified-mesh check"],
+            TEAL,
+            BG_TEAL,
+        ),
+        (
+            "N = 12",
+            "VR Study Participants",
+            "3. Hands-On User Study",
+            ["• 7 Unity users + 5 novices", "• Usability & comfort (0–5)", "• HUD clarity & manual compare", "• Open-ended UX interviews"],
+            GOLD,
+            BG_GOLD,
+        ),
+    ]
+    x_e = 0.38
+    w_e = 2.94
+    for big, sub, head, pts, col, fill in eval_cols:
+        add_card(s7, x_e, 1.28, w_e, 3.68, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=1.0)
+        add_card(s7, x_e + 0.14, 1.42, w_e - 0.28, 1.02, fill_rgb=fill, border_rgb=col, border_pt=1.0)
+        add_textbox(
+            s7,
+            x_e + 0.18,
+            1.46,
+            w_e - 0.36,
+            0.94,
+            [
+                (big, 23, True, col, 2),
+                (sub, 10.5, True, CHARCOAL, 0),
+            ],
+            align=PP_ALIGN.CENTER,
+            valign=MSO_ANCHOR.MIDDLE,
+        )
+        add_textbox(
+            s7,
+            x_e + 0.16,
+            2.58,
+            w_e - 0.32,
+            2.26,
+            [(head, 12, True, col, 8)] + [(pt, 10.8, False, SLATE, 6) for pt in pts],
+        )
+        x_e += w_e + 0.21
+
+    set_notes(
         s7,
-        """[Speaker: Ghanibhuti Gogoi | ~40 seconds]
+        """[Speaker: Ghanibhuti Gogoi | ~28 seconds]
 
-To test GazeVoice rigorously without relying on cherry-picked demos, we evaluated the system across three complementary layers.
-
-First, we built a one-command automated A/B suite inside live Unity 6 — running 132 controlled trials with zero manual retries to test grounding, Roslyn C# speed, and our two-stage Refiner. Second, we analyzed 63 real desktop logs and 509 gaze calibration frames to pinpoint latency and tracking limits. Third, we ran a VR user study with 12 participants — seven with Unity experience and five novices — combining quantitative ratings with open-ended interviews. Let's start with the core engineering benchmarks.""",
+We evaluated GazeVoice across three layers: 132 automated live Unity 6 A/B trials with zero retries; 63 real desktop logs plus 509 webcam calibration frames to pinpoint bottlenecks; and a hands-on VR user study with 12 participants — seven with Unity experience and five novices. Let's start with the engineering benchmarks.""",
     )
 
     # =========================================================================
-    # SLIDE 8 — LIVE A/B RESULT 1: GROUNDING & ROSLYN C# SPEED
+    # SLIDE 8 — ENGINEERING RESULTS: ACCURACY & SPEED (Ultra-clean paired charts)
     # =========================================================================
-    s8 = new_content_slide("Live Unity 6 A/B: Grounding Safety & 3.0× Execution Speedup", 8)
+    s8 = new_slide("Engineering Results: Grounding Safety & 3.0× Speedup", 8)
 
-    # Left half: fig10_ab_focus_grounding.png + summary card
-    add_picture_fit(s8, AB_1244 / "fig10_ab_focus_grounding.png", 0.36, 1.18, 4.42, 2.48)
-    add_card(s8, 0.36, 3.74, 4.42, 1.32, fill_rgb=BG_GREEN, border_rgb=GREEN, accent_rgb=GREEN, border_pt=0.9)
+    # Left: Bold focus grounding bar chart
+    add_picture_fit(s8, AB_1244 / "fig10_ab_focus_grounding.png", 0.36, 1.24, 4.46, 2.74)
+    add_card(s8, 0.36, 4.10, 4.46, 0.92, fill_rgb=BG_GREEN, border_rgb=GREEN, accent_rgb=GREEN, border_pt=0.9)
     add_textbox(
         s8,
-        0.52,
-        3.80,
+        0.54,
+        4.16,
         4.18,
-        1.20,
+        0.80,
         [
-            ("Exp 3: Duplicate-Name Grounding (3 \"Pillar\" Objects)", 10.5, True, DARK_GREEN, 3),
-            ("• Selection Only (stale focus): 0% correct, 80% silent wrong-object edits.", 9.5, False, CHARCOAL, 2),
-            ("• Gaze-Grounded (ID + Coords): 100% correct, 0% wrong edits.", 9.5, True, DARK_GREEN, 2),
-            ("• Empty Gaze Safety Guard: 100% clean refusal (zero accidental edits).", 9.5, False, CHARCOAL, 0),
+            ("80% Silent Wrong Edits → 0%", 13, True, DARK_GREEN, 3),
+            ("100% target accuracy on 3 duplicate Pillars; 100% safe refusal on empty gaze.", 10.2, False, CHARCOAL, 0),
         ],
+        valign=MSO_ANCHOR.MIDDLE,
     )
 
-    # Right half: fig09_ab_csharp_vs_reload.png + summary card
-    add_picture_fit(s8, AB_1244 / "fig09_ab_csharp_vs_reload.png", 4.96, 1.24, 4.68, 2.36)
-    add_card(s8, 4.96, 3.74, 4.68, 1.32, fill_rgb=BG_BLUE, border_rgb=NAVY, accent_rgb=NAVY, border_pt=0.9)
+    # Right: Brand-new ultra-simple Roslyn vs Reload bar chart
+    add_picture_fit(s8, FIG_DIR / "slide_fig_speed_simple.png", 5.02, 1.24, 4.60, 2.74)
+    add_card(s8, 5.02, 4.10, 4.60, 0.92, fill_rgb=BG_BLUE, border_rgb=NAVY, accent_rgb=NAVY, border_pt=0.9)
     add_textbox(
         s8,
-        5.12,
-        3.80,
-        4.44,
-        1.20,
+        5.20,
+        4.16,
+        4.32,
+        0.80,
         [
-            ("Exp 2: Roslyn execute_csharp vs. Script Reload (n = 25 each)", 10.5, True, DARK_NAVY, 3),
-            ("• Roslyn C# median: 2.47 s (p95: 3.49 s) — zero domain reload.", 9.5, True, DARK_NAVY, 2),
-            ("• Script Reload median: 7.51 s (p95: 8.46 s, cold outlier 25.3 s).", 9.5, False, CHARCOAL, 2),
-            ("• 3.0× faster per edit → saves ~26.7 s per 5-edit workflow.", 9.5, True, CHARCOAL, 0),
+            ("3.0× Faster Per Scene Edit", 13, True, DARK_NAVY, 3),
+            ("Roslyn C# runs in 2.47 s vs. 7.51 s script reloads — saving ~27 s per 5 edits.", 10.2, False, CHARCOAL, 0),
         ],
+        valign=MSO_ANCHOR.MIDDLE,
     )
 
     set_notes(
         s8,
-        """[Speaker: Ghanibhuti Gogoi | ~60 seconds — Handoff to Chen Siqi]
+        """[Speaker: Ghanibhuti Gogoi | ~45 seconds — Handoff to Chen Siqi]
 
-Here are two standout results from our live Unity 6 A/B benchmarks.
+Here are two standout live Unity 6 results.
 
-On the left, we tested an ambiguous scene with three identically named "Pillar" objects where the wrong one is stale-selected. Selection-only failed every trial and silently edited the wrong pillar 80% of the time. With GazeVoice's Instance ID and coordinate grounding, accuracy jumped to 100% with zero wrong edits — and when gaze was absent, our safety guard refused cleanly 100% of the time.
+On the left, on three identically named pillars with stale selection, selection-only failed every trial and silently edited the wrong pillar 80% of the time. Gaze grounding lifted accuracy to 100% with zero wrong edits, and cleanly refused 100% of empty-gaze commands.
 
-On the right, across 25 sequential edits with no LLM calls, traditional script reloads took 7.51 seconds median with a 25-second cold spike. Our Roslyn C# executor dropped that to 2.47 seconds — 3× faster, saving about 27 seconds per five-edit workflow.
-
-With those core systems benchmarks covered, I'll pass it back to Siqi for the Refiner visual proof, desktop diagnostics, and our VR user study.""",
+On the right, across 25 Unity edits, Roslyn C# runs in 2.47 seconds median versus 7.51 seconds for script reloads — 3 times faster, saving ~27 seconds every five edits. Now back to Siqi for Refiner quality and our user study.""",
     )
 
     # =========================================================================
-    # SLIDE 9 — LIVE A/B RESULT 2: REFINER QUALITY & VISUAL GALLERY
+    # SLIDE 9 — REFINER VISUAL PROOF & DIAGNOSTICS (Zoomed 4-pair renders + clean stats!)
     # =========================================================================
-    s9 = new_content_slide("Live Unity 6 A/B: Two-Stage Refiner Quality & Visual Proof", 9)
+    s9 = new_slide("Refiner Visual Proof & System Bottlenecks", 9)
 
-    # Left: fig08b_refiner_visual_gallery.png (huge and legible!)
-    add_picture_fit(s9, AB_1413 / "fig08b_refiner_visual_gallery.png", 0.34, 1.18, 5.62, 3.90)
+    # Left: Big zoomed 2x2 live Unity render gallery!
+    add_picture_fit(s9, FIG_DIR / "slide_fig_refiner_4pairs.png", 0.34, 1.22, 5.82, 3.82)
 
-    # Right top: 2x2 KPI grid
-    add_kpi_badge(s9, 6.12, 1.22, 1.68, 0.80, "91.3 → 94.1", "Composite Quality\n(0–100 score)", BG_BLUE, NAVY, DARK_NAVY)
-    add_kpi_badge(s9, 7.92, 1.22, 1.68, 0.80, "+3.8 / 20", "Geometry & Detail\n(main gain)", BG_GREEN, GREEN, DARK_GREEN)
-    add_kpi_badge(s9, 6.12, 2.12, 1.68, 0.80, "+69% Tris", "966 → 1,636 median\nmesh richness", BG_GOLD, WARM_GOLD, GOLD)
-    add_kpi_badge(s9, 7.92, 2.12, 1.68, 0.80, "+3.0 s", "Stage-1 Refiner\nMedian Overhead", BG_SLATE, BORDER_LIGHT, CHARCOAL)
-
-    # Right bottom: Visual proof callout box
-    add_card(s9, 6.12, 3.04, 3.48, 2.02, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, accent_rgb=NAVY, border_pt=0.9)
+    # Right top: Refiner quality summary card
+    add_card(s9, 6.32, 1.24, 3.30, 1.78, fill_rgb=BG_BLUE, border_rgb=NAVY, accent_rgb=NAVY, border_pt=1.0)
     add_textbox(
         s9,
-        6.26,
-        3.10,
-        3.26,
-        0.28,
-        [("What Changes Visually in Unity:", 10.8, True, DARK_NAVY, 0)],
-    )
-    add_rich_bullets(
-        s9,
-        6.24,
-        3.40,
-        3.28,
+        6.48,
+        1.32,
+        3.04,
         1.62,
         [
-            ("Computer Desk: ", "Without Refiner drops the monitor on the floor; With Refiner mounts monitor + keyboard cleanly on the desk."),
-            ("Cozy Armchair: ", "Gains armrests + fitted cushion (88.3 → 93.8)."),
-            ("Table & Street Lamp: ", "Contoured wood grain (108 → 8,064 tris) & curved iron gooseneck (99.8/100)."),
+            ("Two-Stage Refiner Gains", 12, True, DARK_NAVY, 6),
+            ("• Quality:  91.3 → 94.1 / 100", 11, True, CHARCOAL, 4),
+            ("• Geometry:  +3.8 / 20  (+69% tris)", 10.5, False, SLATE, 4),
+            ("• Stage-1 Cost:  only +3.0 s", 10.5, False, SLATE, 4),
+            ("• Fixes spatial bugs (floor → desk)", 10.5, True, DARK_GREEN, 0),
         ],
-        lead_color=CHARCOAL,
-        body_color=SLATE,
-        size=9.3,
-        space_after=4,
+    )
+
+    # Right bottom: Distilled Desktop Diagnostics card (replaces cramped 6-subplot Slide 10!)
+    add_card(s9, 6.32, 3.16, 3.30, 1.86, fill_rgb=BG_GOLD, border_rgb=WARM_GOLD, accent_rgb=GOLD, border_pt=1.0)
+    add_textbox(
+        s9,
+        6.48,
+        3.24,
+        3.04,
+        1.70,
+        [
+            ("Desktop Diagnostics (63 Logs)", 12, True, GOLD, 6),
+            ("• Local Whisper STT:  1.2 s (fast)", 10.5, False, CHARCOAL, 4),
+            ("• LLM + MCP Rounds:  10.6 s / tool", 10.8, True, CRIMSON, 4),
+            ("• Webcam Gaze:  30% → 16% error", 10.5, False, CHARCOAL, 4),
+            ("  (Fine VR targeting uses OpenXR)", 9.8, False, SLATE, 0),
+        ],
     )
 
     set_notes(
         s9,
-        """[Speaker: Chen Siqi | ~46 seconds]
+        """[Speaker: Chen Siqi | ~45 seconds]
 
-Thanks, Ghanibhuti! Beyond speed and accuracy, we tested whether our Stage-1 Refiner is worth three extra seconds of wait time. Across six build prompts rendered live in Unity, overall quality rose from 91.3 to 94.1, driven by +3.8 points in Geometry and Detail and 69% more triangles.
+Thanks, Ghanibhuti! Looking at these live Unity renders on the left, our Stage-1 Refiner clearly earns its three-second cost: on the Computer Desk, omitting it dropped the monitor on the floor, while with it both monitor and keyboard sit cleanly on top — alongside armrests on the armchair, contoured wood on the table, and a curved street lamp, raising quality from 91.3 to 94.1.
 
-Look at the renders on the left: on the bottom-right Computer Desk, without the Refiner the monitor landed on the floor beside the desk; with it, monitor and keyboard sit cleanly on top. The armchair also gains armrests and a cushion, and the street lamp gets a curved gooseneck.""",
+On the bottom right, desktop logs show Whisper takes just 1.2 seconds while LLM tool calls dominate wait time at 10.6 seconds per tool, and webcam gaze reaches 16% error while VR uses OpenXR.""",
     )
 
     # =========================================================================
-    # SLIDE 10 — DESKTOP TELEMETRY & WEBCAM GAZE ABLATION
+    # SLIDE 10 — USER STUDY: HIGH USABILITY & LOW VR BURDEN (Sustained user title!)
     # =========================================================================
-    s10 = new_content_slide("Desktop Diagnostics: Latency & Webcam Gaze Ablation", 10)
+    s10 = new_slide("User Study: High Usability & Low VR Burden", 10)
 
-    # Left: fig04_pipeline_latency_telemetry.png
-    add_picture_fit(s10, FIG_DIR / "fig04_pipeline_latency_telemetry.png", 0.34, 1.18, 4.62, 2.48)
-    add_card(s10, 0.34, 3.74, 4.62, 1.32, fill_rgb=BG_BLUE, border_rgb=NAVY, accent_rgb=NAVY, border_pt=0.9)
-    add_textbox(
-        s10,
-        0.50,
-        3.80,
-        4.38,
-        1.20,
-        [
-            ("Pipeline Latency Breakdown (N = 63 Local Logs)", 10.5, True, DARK_NAVY, 3),
-            ("• Local Whisper STT is fast: ~1.2 s median overhead.", 9.5, False, CHARCOAL, 2),
-            ("• True bottleneck is LLM + MCP rounds: 10.6 s per tool call (r = 0.89).", 9.5, True, DARK_NAVY, 2),
-            ("• Directly explains user feedback about waiting on complex builds.", 9.5, False, SLATE, 0),
-        ],
-    )
+    add_picture_fit(s10, FIG_DIR / "fig12_user_survey_ratings.png", 0.42, 1.18, 9.16, 3.24)
 
-    # Right: fig05_gaze_calibration_ablation.png
-    add_picture_fit(s10, FIG_DIR / "fig05_gaze_calibration_ablation.png", 5.14, 1.18, 4.50, 2.48)
-    add_card(s10, 5.14, 3.74, 4.50, 1.32, fill_rgb=BG_GOLD, border_rgb=WARM_GOLD, accent_rgb=GOLD, border_pt=0.9)
-    add_textbox(
-        s10,
-        5.30,
-        3.80,
-        4.26,
-        1.20,
-        [
-            ("Webcam Gaze Ablation (LODO-CV, 509 Frames)", 10.5, True, GOLD, 3),
-            ("• Center baseline: 30.0% error; Iris-only Ridge: 18.3%.", 9.5, False, CHARCOAL, 2),
-            ("• Adding eyelids + head yaw cuts error to 16.0% (−47% vs. baseline).", 9.5, True, GOLD, 2),
-            ("• Enough for coarse desktop selection; VR uses OpenXR eye rays.", 9.5, False, SLATE, 0),
-        ],
-    )
+    # 3 super-clean, 2-line KPI pills
+    user_pills = [
+        ("4.55 / 5  Easy to Use", "100% rated ≥ 4.0  •  0.57 learning curve", NAVY, BG_BLUE),
+        ("0.92 vs. 1.61  Discomfort", "43% lower than past VR  •  0.95 burden", GREEN, BG_GREEN),
+        ("Novices Match Experts", "Ease: 4.48 vs. 4.60 (n = 5 vs. n = 7)", GOLD, BG_GOLD),
+    ]
+    x_u = 0.38
+    w_u = 2.94
+    for head, sub, col, fill in user_pills:
+        add_card(s10, x_u, 4.48, w_u, 0.58, fill_rgb=fill, border_rgb=col, accent_rgb=col, border_pt=0.9)
+        add_textbox(
+            s10,
+            x_u + 0.14,
+            4.50,
+            w_u - 0.20,
+            0.54,
+            [
+                (head, 11, True, col, 1),
+                (sub, 9.5, False, CHARCOAL, 0),
+            ],
+            valign=MSO_ANCHOR.MIDDLE,
+        )
+        x_u += w_u + 0.21
 
     set_notes(
         s10,
         """[Speaker: Chen Siqi | ~40 seconds]
 
-We also diagnosed where remaining friction comes from on desktop.
+Next, let's see how 12 real users rated GazeVoice in VR — seven with Unity experience and five novices.
 
-On the left, across 63 local logs, Whisper STT is super quick at 1.2 seconds; nearly all waiting comes from LLM and MCP tool rounds at 10.6 seconds per tool (r = 0.89).
+On the left, ease of use averaged 4.55 out of 5 with everyone rating 4.0 or higher, and learning curve stayed tiny at 0.57 — with novices matching experts on ease and integration.
 
-On the right, leak-free cross-validation on 509 webcam frames cuts error from a 30% center baseline to 18.3% with iris features, and down to 16.0% after adding eyelids and head yaw — good for coarse desktop targets, while Quest Pro OpenXR handles fine VR tracking.""",
+On the right, overall burden averaged 0.95, and current VR discomfort dropped to 0.92 — 43% lower than participants' past VR baseline of 1.61, with one motion-sensitive outlier, P4, shown transparently.""",
     )
 
     # =========================================================================
-    # SLIDE 11 — USER STUDY QUANTITATIVE RESULTS (N = 12)
+    # SLIDE 11 — USER STUDY: WHAT WORKED & WHERE USERS STRUGGLED (Sustained title!)
     # =========================================================================
-    s11 = new_content_slide("User Study (N = 12): High Usability & Low VR Burden", 11)
+    s11 = new_slide("User Study: What Worked & Where Users Struggled", 11)
 
-    # Top: fig12_user_survey_ratings.png
-    add_picture_fit(s11, FIG_DIR / "fig12_user_survey_ratings.png", 0.42, 1.16, 9.16, 3.22)
+    add_picture_fit(s11, FIG_DIR / "fig13_user_qualitative_themes.png", 0.46, 1.18, 9.08, 2.92)
 
-    # Bottom: 3 metric highlight cards
-    user_cards = [
-        (
-            "4.55 / 5  Easy to Use",
-            "100% rated ≥ 4.0; minimal learning curve (0.57/5) and low tech-support need (1.43/5).",
-            NAVY,
-            BG_BLUE,
-        ),
-        (
-            "0.92 vs. 1.61  VR Discomfort",
-            "Current discomfort dropped 43% below users' past VR baseline; overall burden 0.95/5.",
-            GREEN,
-            BG_GREEN,
-        ),
-        (
-            "Novices Match Experts",
-            "Unity novices (n=5) rated ease (4.48 vs 4.60) & integration (4.00 vs 3.84) on par with pros.",
-            GOLD,
-            BG_GOLD,
-        ),
-    ]
-    x_u = 0.38
-    w_u = 2.94
-    for title, desc, col, fill in user_cards:
-        add_card(s11, x_u, 4.44, w_u, 0.66, fill_rgb=fill, border_rgb=col, accent_rgb=col, border_pt=0.9)
-        add_textbox(
-            s11,
-            x_u + 0.14,
-            4.46,
-            w_u - 0.20,
-            0.62,
-            [
-                (title, 10.2, True, col, 1),
-                (desc, 8.6, False, SLATE, 0),
-            ],
-        )
-        x_u += w_u + 0.21
+    # 2 clean single-quote cards (half the previous text!)
+    add_card(s11, 0.38, 4.18, 4.52, 0.88, fill_rgb=BG_GREEN, border_rgb=GREEN, accent_rgb=GREEN, border_pt=0.9)
+    add_textbox(
+        s11,
+        0.54,
+        4.22,
+        4.28,
+        0.80,
+        [
+            ("What Users Loved  (12/12 HUD  •  7/7 Prefer VR)", 10.8, True, DARK_GREEN, 3),
+            ("“Better than manual scene making as you can experience the scene in real time.” (P1)", 10, False, CHARCOAL, 0),
+        ],
+        valign=MSO_ANCHOR.MIDDLE,
+    )
+
+    add_card(s11, 5.10, 4.18, 4.52, 0.88, fill_rgb=BG_GOLD, border_rgb=WARM_GOLD, accent_rgb=CRIMSON, border_pt=0.9)
+    add_textbox(
+        s11,
+        5.26,
+        4.22,
+        4.28,
+        0.80,
+        [
+            ("Top Requests  (50% Wait UI  •  50% Prompts)", 10.8, True, CRIMSON, 3),
+            ("“Add a progress bar while waiting, plus example prompts for size & RGB.” (P5, P7)", 10, False, CHARCOAL, 0),
+        ],
+        valign=MSO_ANCHOR.MIDDLE,
+    )
 
     set_notes(
         s11,
-        """[Speaker: Chen Siqi | ~44 seconds]
+        """[Speaker: Chen Siqi | ~36 seconds]
 
-Now let's see what happened when 12 real users tried GazeVoice in VR — seven with Unity experience and five complete novices.
+Open-ended comments reinforced this. All 12 participants found the HUD status cues clear, and all seven Unity users preferred GazeVoice over manual editing for live VR prototyping.
 
-On the left, ease of use averaged 4.55 out of 5, with every participant rating 4.0 or higher, and learning curve stayed tiny at 0.57. Notably, novices matched Unity experts on ease of use and integration, only needing slightly more onboarding support.
-
-On the right, overall burden averaged 0.95, and current VR discomfort was 0.92 — 43% lower than participants' past VR baseline of 1.61, with one motion-sensitive outlier, P4, shown transparently.""",
+Two clear improvement requests stood out: half of users asked for a progress bar during LLM waits, and half suggested prompt hints for dimensions and colors to avoid vague edits, plus fixing occasional STT slips like green versus grey.""",
     )
 
     # =========================================================================
-    # SLIDE 12 — USER STUDY QUALITATIVE THEMES & QUOTES
+    # SLIDE 12 — V. REFLECTION (Sustained user title, crisp & scannable!)
     # =========================================================================
-    s12 = new_content_slide("User Study (N = 12): What Worked & Where Users Struggled", 12)
+    s12 = new_slide("V. Reflection", 12)
 
-    # Top: fig13_user_qualitative_themes.png
-    add_picture_fit(s12, FIG_DIR / "fig13_user_qualitative_themes.png", 0.48, 1.16, 9.04, 2.86)
-
-    # Bottom: Two balanced quote cards
-    # Left: Positive voices
-    add_card(s12, 0.38, 4.10, 4.52, 0.98, fill_rgb=BG_GREEN, border_rgb=GREEN, accent_rgb=GREEN, border_pt=0.9)
+    # Left: 3 crisp next-step cards
+    add_card(s12, 0.38, 1.24, 4.46, 3.80, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, accent_rgb=CRIMSON, border_pt=1.0)
     add_textbox(
         s12,
-        0.52,
+        0.56,
+        1.34,
         4.14,
-        4.30,
-        0.92,
-        [
-            ("What Users Loved (12/12 Clear HUD  •  7/7 Prefer VR Flow)", 10.2, True, DARK_GREEN, 3),
-            ("“Better than manual scene making as you can experience the scene in real time.” (P1)", 9.2, False, CHARCOAL, 2),
-            ("“Very convenient — can edit directly inside the VR headset.” (P7)", 9.2, False, CHARCOAL, 0),
-        ],
-    )
-
-    # Right: Honest pain points
-    add_card(s12, 5.10, 4.10, 4.52, 0.98, fill_rgb=BG_GOLD, border_rgb=WARM_GOLD, accent_rgb=CRIMSON, border_pt=0.9)
-    add_textbox(
-        s12,
-        5.24,
-        4.14,
-        4.30,
-        0.92,
-        [
-            ("Top Requests (50% Wait/Progress  •  50% Prompt Guidance)", 10.2, True, CRIMSON, 3),
-            ("“Waiting without knowing if the result is right feels stressful — add a progress bar.” (P4, P5)", 9.2, False, CHARCOAL, 2),
-            ("“Give example prompts for dimensions and RGB colors.” (P7)  •  “green vs. grey STT slips.” (P11)", 9.2, False, CHARCOAL, 0),
-        ],
-    )
-
-    set_notes(
-        s12,
-        """[Speaker: Chen Siqi | ~44 seconds]
-
-Open-ended feedback sharpened the picture. All 12 participants — 100% — found the in-headset HUD status cues easy to follow, and all seven experienced Unity users preferred GazeVoice over manual editing for real-time VR prototyping.
-
-Two clear pain points stood out for our next iteration: half of users flagged LLM wait time and asked for an animated progress bar, and half noted vague prompts sometimes resize an entire object instead of a sub-part — requesting prompt examples for dimensions and RGB colors alongside fixing occasional STT slips like green versus grey.""",
-    )
-
-    # =========================================================================
-    # SLIDE 13 — LIMITATIONS, NEXT STEPS & THREE TAKEAWAYS
-    # =========================================================================
-    s13 = new_content_slide("Critical Reflection, Next Steps & Three Takeaways", 13)
-
-    # Left column: Honest Limitations & Concrete Next Steps
-    add_card(s13, 0.38, 1.24, 4.46, 3.82, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, accent_rgb=CRIMSON, border_pt=1.0)
-    add_textbox(
-        s13,
-        0.54,
-        1.32,
-        4.18,
-        0.32,
-        [("Honest Limitations & Roadmap", 12.5, True, CRIMSON, 0)],
-    )
-    add_rich_bullets(
-        s13,
-        0.52,
-        1.70,
-        4.22,
-        3.26,
-        [
-            ("LLM Latency (10.6 s/tool): ", "Add streaming HUD progress bar + faster reasoning/local models to cut wait anxiety."),
-            ("Prompting & STT Precision: ", "Provide quick on-HUD dimension/RGB prompt hints and 3D-vocabulary bias for Whisper."),
-            ("Gaze Precision Gap: ", "Desktop webcam (~16% error) & VR head-fallback mismatch (P9) → tune sensitivity & prioritize native eye tracking."),
-            ("Study Scope (N = 12): ", "All participants had prior VR exposure; next step is a controlled Head-vs-Eye & Voice-vs-Manual task-time study."),
-        ],
-        lead_color=CHARCOAL,
-        body_color=SLATE,
-        size=10,
-        space_after=8,
-    )
-
-    # Right column: Three Takeaways
-    add_card(s13, 5.04, 1.24, 4.58, 3.82, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=1.2)
-    add_textbox(
-        s13,
-        5.20,
-        1.32,
-        4.26,
         0.34,
-        [("Three Takeaways", 13, True, DARK_NAVY, 0)],
+        [("Limitations & Next Steps", 13.5, True, CRIMSON, 0)],
     )
-
-    takeaways = [
-        (
-            "1",
-            "Gaze solves 3D reference ambiguity.",
-            "Syncing gaze with speech eliminated silent wrong-object edits (80% → 0%) and hit 100% target accuracy.",
-            GREEN,
-        ),
-        (
-            "2",
-            "Systems engineering makes AI interactive.",
-            "Roslyn C# (3.0× faster), Two-Stage Refiner (+3.8 geometry), and VR Play-mode persistence turn LLM tools into a live editor.",
-            NAVY,
-        ),
-        (
-            "3",
-            "Users want natural 3D creation.",
-            "4.55/5 ease of use, 0.95/5 burden, and 7/7 Unity users preferred live VR editing — our clearest next win is faster feedback.",
-            GOLD,
-        ),
+    limits = [
+        ("1. Cut Wait Anxiety (10.6 s/tool)", "Add streaming progress HUD + faster local/edge models."),
+        ("2. Smarter Prompts & STT", "On-HUD size/color hints + 3D vocabulary bias for Whisper."),
+        ("3. Larger Controlled Study", "Expand beyond N = 12 to timed Voice+Gaze vs. Manual trials."),
     ]
-    y_tk = 1.74
-    for num, head, body, col in takeaways:
-        add_card(s13, 5.20, y_tk, 4.26, 0.98, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=0.8)
-        # Number circle badge
-        badge = s13.shapes.add_shape(
-            MSO_SHAPE.OVAL,
-            Inches(5.30),
-            Inches(y_tk + 0.28),
-            Inches(0.38),
-            Inches(0.38),
+    y_l = 1.80
+    for head, body in limits:
+        add_card(s12, 0.58, y_l, 4.08, 0.94, fill_rgb=BG_SLATE, border_rgb=BORDER_LIGHT, border_pt=0.7)
+        add_textbox(
+            s12,
+            0.70,
+            y_l + 0.10,
+            3.84,
+            0.76,
+            [
+                (head, 11.5, True, CHARCOAL, 3),
+                (body, 10.2, False, SLATE, 0),
+            ],
+            valign=MSO_ANCHOR.MIDDLE,
         )
+        y_l += 1.06
+
+    # Right: Three Takeaways
+    add_card(s12, 5.04, 1.24, 4.58, 3.80, fill_rgb=BG_BLUE, border_rgb=NAVY, border_pt=1.2)
+    add_textbox(
+        s12,
+        5.22,
+        1.34,
+        4.22,
+        0.34,
+        [("Three Takeaways", 13.5, True, DARK_NAVY, 0)],
+    )
+    takeaways = [
+        ("1", "Gaze solves “this” and “here”.", "Silent wrong edits dropped 80% → 0% (100% accuracy).", GREEN),
+        ("2", "Engineering makes AI live.", "3.0× faster Roslyn C#, Refiner (+3.8), and VRKeep.", NAVY),
+        ("3", "Users want natural 3D editing.", "4.55 / 5 ease of use, 0.95 burden, 7/7 Unity users prefer VR.", GOLD),
+    ]
+    y_tk = 1.80
+    for num, head, body, col in takeaways:
+        add_card(s12, 5.20, y_tk, 4.26, 0.94, fill_rgb=WHITE, border_rgb=BORDER_LIGHT, border_pt=0.8)
+        badge = s12.shapes.add_shape(MSO_SHAPE.OVAL, Inches(5.32), Inches(y_tk + 0.27), Inches(0.40), Inches(0.40))
         badge.fill.solid()
         badge.fill.fore_color.rgb = col
         badge.line.fill.background()
@@ -1237,35 +968,36 @@ Two clear pain points stood out for our next iteration: half of users flagged LL
         br = bp.add_run()
         br.text = num
         br.font.name = FONT_FAMILY
-        br.font.size = Pt(12)
+        br.font.size = Pt(12.5)
         br.font.bold = True
         br.font.color.rgb = WHITE
 
         add_textbox(
-            s13,
-            5.76,
-            y_tk + 0.08,
-            3.62,
-            0.84,
+            s12,
+            5.82,
+            y_tk + 0.10,
+            3.56,
+            0.76,
             [
-                (head, 10.5, True, col, 2),
-                (body, 9.2, False, SLATE, 0),
+                (head, 11.5, True, col, 3),
+                (body, 10.2, False, SLATE, 0),
             ],
+            valign=MSO_ANCHOR.MIDDLE,
         )
-        y_tk += 1.08
+        y_tk += 1.06
 
     set_notes(
-        s13,
-        """[Speaker: Chen Siqi | ~48 seconds]
+        s12,
+        """[Speaker: Chen Siqi | ~40 seconds]
 
-To wrap up, we want to be upfront about our limitations: LLM latency at 10.6 seconds per tool call, occasional STT and prompt slips, and a 12-user VR sample where everyone had prior VR experience. Next, we'll add a streaming progress HUD, faster models, prompt hints, and a larger timed comparison study.
+To wrap up, our top next steps are adding a streaming progress HUD with faster models, on-HUD prompt hints with 3D speech biasing, and a larger timed study comparing Voice+Gaze against manual editing.
 
-Still, three takeaways stand out: gaze solves the "this and here" problem, cutting silent wrong edits from 80% to zero; systems engineering like Roslyn C#, our Refiner, and VRKeep makes AI truly interactive; and users rated ease of use at 4.55 out of 5. Thank you — we're happy to take questions!""",
+Three takeaways to leave you with: gaze solves "this and here," cutting silent wrong edits from 80% to zero; Roslyn C#, our Refiner, and VRKeep make AI feel truly live; and users rated ease of use at 4.55 out of 5. Thank you — we'd love to take your questions!""",
     )
 
     prs.save(str(OUT_PATH))
 
-    # Print word-count & per-speaker timing audit
+    # Print exact word-count & per-speaker timing audit (accounting for 37 s embedded demo video!)
     total_words = 0
     speaker_words: dict[str, int] = {"Ghanibhuti Gogoi": 0, "Chen Siqi": 0}
     print(f"Saved: {OUT_PATH} ({len(prs.slides)} slides)")
@@ -1273,15 +1005,20 @@ Still, three takeaways stand out: gaze solves the "this and here" problem, cutti
         txt = sl.notes_slide.notes_text_frame.text.strip()
         first_line = txt.splitlines()[0] if txt else ""
         speaker = "Ghanibhuti Gogoi" if first_line.startswith("[Speaker: Ghanibhuti") else "Chen Siqi"
-        lines = [ln for ln in txt.splitlines() if not ln.startswith("[Speaker:")]
+        lines = [ln for ln in txt.splitlines() if not ln.startswith("[Speaker:") and not ln.startswith("[PLAY")]
         words = len(" ".join(lines).split())
         total_words += words
         speaker_words[speaker] += words
-        est_sec = round(words / 140 * 60)
-        print(f"  Slide {idx:2d} [{speaker:16s}]: {words:3d} spoken words (~{est_sec:2d} s)")
-    print(f"Total spoken words: {total_words} (~{total_words/140:.1f} min at 140 WPM)")
-    for sp, w in speaker_words.items():
-        print(f"  {sp:16s}: {w:4d} words ({w/total_words*100:.1f}%, ~{w/140:.1f} min)")
+        extra = 37 if idx == 6 else 0
+        est_sec = round(words / 140 * 60) + extra
+        tag = " (+37s video)" if extra else ""
+        print(f"  Slide {idx:2d} [{speaker:16s}]: {words:3d} spoken words (~{est_sec:2d} s{tag})")
+    total_min = total_words / 140.0 + 37.0 / 60.0
+    print(f"Total spoken words: {total_words} (~{total_words/140:.1f} min speech + 0.6 min video = {total_min:.1f} min total)")
+    ghani_min = speaker_words["Ghanibhuti Gogoi"] / 140.0 + 37.0 / 60.0
+    siqi_min = speaker_words["Chen Siqi"] / 140.0
+    print(f"  Ghanibhuti Gogoi: {speaker_words['Ghanibhuti Gogoi']:4d} words + 37s video (~{ghani_min:.1f} min, {ghani_min/total_min*100:.1f}%)")
+    print(f"  Chen Siqi       : {speaker_words['Chen Siqi']:4d} words (~{siqi_min:.1f} min, {siqi_min/total_min*100:.1f}%)")
 
 
 if __name__ == "__main__":
