@@ -11,3 +11,10 @@ __pycache__/
 
 # Design tool cache (the design sidecar .impeccable/design.json is kept)
 .impeccable/hook.cache.json
+
+# Conference submissions, local LaTeX reports, presentations, and downloaded reference PDFs
+submission/
+docs/report/
+docs/reference_papers/
+docs/Template.docx
+*.pptx

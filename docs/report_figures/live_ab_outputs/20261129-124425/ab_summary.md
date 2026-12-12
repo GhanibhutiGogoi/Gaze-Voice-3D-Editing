@@ -20,6 +20,8 @@
 - **`write_script` + domain reload median:** 7.51 s (p95: 8.46 s, n=25)
 - **Speedup:** **3.0x** per scene edit.
 
+> **What this graph means:** Panel (a) shows per-edit live Unity execution time with zero LLM calls: GazeVoice's out-of-process Roslyn compilation avoids Unity's full C# assembly recompile and AppDomain reload. Panel (b) shows how this saving compounds over a 5-edit session (median line + 25th–75th percentile IQR band).
+
 ### Experiment 3: Gaze Focus Grounding on Duplicate-Name Clutter (`fig10_ab_focus_grounding.pdf`)
 
 | Condition | n | Correct / Safe Outcome | Silent Wrong-Object Edit |
@@ -27,4 +29,6 @@
 | Selection Only (Stale Focus) | 10 | 0.0% | 80.0% |
 | Gaze-Grounded (ID + Coords) | 10 | 100.0% | 0.0% |
 | No Gaze / Empty (Safety Guard) | 2 | 100.0% | 0.0% |
+
+> **What this graph means:** On a scene with three identically named `Pillar` objects where the wrong pillar is stale-selected, `Selection Only` silently corrupts the wrong object (red cross-hatched share). Passing GazeVoice's Unity instance ID and $Y=0$ empty-space placement point eliminates wrong-object edits (`Gaze-Grounded`), while `No Gaze / Empty` confirms the editor safely refuses ambiguous deictic commands instead of guessing.
 

@@ -153,8 +153,8 @@ def build_fig04(metrics_out: dict):
         ("DeepSeek Flash", lambda x: x["model"] == "deepseek-flash"),
     ]
 
-    fig = plt.figure(figsize=(11.8, 6.8))
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0], width_ratios=[1.12, 1.0], hspace=0.40, wspace=0.34)
+    fig = plt.figure(figsize=(12.2, 6.7))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0], width_ratios=[1.16, 1.0], hspace=0.42, wspace=0.52)
     axA = fig.add_subplot(gs[0, :])
     axB = fig.add_subplot(gs[1, 0])
     axC = fig.add_subplot(gs[1, 1])
@@ -210,14 +210,14 @@ def build_fig04(metrics_out: dict):
     axA.set_yticks(y)
     axA.set_yticklabels(labels)
     axA.invert_yaxis()
-    axA.set_xlim(0, max(max(sums), max(tot_meds)) * 1.72)
+    axA.set_xlim(0, max(max(sums), max(tot_meds)) * 1.90)
     axA.set_xlabel("Latency (s)")
     axA.set_title("(a)  Spoken 3-Stage Pipeline Latency Breakdown ($n = 44$ completed voice commands)",
                   fontweight="bold", loc="left", pad=6)
     axA.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#94A3B8", framealpha=0.95)
     clean_spines(axA)
 
-    # --- Panel (b): Tool Calls vs Edit Latency Scatter (all completed tool-using commands, n=48) ---
+    # --- Panel (b): Tool Calls vs Edit Latency Scatter (all completed tool-using commands, n=52) ---
     done_edit = [x for x in parsed if x["stage"] == "done" and "edit" in x["timings"] and x["n_tools"] > 0]
     for model_name, col, mk, lbl in [
         ("claude-opus-5-5", C_NAVY, "o", "Claude Opus 5.5"),
@@ -227,6 +227,11 @@ def build_fig04(metrics_out: dict):
         axB.scatter([x["n_tools"] for x in pts], [x["timings"]["edit"] for x in pts],
                     c=col, marker=mk, s=36, alpha=0.82, edgecolors="white", lw=0.5,
                     label=f"{lbl} ($n={len(pts)}$)", zorder=4)
+    untagged_pts = [x for x in done_edit if x["model"] not in ("claude-opus-5-5", "deepseek-flash")]
+    if untagged_pts:
+        axB.scatter([x["n_tools"] for x in untagged_pts], [x["timings"]["edit"] for x in untagged_pts],
+                    c=C_SLATE, marker="^", s=34, alpha=0.78, edgecolors="white", lw=0.5,
+                    label=f"Early untagged ($n={len(untagged_pts)}$)", zorder=3.8)
 
     all_x = np.array([x["n_tools"] for x in done_edit], dtype=float)
     all_y = np.array([x["timings"]["edit"] for x in done_edit], dtype=float)
@@ -238,15 +243,22 @@ def build_fig04(metrics_out: dict):
     metrics_out["tool_latency_slope_s_per_tool"] = round(float(slope), 2)
     metrics_out["tool_latency_pearson_r"] = round(r_corr, 3)
 
+    axB.set_xlim(-1.0, all_x.max() + 2.0)
     axB.set_xlabel("MCP Tool Invocations per Command")
     axB.set_ylabel("Editor Stage Latency (s)")
-    axB.set_title("(b)  Tool-Call Scaling vs. Editor Latency ($n = 48$)", fontweight="bold", loc="left", pad=6)
-    axB.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="#94A3B8")
+    axB.set_title(f"(b)  Tool-Call Scaling vs. Editor Latency ($n = {len(done_edit)}$)", fontweight="bold", loc="left", pad=6)
+    axB.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="#94A3B8",
+               fontsize=5.8, handletextpad=0.32, borderpad=0.26, labelspacing=0.24)
     clean_spines(axB)
 
     # --- Panel (c): Top MCP Tool Invocations ---
+    _TOOL_DISPLAY = {
+        "get_screenshot_of_area_as_image": "screenshot_area_image",
+        "get_blendfile_summary_datablocks": "blendfile_datablocks",
+        "jump_to_view3d_object_by_name": "jump_to_object_by_name",
+    }
     top_tools = tool_counts.most_common(10)
-    t_names = [t for t, _ in top_tools]
+    t_names = [_TOOL_DISPLAY.get(t, t) for t, _ in top_tools]
     t_vals = [c for _, c in top_tools]
     ty = np.arange(len(t_names))
 
@@ -490,7 +502,10 @@ def build_fig05(metrics_out: dict):
 # FIG 06: Grounding Geometry, Decision Boundary & Modified-Mesh Raycast Benchmark
 # =============================================================================
 def build_fig06(metrics_out: dict):
-    fig, (axA, axB, axC) = plt.subplots(1, 3, figsize=(12.2, 4.1), gridspec_kw={"wspace": 0.30})
+    fig, (axA, axB, axC) = plt.subplots(
+        1, 3, figsize=(12.8, 4.15),
+        gridspec_kw={"wspace": 0.30, "width_ratios": [1.0, 1.0, 1.20]},
+    )
 
     # --- Panel (a): 24-Ray Golden-Angle Sunflower Patch ---
     fix = gaze_logic.Fixation(0.5, 0.5, 15)
@@ -572,20 +587,27 @@ def build_fig06(metrics_out: dict):
     adopted = [10/10*100, 7/7*100, 7/7*100, 24/24*100]
 
     xc = np.arange(len(cases))
-    wc = 0.25
-    b1 = axC.bar(xc - wc, naive, width=wc, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="xxx", label="Naive closest_point_on_mesh")
+    wc = 0.23
+    gap = 0.285
+    b1 = axC.bar(xc - gap, naive, width=wc, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="xxx", label="Naive closest_point_on_mesh")
     b2 = axC.bar(xc, cage, width=wc, color=C_OCHRE, edgecolor="#1E293B", lw=0.6, hatch="///", label="Cage BVH only")
-    b3 = axC.bar(xc + wc, adopted, width=wc, color=C_SAGE, edgecolor="#1E293B", lw=0.6, label="Adopted: Eval. Group / Cage+Reflect")
+    b3 = axC.bar(xc + gap, adopted, width=wc, color=C_SAGE, edgecolor="#1E293B", lw=0.6, label="Adopted: Eval. Group / Cage+Reflect")
 
-    for bars in (b1, b2, b3):
-        for b in bars:
+    for bi, bars in enumerate((b1, b2, b3)):
+        for ci, b in enumerate(bars):
             h = b.get_height()
-            axC.text(b.get_x() + b.get_width() / 2, h + 1.8, f"{h:.0f}%",
-                     ha="center", va="bottom", fontsize=6.5, color="#111827")
+            dx = 0.0
+            if ci == 0 and bi == 1:
+                dx = -0.055
+            elif ci == 0 and bi == 2:
+                dx = 0.065
+            axC.text(b.get_x() + b.get_width() / 2 + dx, h + 1.8, f"{h:.0f}%",
+                     ha="center", va="bottom", fontsize=5.9, color="#111827")
 
     axC.set_xticks(xc)
     axC.set_xticklabels(cases, fontsize=7.3)
-    axC.set_ylim(0, 136)
+    axC.set_xlim(-0.58, len(cases) - 0.42)
+    axC.set_ylim(0, 138)
     axC.set_yticks([0, 20, 40, 60, 80, 100])
     axC.set_ylabel("Correct Face / Part Attribution (%)")
     axC.set_title("(c)  Modified-Mesh Attribution (Spike S4)", fontweight="bold", loc="left", pad=6)

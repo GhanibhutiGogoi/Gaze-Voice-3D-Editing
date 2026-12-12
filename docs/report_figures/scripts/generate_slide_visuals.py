@@ -121,9 +121,9 @@ def make_architecture() -> None:
 
     # Right column: 3 Live 3D Hosts
     hosts = [
-        (2.06, "Blender Desktop", "Python MCP  •  Modified-Mesh Raycast", NAVY, BG_BLUE),
-        (1.17, "Unity Desktop", "Roslyn C# (3× Faster)  •  ML-Agents", GREEN, BG_GREEN),
-        (0.28, "Unity VR (Quest Pro)", "OpenXR Eye/Head  •  HUD + VRKeep", GOLD, BG_GOLD),
+        (2.06, "Blender Desktop", "Python Bridge  •  Accurate Mesh Picking", NAVY, BG_BLUE),
+        (1.17, "Unity Desktop", "Direct C# Run (3× Faster)  •  ML-Agents", GREEN, BG_GREEN),
+        (0.28, "Unity VR (Quest Pro)", "VR Gaze Tracking  •  HUD + Save Edits", GOLD, BG_GOLD),
     ]
     hx = 7.48
     hw = 2.37
@@ -229,7 +229,7 @@ def make_speed_simple() -> None:
     setup_rc()
     fig, ax = plt.subplots(figsize=(5.4, 3.15))
 
-    labels = ["Script Reload\n(Traditional)", "Roslyn C#\n(GazeVoice)"]
+    labels = ["Script Reload\n(Traditional)", "Direct C# Run\n(GazeVoice)"]
     medians = [7.51, 2.47]
     colors = ["#FEE2E2", "#D1FAE5"]
     edges = [CRIMSON, GREEN]

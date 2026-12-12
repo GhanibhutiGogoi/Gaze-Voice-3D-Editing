@@ -71,20 +71,25 @@ def node(ax, x, y, w, h, title="", sub="", bg="#FFFFFF", edge=C_LINE,
 
 
 def arrow(ax, x1, y1, x2, y2, label="", color=C_LINE, lw=1.05, ls="-",
-          rad=0.0, offset=(0.0, 0.018), lsize=7.0, style="-|>", z=4):
+          rad=0.0, offset=(0.0, 0.018), lsize=7.0, style="-|>", z=4,
+          head_len=4.4, head_wid=2.8, label_pos=None):
     ax.add_patch(FancyArrowPatch(
         (x1, y1), (x2, y2),
-        arrowstyle=f"{style},head_length=4.8,head_width=3.0",
+        arrowstyle=f"{style},head_length={head_len},head_width={head_wid}",
         connectionstyle=f"arc3,rad={rad}",
         color=color, linewidth=lw, linestyle=ls, zorder=z
     ))
     if label:
-        mx = (x1 + x2) / 2 + offset[0]
-        my = (y1 + y2) / 2 + offset[1]
+        if label_pos is not None:
+            mx, my = label_pos
+        else:
+            mx = (x1 + x2) / 2 + offset[0]
+            my = (y1 + y2) / 2 + offset[1]
         ax.text(mx, my, label, fontsize=lsize, color=color, style="italic",
                 ha="center", va="center",
-                bbox=dict(boxstyle="square,pad=0.12", facecolor="white", edgecolor="none", alpha=0.92),
-                zorder=z + 1)
+                bbox=dict(boxstyle="round,pad=0.18,rounding_size=0.15",
+                          facecolor="white", edgecolor="none", alpha=1.0),
+                zorder=max(z + 2, 10))
 
 
 def save_all(fig, stem: str):
@@ -110,44 +115,45 @@ def build_fig01():
     ax.text(0.022, 0.955, "LOCAL CONTROL PLANE (127.0.0.1)", fontsize=7.5, fontweight="bold",
             color=C_NAVY, ha="left", va="center", zorder=2)
 
-    node(ax, 0.025, 0.842, 0.295, 0.090, "Web Console", "Live SSE · Routing · Calibration", edge=C_LINE)
-    node(ax, 0.352, 0.842, 0.296, 0.090, "ControlCenter (:8977)", "Python stdlib · Probes · KeyStore", edge=C_NAVY, tcol=C_NAVY, lw=1.15)
-    node(ax, 0.680, 0.842, 0.295, 0.090, "OS Abstraction", "macOS (ARM64) & Windows (x64)", edge=C_LINE)
-    arrow(ax, 0.322, 0.887, 0.350, 0.887, color=C_NAVY, style="<|-|>")
-    arrow(ax, 0.650, 0.887, 0.678, 0.887, color=C_LINE, style="<|-|>")
+    node(ax, 0.024, 0.842, 0.284, 0.090, "Web Console", "Live SSE · Routing · Calibration", edge=C_LINE)
+    node(ax, 0.358, 0.842, 0.284, 0.090, "ControlCenter (:8977)", "Python stdlib · Probes · KeyStore", edge=C_NAVY, tcol=C_NAVY, lw=1.15)
+    node(ax, 0.692, 0.842, 0.284, 0.090, "OS Abstraction", "macOS (ARM64) & Windows (x64)", edge=C_LINE)
+    arrow(ax, 0.311, 0.887, 0.355, 0.887, color=C_NAVY, style="<|-|>", head_len=3.8, head_wid=2.5)
+    arrow(ax, 0.645, 0.887, 0.689, 0.887, color=C_LINE, style="<|-|>", head_len=3.8, head_wid=2.5)
 
     # --- Tier 2: Shared Multimodal Pipeline ---
-    ax.add_patch(FancyBboxPatch((0.01, 0.445), 0.98, 0.330,
+    ax.add_patch(FancyBboxPatch((0.01, 0.445), 0.98, 0.325,
                                 boxstyle="round,pad=0.001,rounding_size=0.008",
                                 facecolor=C_BG_CORE, edgecolor=C_NAVY, lw=1.05, zorder=1))
-    ax.text(0.022, 0.750, "SHARED MULTIMODAL VOICE, GAZE & BRAIN PIPELINE", fontsize=7.6, fontweight="bold",
+    ax.text(0.022, 0.746, "SHARED MULTIMODAL VOICE, GAZE & BRAIN PIPELINE", fontsize=7.6, fontweight="bold",
             color=C_NAVY, ha="left", va="center", zorder=2)
 
     # Top row inside pipeline: Mic -> Local STT -> Refiner LLM -> Editor LLM + MCP
-    node(ax, 0.025, 0.615, 0.175, 0.105, "Mic Ring Buffer", "ffmpeg 16 kHz PCM", edge=C_LINE)
-    node(ax, 0.238, 0.615, 0.185, 0.105, "Local STT", "MLX / faster-whisper", edge=C_NAVY)
-    node(ax, 0.462, 0.615, 0.205, 0.105, "Stage 1: Refiner", "Clean edits · Expand builds", edge=C_NAVY)
-    node(ax, 0.718, 0.540, 0.256, 0.180, "Stage 2: Editor + MCP",
+    node(ax, 0.024, 0.612, 0.168, 0.105, "Mic Ring Buffer", "ffmpeg 16 kHz PCM", edge=C_LINE)
+    node(ax, 0.228, 0.612, 0.178, 0.105, "Local STT", "MLX / faster-whisper", edge=C_NAVY)
+    node(ax, 0.452, 0.612, 0.194, 0.105, "Stage 1: Refiner", "Clean edits · Expand builds", edge=C_NAVY)
+    node(ax, 0.718, 0.538, 0.256, 0.179, "Stage 2: Editor + MCP",
          "Claude Code · Codex · APIs\nMulti-step tools · 1-step Undo", edge=C_NAVY, tcol=C_NAVY, lw=1.15)
 
     # Bottom row inside pipeline: Gaze -> Grounder -> Meta Guard
-    node(ax, 0.025, 0.470, 0.175, 0.105, "Gaze Source", "Webcam · Mouse · XR", edge=C_LINE)
-    node(ax, 0.238, 0.470, 0.185, 0.105, "Deictic Grounder", "[-0.6, +0.2] s window", edge=C_NAVY)
-    node(ax, 0.462, 0.470, 0.205, 0.105, "Meta & Safety Guard", "Instant stop · Undo · Refusal",
+    node(ax, 0.024, 0.468, 0.168, 0.105, "Gaze Source", "Webcam · Mouse · XR", edge=C_LINE)
+    node(ax, 0.228, 0.468, 0.178, 0.105, "Deictic Grounder", "[-0.6, +0.2] s window", edge=C_NAVY)
+    node(ax, 0.452, 0.468, 0.194, 0.105, "Meta & Safety Guard", "Instant stop · Undo · Refusal",
          bg=C_ALERT_BG, edge=C_ALERT, tcol=C_ALERT)
 
-    arrow(ax, 0.202, 0.668, 0.236, 0.668, color=C_LINE)
-    arrow(ax, 0.425, 0.668, 0.460, 0.668, "words", C_NAVY, offset=(0, 0.022))
-    arrow(ax, 0.669, 0.668, 0.716, 0.668, "brief", C_NAVY, offset=(0, 0.022))
+    arrow(ax, 0.194, 0.665, 0.226, 0.665, color=C_LINE)
+    arrow(ax, 0.408, 0.665, 0.450, 0.665, "words", C_NAVY, offset=(0.0, 0.024))
+    arrow(ax, 0.648, 0.665, 0.716, 0.665, "brief", C_NAVY, offset=(0.0, 0.024))
 
-    arrow(ax, 0.202, 0.522, 0.236, 0.522, color=C_LINE)
-    arrow(ax, 0.330, 0.613, 0.330, 0.577, color=C_NAVY)
-    arrow(ax, 0.425, 0.522, 0.460, 0.522, "focus", C_NAVY, offset=(0, 0.022))
-    arrow(ax, 0.564, 0.577, 0.564, 0.613, color=C_NAVY, ls="--")
-    arrow(ax, 0.669, 0.522, 0.716, 0.575, "stop", C_ALERT, ls="--", offset=(-0.005, -0.022))
+    arrow(ax, 0.194, 0.520, 0.226, 0.520, color=C_LINE)
+    arrow(ax, 0.317, 0.610, 0.317, 0.575, color=C_NAVY)
+    arrow(ax, 0.408, 0.520, 0.450, 0.520, "focus", C_NAVY, offset=(0.0, 0.024))
+    arrow(ax, 0.549, 0.575, 0.549, 0.610, color=C_NAVY, ls="--")
+    arrow(ax, 0.648, 0.520, 0.716, 0.578, "stop", C_ALERT, ls="--", label_pos=(0.686, 0.514))
 
     # Control Plane <-> Pipeline
-    arrow(ax, 0.500, 0.823, 0.500, 0.777, "settings & SSE", C_NAVY, style="<|-|>", offset=(0.075, 0.0))
+    arrow(ax, 0.500, 0.822, 0.500, 0.773, "settings & SSE", C_NAVY, style="<|-|>",
+          offset=(0.075, 0.0), head_len=3.8, head_wid=2.5)
 
     # --- Tier 3: Three 3D Hosts ---
     hosts = [
@@ -171,9 +177,12 @@ def build_fig01():
         node(ax, hx + 0.016, 0.185, 0.280, 0.115, m1, s1, edge=col, tsize=8.0, ssize=6.9)
         node(ax, hx + 0.016, 0.042, 0.280, 0.115, m2, s2, edge=col, ls="--", tcol=col, tsize=8.0, ssize=6.9)
 
-    arrow(ax, 0.166, 0.443, 0.166, 0.378, "TCP + MCP", C_BLENDER, style="<|-|>", offset=(0.055, 0.0))
-    arrow(ax, 0.500, 0.443, 0.500, 0.378, "TCP + stdio MCP", C_UNITY, style="<|-|>", offset=(0.075, 0.0))
-    arrow(ax, 0.834, 0.443, 0.834, 0.378, "vr_* + stdio MCP", C_VR, style="<|-|>", offset=(0.075, 0.0))
+    arrow(ax, 0.166, 0.443, 0.166, 0.378, "TCP + MCP", C_BLENDER, style="<|-|>",
+          offset=(0.058, 0.0), lsize=6.8, head_len=3.8, head_wid=2.5)
+    arrow(ax, 0.500, 0.443, 0.500, 0.378, "TCP (:9878) + stdio MCP", C_UNITY, style="<|-|>",
+          offset=(-0.098, 0.0), lsize=6.8, head_len=3.8, head_wid=2.5)
+    arrow(ax, 0.834, 0.443, 0.834, 0.378, "TCP (:9878) + stdio MCP", C_VR, style="<|-|>",
+          offset=(-0.098, 0.0), lsize=6.8, head_len=3.8, head_wid=2.5)
 
     save_all(fig, "fig01_system_architecture")
 
@@ -195,21 +204,21 @@ def build_fig02():
 
     cols = [
         (0.155, 0.268, "(a) Blender Desktop", C_BLENDER, C_BLENDER_BG, [
-            ("Keyboard / Sidebar PTT", "Option+Space · System mic"),
+            ("Keyboard / Sidebar PTT", "Opt+Space / Ctrl+Alt+Space · Mic"),
             ("Webcam / Mouse (24-Ray)", "Object + part · Z=0 plane"),
             ("Official MCP (bpy)", "Aqua bubble · 1–3 marks · Crop"),
             ("Atomic Blender Undo", "1 named Undo step per edit"),
         ]),
         (0.440, 0.268, "(b) Unity Desktop", C_UNITY, C_UNITY_BG, [
-            ("Editor Shortcut PTT", "Option+Space · System mic"),
+            ("Editor Shortcut PTT", "Opt+Space / Ctrl+Alt+Space · Mic"),
             ("SceneView CPU Picking", "24-ray mesh hit · Y=0 plane"),
             ("Roslyn C# + ML-Agents", "No reload · 1–3 keys/speech"),
             ("Collapsed Undo Group", "Survives script domain reloads"),
         ]),
         (0.725, 0.265, "(c) Unity VR (Quest Pro)", C_VR, C_VR_BG, [
-            ("Controller B / Y PTT", "Hands-free · Quest mic"),
+            ("Controller B / Y PTT", "No keyboard · Quest mic"),
             ("OpenXR 45 Hz Eye / Head", "3D part drill + surface hit"),
-            ("In-Headset Diegetic UI", "Floating HUD · 3D gaze dot"),
+            ("Roslyn C# + Diegetic HUD", "No reload · 3D dot · HUD"),
             ("Play-Mode Keep (VRKeep)", "Replays Play edits as 1 Undo"),
         ]),
     ]
@@ -222,7 +231,7 @@ def build_fig02():
                 ha="center", va="center", zorder=2)
         for i, (t, s) in enumerate(items):
             sy = stage_ys[i]
-            node(ax, cx + 0.014, sy, cw - 0.028, stage_h, t, s, edge=col, tsize=8.0, ssize=7.0, z=2.5)
+            node(ax, cx + 0.012, sy, cw - 0.024, stage_h, t, s, edge=col, tsize=8.0, ssize=6.7, z=2.5)
             if i < len(items) - 1:
                 arrow(ax, cx + cw / 2, sy, cx + cw / 2, stage_ys[i + 1] + stage_h, color=col, lw=1.05, z=3)
 
@@ -233,80 +242,80 @@ def build_fig02():
 # FIG 03: Clean Concurrency & Multimodal Temporal Alignment
 # =============================================================================
 def build_fig03():
-    fig, ax = plt.subplots(figsize=(9.8, 5.4))
+    fig, ax = plt.subplots(figsize=(9.8, 5.75))
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
 
     # --- Panel (a): 3-Thread Concurrency ---
-    ax.add_patch(FancyBboxPatch((0.01, 0.495), 0.98, 0.490,
+    ax.add_patch(FancyBboxPatch((0.01, 0.492), 0.98, 0.496,
                                 boxstyle="round,pad=0.001,rounding_size=0.008",
                                 facecolor="white", edgecolor=C_LINE, lw=0.85, zorder=1))
-    ax.text(0.022, 0.962, "(a)  Concurrent Three-Thread Runtime", fontsize=8.8, fontweight="bold",
+    ax.text(0.022, 0.966, "(a)  Concurrent Three-Thread Runtime", fontsize=8.8, fontweight="bold",
             color=C_INK, ha="left", va="center")
 
     lanes = [
-        (0.810, 0.125, "Poll\n(20 Hz)", C_BG_CORE, C_NAVY),
-        (0.660, 0.125, "STT\n(async)", "#F4F9F9", C_TEAL),
-        (0.510, 0.125, "Edit\n(serial)", C_VR_BG, C_VR),
+        (0.822, 0.118, "Poll\n(20 Hz)", C_BG_CORE, C_NAVY),
+        (0.666, 0.118, "STT\n(async)", "#F4F9F9", C_TEAL),
+        (0.510, 0.118, "Edit\n(serial)", C_VR_BG, C_VR),
     ]
     for ly, lh, lbl, bg, col in lanes:
         ax.add_patch(FancyBboxPatch((0.022, ly), 0.956, lh,
                                     boxstyle="round,pad=0.001,rounding_size=0.006",
                                     facecolor=bg, edgecolor=col, lw=0.8, ls="--", zorder=1.5))
-        node(ax, 0.030, ly + 0.015, 0.095, lh - 0.030, lbl, edge=col, tcol=col, tsize=8.0, z=2)
+        node(ax, 0.030, ly + 0.013, 0.095, lh - 0.026, lbl, edge=col, tcol=col, tsize=8.0, z=2)
 
     # Lane 1
-    node(ax, 0.155, 0.825, 0.230, 0.095, "Bridge Poll (50 ms)", "PTT · pointer · gaze marker", edge=C_NAVY, tsize=7.9, ssize=6.9, z=2.5)
-    node(ax, 0.425, 0.825, 0.235, 0.095, "Context Snapshot", "[t0, t1] · selection · names", edge=C_NAVY, tsize=7.9, ssize=6.9, z=2.5)
-    node(ax, 0.700, 0.825, 0.262, 0.095, "audio_q (FIFO)", "Handoff (0.3–60 s holds)", edge=C_NAVY, ls=":", tsize=7.9, ssize=6.9, z=2.5)
-    arrow(ax, 0.387, 0.872, 0.423, 0.872, color=C_NAVY)
-    arrow(ax, 0.662, 0.872, 0.698, 0.872, color=C_NAVY)
+    node(ax, 0.155, 0.835, 0.230, 0.092, "Bridge Poll (50 ms)", "PTT · pointer · gaze marker", edge=C_NAVY, tsize=7.9, ssize=6.9, z=2.5)
+    node(ax, 0.425, 0.835, 0.235, 0.092, "Context Snapshot", "[t0, t1] · selection · names", edge=C_NAVY, tsize=7.9, ssize=6.9, z=2.5)
+    node(ax, 0.700, 0.835, 0.262, 0.092, "audio_q (FIFO)", "Handoff (0.3–60 s holds)", edge=C_NAVY, ls=":", tsize=7.9, ssize=6.9, z=2.5)
+    arrow(ax, 0.387, 0.881, 0.423, 0.881, color=C_NAVY)
+    arrow(ax, 0.662, 0.881, 0.698, 0.881, color=C_NAVY)
 
     # Lane 2
-    node(ax, 0.155, 0.675, 0.230, 0.095, "Slice & Transcribe", "Local STT + word timestamps", edge=C_TEAL, tsize=7.9, ssize=6.9, z=2.5)
-    node(ax, 0.425, 0.675, 0.235, 0.095, "Fast Router", "Copy gaze · detect stop/undo", edge=C_TEAL, tsize=7.9, ssize=6.9, z=2.5)
-    node(ax, 0.700, 0.675, 0.262, 0.095, "Instant Preemption", "Drain edit_q + interrupt LLM",
+    node(ax, 0.155, 0.679, 0.230, 0.092, "Slice & Transcribe", "Local STT + word timestamps", edge=C_TEAL, tsize=7.9, ssize=6.9, z=2.5)
+    node(ax, 0.425, 0.679, 0.235, 0.092, "Fast Router", "Copy gaze · detect stop/undo", edge=C_TEAL, tsize=7.9, ssize=6.9, z=2.5)
+    node(ax, 0.700, 0.679, 0.262, 0.092, "Instant Preemption", "Drain edit_q + interrupt LLM",
          bg=C_ALERT_BG, edge=C_ALERT, tcol=C_ALERT, lw=1.1, tsize=7.9, ssize=6.9, z=2.5)
-    arrow(ax, 0.800, 0.824, 0.270, 0.772, "clip", C_NAVY, rad=-0.03, offset=(0.0, 0.012))
-    arrow(ax, 0.387, 0.722, 0.423, 0.722, color=C_TEAL)
-    arrow(ax, 0.662, 0.722, 0.698, 0.722, "stop", C_ALERT, lw=1.15, offset=(0, 0.018))
+    arrow(ax, 0.800, 0.833, 0.270, 0.773, "clip", C_NAVY, rad=-0.025, label_pos=(0.535, 0.803))
+    arrow(ax, 0.387, 0.725, 0.423, 0.725, color=C_TEAL)
+    arrow(ax, 0.662, 0.725, 0.698, 0.725, "stop", C_ALERT, lw=1.15, offset=(0.0, 0.020))
 
     # Lane 3
-    node(ax, 0.155, 0.525, 0.175, 0.095, "1. Ground", "Ray hits / clarify", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
-    node(ax, 0.362, 0.525, 0.175, 0.095, "2. Refine", "Clean / brief", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
-    node(ax, 0.569, 0.525, 0.185, 0.095, "3. Edit (MCP)", "Tools in host", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
-    node(ax, 0.786, 0.525, 0.176, 0.095, "4. Atomic Undo", "1 step + log", edge=C_VR, tcol=C_VR, lw=1.05, tsize=7.8, ssize=6.8, z=2.5)
-    arrow(ax, 0.542, 0.674, 0.242, 0.622, "edit_q", C_VR, rad=-0.03, offset=(0.03, 0.012))
-    arrow(ax, 0.332, 0.572, 0.360, 0.572, color=C_VR)
-    arrow(ax, 0.539, 0.572, 0.567, 0.572, color=C_VR)
-    arrow(ax, 0.756, 0.572, 0.784, 0.572, color=C_VR)
-    arrow(ax, 0.830, 0.674, 0.662, 0.622, "preempt", C_ALERT, ls="--", lw=1.1, rad=0.05, offset=(0.04, 0.008))
+    node(ax, 0.155, 0.523, 0.175, 0.092, "1. Ground", "Ray hits / clarify", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
+    node(ax, 0.362, 0.523, 0.175, 0.092, "2. Refine", "Clean / brief", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
+    node(ax, 0.569, 0.523, 0.185, 0.092, "3. Edit (MCP)", "Tools in host", edge=C_VR, tsize=7.8, ssize=6.8, z=2.5)
+    node(ax, 0.786, 0.523, 0.176, 0.092, "4. Atomic Undo", "1 step + log", edge=C_VR, tcol=C_VR, lw=1.05, tsize=7.8, ssize=6.8, z=2.5)
+    arrow(ax, 0.542, 0.677, 0.242, 0.617, "edit_q", C_VR, rad=-0.025, label_pos=(0.395, 0.647))
+    arrow(ax, 0.332, 0.569, 0.360, 0.569, color=C_VR)
+    arrow(ax, 0.539, 0.569, 0.567, 0.569, color=C_VR)
+    arrow(ax, 0.756, 0.569, 0.784, 0.569, color=C_VR)
+    arrow(ax, 0.830, 0.677, 0.662, 0.617, "preempt", C_ALERT, ls="--", lw=1.1, rad=0.04, label_pos=(0.768, 0.647))
 
     # --- Panel (b): Temporal Alignment (Full-Width Clean Timeline) ---
-    ax.add_patch(FancyBboxPatch((0.01, 0.015), 0.98, 0.450,
+    ax.add_patch(FancyBboxPatch((0.01, 0.012), 0.98, 0.456,
                                 boxstyle="round,pad=0.001,rounding_size=0.008",
                                 facecolor="white", edgecolor=C_LINE, lw=0.85, zorder=1))
-    ax.text(0.022, 0.442, "(b)  Speech–Gaze Temporal Alignment (\"Move this over there\")",
+    ax.text(0.022, 0.448, "(b)  Speech–Gaze Temporal Alignment (\"Move this over there\")",
             fontsize=8.8, fontweight="bold", color=C_INK, ha="left", va="center")
 
     x0, x1 = 0.165, 0.955
     t_max = 3.5
     t2x = lambda s: x0 + (s / t_max) * (x1 - x0)
 
-    axis_y = 0.088
+    axis_y = 0.072
     ax.plot([x0, x1], [axis_y, axis_y], color=C_INK, lw=0.9, zorder=2)
     for sec in np.arange(0.0, 3.51, 0.5):
         tx = t2x(sec)
-        ax.plot([tx, tx], [axis_y, axis_y - 0.012], color=C_INK, lw=0.85, zorder=2)
-        ax.text(tx, axis_y - 0.028, f"{sec:.1f} s", fontsize=7.2, color=C_SUB, ha="center", va="center")
-    ax.text((x0 + x1) / 2, 0.032, "Session Time (s)", fontsize=7.8, fontweight="bold", color=C_INK, ha="center", va="center")
+        ax.plot([tx, tx], [axis_y, axis_y - 0.011], color=C_INK, lw=0.85, zorder=2)
+        ax.text(tx, axis_y - 0.024, f"{sec:.1f} s", fontsize=7.2, color=C_SUB, ha="center", va="center")
+    ax.text((x0 + x1) / 2, 0.024, "Session Time (s)", fontsize=7.8, fontweight="bold", color=C_INK, ha="center", va="center")
 
     tracks = [
-        (0.382, "PTT Hold", C_INK),
-        (0.312, "Audio Clip", C_TEAL),
-        (0.242, "STT Words", C_NAVY),
-        (0.170, "Gaze Stream", C_VR),
+        (0.398, "PTT Hold", C_INK),
+        (0.332, "Audio Clip", C_TEAL),
+        (0.264, "STT Words", C_NAVY),
+        (0.196, "Gaze Stream", C_VR),
     ]
     for ty, lbl, col in tracks:
         ax.text(0.150, ty, lbl, fontsize=7.8, fontweight="bold", color=col, ha="right", va="center")
@@ -317,30 +326,30 @@ def build_fig03():
     g1_0, g1_1 = w1_0 - 0.60, w1_1 + 0.20  # 0.78 .. 1.86
     g2_0, g2_1 = w2_0 - 0.60, w2_1 + 0.20  # 1.86 .. 2.98
 
-    ax.add_patch(Rectangle((t2x(g1_0), 0.145), t2x(g1_1) - t2x(g1_0), 0.128,
+    ax.add_patch(Rectangle((t2x(g1_0), 0.168), t2x(g1_1) - t2x(g1_0), 0.128,
                            facecolor=C_VR_BG, edgecolor=C_VR, lw=0.9, ls="--", zorder=1.6))
-    ax.add_patch(Rectangle((t2x(g2_0), 0.145), t2x(g2_1) - t2x(g2_0), 0.128,
+    ax.add_patch(Rectangle((t2x(g2_0), 0.168), t2x(g2_1) - t2x(g2_0), 0.128,
                            facecolor=C_BLENDER_BG, edgecolor=C_BLENDER, lw=0.9, ls="--", zorder=1.6))
 
     # PTT
     t0, t1 = 0.75, 3.00
-    ax.add_patch(Rectangle((t2x(t0), 0.366), t2x(t1) - t2x(t0), 0.032,
+    ax.add_patch(Rectangle((t2x(t0), 0.382), t2x(t1) - t2x(t0), 0.032,
                            facecolor="#334155", edgecolor=C_INK, lw=0.8, zorder=3))
-    ax.text(t2x((t0 + t1) / 2), 0.382, r"PTT Active  [$t_0 = 0.75\,\mathrm{s} \rightarrow t_1 = 3.00\,\mathrm{s}$]",
+    ax.text(t2x((t0 + t1) / 2), 0.398, r"PTT Active  [$t_0 = 0.75\,\mathrm{s} \rightarrow t_1 = 3.00\,\mathrm{s}$]",
             color="white", fontsize=7.6, ha="center", va="center", zorder=4)
 
     # Audio
     a0, a1 = t0 - 0.35, t1 + 0.15
-    ax.add_patch(Rectangle((t2x(a0), 0.297), t2x(t0) - t2x(a0), 0.030,
+    ax.add_patch(Rectangle((t2x(a0), 0.317), t2x(t0) - t2x(a0), 0.030,
                            facecolor="#E2E8F0", edgecolor=C_TEAL, lw=0.8, hatch="///", zorder=3))
-    ax.text(t2x((a0 + t0) / 2), 0.312, "-0.35 s", color=C_INK, fontsize=6.8, ha="center", va="center",
-            bbox=dict(boxstyle="square,pad=0.05", facecolor="white", edgecolor="none", alpha=0.85), zorder=4)
-    ax.add_patch(Rectangle((t2x(t0), 0.297), t2x(t1) - t2x(t0), 0.030,
+    ax.text(t2x((a0 + t0) / 2), 0.332, "-0.35 s", color=C_INK, fontsize=6.7, ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.15,rounding_size=0.18", facecolor="white", edgecolor="none", alpha=0.98), zorder=5)
+    ax.add_patch(Rectangle((t2x(t0), 0.317), t2x(t1) - t2x(t0), 0.030,
                            facecolor="#D1E7EA", edgecolor=C_TEAL, lw=0.8, zorder=3))
-    ax.text(t2x((t0 + t1) / 2), 0.312, "Ring-Buffer PCM Slice", color=C_INK, fontsize=7.4, ha="center", va="center", zorder=4)
-    ax.add_patch(Rectangle((t2x(t1), 0.297), t2x(a1) - t2x(t1), 0.030,
+    ax.text(t2x((t0 + t1) / 2), 0.332, "Ring-Buffer PCM Slice", color=C_INK, fontsize=7.4, ha="center", va="center", zorder=4)
+    ax.add_patch(Rectangle((t2x(t1), 0.317), t2x(a1) - t2x(t1), 0.030,
                            facecolor="#E2E8F0", edgecolor=C_TEAL, lw=0.8, hatch="///", zorder=3))
-    ax.text(t2x((t1 + a1) / 2), 0.340, "+0.15 s", color=C_TEAL, fontsize=6.8, ha="center", va="center", zorder=4)
+    ax.text(t2x((t1 + a1) / 2), 0.358, "+0.15 s", color=C_TEAL, fontsize=6.8, ha="center", va="center", zorder=4)
 
     # Words
     for ws, we, txt, deictic, col in [
@@ -349,20 +358,21 @@ def build_fig03():
         (1.76, 2.20, "over", False, "#E2E8F0"),
         (w2_0, w2_1, "there", True, C_BLENDER),
     ]:
-        ax.add_patch(Rectangle((t2x(ws), 0.226), t2x(we) - t2x(ws), 0.032,
+        ax.add_patch(Rectangle((t2x(ws), 0.248), t2x(we) - t2x(ws), 0.032,
                                facecolor=col, edgecolor=col if deictic else C_LINE, lw=0.8, zorder=3))
-        ax.text(t2x((ws + we) / 2), 0.242, f'"{txt}"', color="white" if deictic else C_INK,
+        ax.text(t2x((ws + we) / 2), 0.264, f'"{txt}"', color="white" if deictic else C_INK,
                 fontsize=7.8, fontweight="bold" if deictic else "normal", ha="center", va="center", zorder=4)
 
     # Gaze samples
     for t in np.linspace(0.15, 3.35, 58):
         c, s = (C_VR, 22) if g1_0 <= t < g1_1 else ((C_BLENDER, 22) if g2_0 <= t <= g2_1 else ("#CBD5E1", 12))
-        ax.scatter(t2x(t), 0.170, s=s, color=c, zorder=3.5)
+        ax.scatter(t2x(t), 0.196, s=s, color=c, zorder=3.5)
 
-    ax.text(t2x((g1_0 + g1_1) / 2), 0.118, r"Window 1: $[-0.6, +0.2]\,\mathrm{s}$" + "\n" + r"$\rightarrow$ Target Object ID",
-            fontsize=7.0, fontweight="bold", color=C_VR, ha="center", va="center", linespacing=1.15)
-    ax.text(t2x((g2_0 + g2_1) / 2), 0.118, r"Window 2: $[-0.6, +0.2]\,\mathrm{s}$" + "\n" + r"$\rightarrow$ Placement $(x, y, z)$",
-            fontsize=7.0, fontweight="bold", color=C_BLENDER, ha="center", va="center", linespacing=1.15)
+    # Window annotations cleanly BELOW dashed box (bottom edge = 0.168) and ABOVE axis (0.072)
+    ax.text(t2x((g1_0 + g1_1) / 2), 0.122, r"Window 1: $[-0.6, +0.2]\,\mathrm{s}$" + "\n" + r"$\rightarrow$ Target Object ID",
+            fontsize=7.0, fontweight="bold", color=C_VR, ha="center", va="center", linespacing=1.18)
+    ax.text(t2x((g2_0 + g2_1) / 2), 0.122, r"Window 2: $[-0.6, +0.2]\,\mathrm{s}$" + "\n" + r"$\rightarrow$ Placement $(x, y, z)$",
+            fontsize=7.0, fontweight="bold", color=C_BLENDER, ha="center", va="center", linespacing=1.18)
 
     save_all(fig, "fig03_signal_chain_timing")
 

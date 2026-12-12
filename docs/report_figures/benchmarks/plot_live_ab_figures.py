@@ -16,9 +16,21 @@ Produces (depending on which experiments exist in ab_results.json):
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import statistics
 from pathlib import Path
+
+
+def _rhu(val: float, digits: int = 1) -> str:
+    q = Decimal("1") if digits == 0 else Decimal("1." + "0" * digits)
+    return str(Decimal(str(val)).quantize(q, rounding=ROUND_HALF_UP))
+
+
+def _rhu_signed(val: float, digits: int = 2) -> str:
+    q = Decimal("1." + "0" * digits)
+    d = Decimal(str(val)).quantize(q, rounding=ROUND_HALF_UP)
+    return f"+{d}" if d >= 0 else str(d)
 
 import matplotlib
 matplotlib.use("Agg")
@@ -182,11 +194,11 @@ def _plot_refiner_visual_gallery(sub: list[dict], res_dir: Path, out_dir: Path, 
 
 _SHORT_LABELS = {
     "Q1_desk_lamp": "Desk\nLamp",
-    "Q2_wooden_table": "Dining\nTable",
-    "Q3_armchair": "Cozy\nChair",
-    "Q4_street_lamp": "Street\nLamp",
-    "Q5_bookshelf": "Book-\nshelf",
-    "Q6_workstation": "Desk\nSetup",
+    "Q2_wooden_table": "Wooden\nTable",
+    "Q3_armchair": "Cozy\nArmchair",
+    "Q4_street_lamp": "Vintage\nStreet\nLamp",
+    "Q5_bookshelf": "Bookshelf",
+    "Q6_workstation": "Computer\nDesk",
 }
 
 
@@ -198,8 +210,8 @@ def _plot_refiner_quality(sub: list[dict], res_dir: Path, out_dir: Path, md_line
         task_labels.setdefault(t["task_id"], t.get("asset_label") or t["task_id"])
 
     fig, (axA, axB, axC) = plt.subplots(
-        1, 3, figsize=(13.6, 4.2),
-        gridspec_kw={"wspace": 0.34, "width_ratios": [1.45, 1.15, 0.96]},
+        1, 3, figsize=(14.2, 4.3),
+        gridspec_kw={"wspace": 0.34, "width_ratios": [1.68, 1.18, 1.02]},
     )
 
     # Panel (a): Composite Quality Score (0–100) per Asset + Overall Mean
@@ -239,18 +251,18 @@ def _plot_refiner_quality(sub: list[dict], res_dir: Path, out_dir: Path, md_line
     md_lines.append(f"| **Overall Mean** | **{mean_no:.1f}** | **{mean_yes:.1f}** | **{mean_yes - mean_no:+.1f}** | — | — | — |\n")
 
     x = np.arange(len(x_labels))
-    w = 0.36
+    w = 0.39
     b1 = axA.bar(x - w / 2, q_no_vals, width=w, color=C_BRICK, edgecolor="#1E293B", lw=0.6, hatch="///", label="Without Refiner")
     b2 = axA.bar(x + w / 2, q_yes_vals, width=w, color=C_NAVY, edgecolor="#1E293B", lw=0.6, label="With Refiner")
     for bars in (b1, b2):
         for b in bars:
             h = b.get_height()
-            axA.text(b.get_x() + b.get_width() / 2, h + 1.8, f"{h:.0f}", ha="center", va="bottom", fontsize=6.5)
+            axA.text(b.get_x() + b.get_width() / 2, h + 1.8, _rhu(h, 1), ha="center", va="bottom", fontsize=5.8)
     if len(task_ids) >= 1:
         axA.axvline(len(task_ids) - 0.5, color="#94A3B8", ls="--", lw=0.8)
     axA.set_xticks(x)
-    axA.set_xticklabels(x_labels, fontsize=7.2)
-    axA.set_ylim(0, 120)
+    axA.set_xticklabels(x_labels, fontsize=6.9)
+    axA.set_ylim(0, 122)
     axA.set_yticks([0, 20, 40, 60, 80, 100])
     axA.set_ylabel("Composite Quality Score (0–100)")
     axA.set_title("(a)  Asset Quality Score by Prompt", fontweight="bold", loc="left", pad=6)
@@ -280,12 +292,15 @@ def _plot_refiner_quality(sub: list[dict], res_dir: Path, out_dir: Path, md_line
     for i in range(len(_DIM_SPECS)):
         delta = dim_yes_means[i] - dim_no_means[i]
         mx = max(dim_no_means[i], dim_yes_means[i])
-        axB.text(mx + 0.5, yb[i], f"{delta:+.1f}", va="center", ha="left", fontsize=7.0,
-                 fontweight="bold", color=(C_SAGE if delta >= 0 else C_BRICK))
+        tx = 20.55 if mx >= 18.0 else (mx + 0.55)
+        axB.text(tx, yb[i], _rhu_signed(delta, 2), va="center", ha="left", fontsize=6.8,
+                 fontweight="bold", color=(C_SAGE if delta >= 0 else C_BRICK),
+                 bbox=dict(boxstyle="square,pad=0.08", facecolor="white", edgecolor="none", alpha=0.92),
+                 zorder=5)
     axB.set_yticks(yb)
     axB.set_yticklabels([lbl for _, lbl in _DIM_SPECS], fontsize=7.2)
     axB.set_ylim(len(_DIM_SPECS) - 0.35, -1.15)
-    axB.set_xlim(0, 25.0)
+    axB.set_xlim(0, 26.2)
     axB.set_xticks([0, 5, 10, 15, 20])
     axB.set_xlabel("Mean Sub-Score (0–20 pts)")
     axB.set_title("(b)  Quality Dimension Breakdown", fontweight="bold", loc="left", pad=6)
@@ -310,15 +325,21 @@ def _plot_refiner_quality(sub: list[dict], res_dir: Path, out_dir: Path, md_line
     tri_no = _med(r_no_all, "triangles")
     tri_yes = _med(r_yes_all, "triangles")
     ref_med = statistics.median([float(t.get("refine_s", 0.0)) for t in r_yes_all]) if r_yes_all else 0.0
+    tot_no = statistics.median([float(t.get("total_s", 0.0)) for t in r_no_all]) if r_no_all else 0.0
+    tot_yes = statistics.median([float(t.get("total_s", 0.0)) for t in r_yes_all]) if r_yes_all else 0.0
+    tot_mult = tot_yes / max(tot_no, 1e-6)
     axC.text(
-        0.97, 0.78,
-        f"Med. tris: {tri_no:,.0f} → {tri_yes:,.0f}\nRefiner cost: +{ref_med:.1f} s",
-        transform=axC.transAxes, ha="right", va="top", fontsize=6.7, color="#1E293B",
-        bbox=dict(boxstyle="square,pad=0.3", facecolor="#F8FAFC", edgecolor="#94A3B8", lw=0.6),
+        0.97, 0.79,
+        f"Med. tris: {tri_no:,.0f} → {tri_yes:,.0f}\n"
+        f"Stage-1: +{ref_med:.1f} s\n"
+        f"Total: {tot_no:.1f} → {tot_yes:.1f} s ({tot_mult:.1f}×)",
+        transform=axC.transAxes, ha="right", va="top", fontsize=6.4, color="#1E293B",
+        linespacing=1.25,
+        bbox=dict(boxstyle="square,pad=0.30", facecolor="#F8FAFC", edgecolor="#94A3B8", lw=0.65),
     )
     axC.set_xticks(xc)
     axC.set_xticklabels(["Mesh\nParts", "Distinct\nMaterials", "PBR-Tuned\nMaterials"], fontsize=7.2)
-    axC.set_ylim(0, max(c_no + c_yes + [4.0]) * 1.48)
+    axC.set_ylim(0, max(c_no + c_yes + [4.0]) * 1.56)
     axC.set_ylabel("Median Count per Asset")
     axC.set_title("(c)  Structural & PBR Richness", fontweight="bold", loc="left", pad=6)
     axC.legend(loc="upper center", ncol=2, frameon=True, facecolor="white", edgecolor="#94A3B8", fontsize=6.6)
@@ -555,6 +576,10 @@ def plot_grounding(trials: list[dict], out_dir: Path, md_lines: list[str]):
             ax.text(x[i], c_arr[i] / 2, f"{c_arr[i]:.0f}%", ha="center", va="center", color="white", fontweight="bold", fontsize=8.0)
         if w_arr[i] >= 8:
             ax.text(x[i], c_arr[i] + w_arr[i] / 2, f"{w_arr[i]:.0f}%", ha="center", va="center", color="white", fontweight="bold", fontsize=8.0)
+        if o_arr[i] >= 8:
+            ax.text(x[i], c_arr[i] + w_arr[i] + o_arr[i] / 2, f"{o_arr[i]:.0f}%", ha="center", va="center",
+                    color="#111827", fontweight="bold", fontsize=8.0,
+                    bbox=dict(boxstyle="square,pad=0.14", facecolor="white", edgecolor="none", alpha=0.90))
 
     ax.set_xticks(x)
     ax.set_xticklabels([l for _, l in conds])
