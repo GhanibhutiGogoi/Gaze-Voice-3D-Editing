@@ -1,0 +1,195 @@
+1
+00:00:00,500 --> 00:00:04,083
+GazeVoice is already a working Unity prototype.
+
+2
+00:00:04,083 --> 00:00:19,332
+Our locked goal is one focused, VR-first paper for ACM DIS 2027 in Stockholm—Abstract due January 11 and Full Paper due January 18, targeting roughly 7,800 words under the Artifacts and Systems track.
+
+3
+00:00:19,682 --> 00:00:29,456
+To make sure our plan meets publication standards, we audited our current course report against three of the closest papers accepted at DIS, UIST, and IEEE VR.
+
+4
+00:00:29,456 --> 00:00:37,263
+Our headline boundary is crystal clear: GazeVoice's own system code stays 100 percent frozen, with zero new GazeVoice features.
+
+5
+00:00:37,263 --> 00:00:51,278
+We cut Blender, webcam eye gaze, legacy desktop logs, and ML-Agents completely from this paper, and focus purely on Unity scene setup, a locked 18-participant VR comparison study, standard measurements, and an honest demo video.
+
+6
+00:00:51,978 --> 00:01:02,973
+First, from ACM DIS 2026, LCS by Valadez and colleagues is a 15-page desktop 3D city editor with four research questions, 12 participants, and seven design guidelines.
+
+7
+00:01:02,973 --> 00:01:07,187
+Sixty-nine percent of LLM-only interactions required correction.
+
+8
+00:01:07,187 --> 00:01:25,490
+Participants caught 82 percent of those errors—93 percent when starting with menus versus 54 percent when starting with AI—yet rejected AI-only mode because zero percent felt highest control, repeated re-prompting lacked direct editing, and sub-part selection was left unsolved.
+
+9
+00:01:25,840 --> 00:01:37,795
+Second, from ACM UIST 2025, VR Mover by Wang and colleagues evaluated 24 participants across Manual Control, Voice Command, and VR Mover, starting Task 2 in an empty room.
+
+10
+00:01:37,795 --> 00:01:50,030
+VR Mover already tracks head motion via frustum Focus Frames, yet still requires controller button A and B clicks for deictic pointing—which authors note interrupted presence.
+
+11
+00:01:50,030 --> 00:02:06,179
+It supports six manipulation primitives plus two text functions on whole objects only, with no Play-to-Edit persistence, and measured usability with an abbreviated two-item SUS alongside Borg, Presence, TLX, and UEQ-S, without SSQ.
+
+12
+00:02:06,529 --> 00:02:24,866
+Third, from IEEE VR 2025, Assist VR by Chen and colleagues studied 12 participants editing colors and materials in a furnished VR living room with no baseline, reporting 92.73 percent intent F1, unfinished editing steps called REES, 10-item SUS, TLX, and UEQ-S.
+
+13
+00:02:24,866 --> 00:02:36,879
+Their paper analyzed processing delays, feedback clarity, and phrasing workarounds—and participant P7 explicitly asked the assistant to factor in their gaze or selections.
+
+14
+00:02:37,579 --> 00:02:45,427
+Compared directly against those three benchmarks, GazeVoice's frozen Unity core already delivers four concrete capabilities.
+
+15
+00:02:45,427 --> 00:03:07,703
+First, hands-free deictic VR head-gaze and voice targeting: sampling the headset forward Z-axis at 45 hertz in a minus-0.60 to plus-0.20 second window binds words like 'this' and 'there' to three or more objects in one sentence with zero per-target pointer clicks, a built-in gaze on-off toggle, and direct mouse-as-gaze inside Desktop Unity Edit Mode.
+
+16
+00:03:08,053 --> 00:03:18,229
+Second, exact sub-part and submesh picking: GazeVoice targets individual sofa cushions separately from the frame, solving what DIS 2026 left as future work.
+
+17
+00:03:18,229 --> 00:03:37,211
+Third, live Roslyn C# runs three times faster than domain reloads—2.47 versus 7.51 seconds—supports spoken 'stop' and 'undo', edits directly inside Desktop Unity Edit Mode, and automatically persists all VR Play-mode edits straight back into Edit Mode as one Ctrl+Z step via GazeVoiceVRKeep.
+
+18
+00:03:37,211 --> 00:03:49,213
+And fourth, our Unity 6 verification already includes 132 live A/B trials cutting wrong-object edits from 80 percent to zero, persistence checks, and our automated software test suite.
+
+19
+00:03:49,913 --> 00:04:04,969
+Across 15 conference benchmarks, our existing course report has four built strengths, partially covers three items, and lacks eight—split cleanly between Story and Literature in Bucket A, and Controlled Study, Metrics, and Demo Video in Bucket C.
+
+20
+00:04:05,319 --> 00:04:31,099
+In Bucket A, our old course report mixes Blender, webcam eye gaze, ML-Agents, and Unity VR across incompatible hosts, states zero research questions, omits all three 2025 and 2026 competitors, misspells Setareh Aghel Manesh as Sina with truncated pages, presents our November prototype probe as a final study instead of Study 1, and lacks five structured DIS design guidelines.
+
+21
+00:04:31,449 --> 00:04:47,927
+In Bucket C, our November probe had no manual or voice-only baselines, ran on an empty grey floor with zero VR-naive users, used a broken zero-to-five slider instead of standard scales, and logged zero human task times, REES counts, or dual-coded interviews.
+
+22
+00:04:47,927 --> 00:05:06,129
+Because hardware eye tracking is inaccessible on our VR setup, we transparently report and evaluate VR head gaze—measuring neck fatigue separately—and we must reshoot our demo video so Play-mode exit persistence, live 'stop' and 'undo', and clear speed badges appear cleanly on camera.
+
+23
+00:05:06,829 --> 00:05:19,045
+To lock one crystal-clear story with zero scope ambiguity, we adopt a VR-first title: GazeVoice: Hands-Free Head-Gaze and Voice 3D Authoring in VR with Persistent Unity Editor Handoff.
+
+24
+00:05:19,045 --> 00:05:29,735
+This connects directly to Setareh Aghel Manesh at DIS 2024 on disconnected VR and desktop prompting, and Valadez at DIS 2026 on preserving human control over AI.
+
+25
+00:05:30,085 --> 00:05:34,126
+Let's make the exact role of Desktop Unity Edit Mode unmistakable.
+
+26
+00:05:34,126 --> 00:05:51,821
+Desktop is not a second competing platform—it is the production half of a real Unity workflow, preventing Unity's default Play-mode wipeout so creators can inspect values, finish fine tweaks via manual gizmos or mouse-grounded Edit-Mode GazeVoice, undo with one Ctrl+Z, and save the scene.
+
+27
+00:05:51,821 --> 00:05:58,862
+It takes just one page—about 750 words—contributing persistent VR-to-Editor continuity over VR Mover and Assist VR.
+
+28
+00:05:58,862 --> 00:06:11,843
+And because RQ4 is strictly an observational workflow study of a five-minute handoff with zero Desktop-versus-VR speed claims, we need neither a separate Desktop experiment nor a separate Desktop formative study.
+
+29
+00:06:12,193 --> 00:06:36,341
+Four tightly scoped research questions anchor Section 1: VR head-gaze accuracy, REES, and control against manual and voice-only baselines; arm fatigue, neck strain, cybersickness, presence, and workload; keeping agency during waits, clutter, and bulk requests; and observational novice-versus-expert handoff habits in Desktop Unity Edit Mode.
+
+30
+00:06:36,341 --> 00:06:47,568
+Our locked 7,800-word budget keeps 100 percent of the manuscript focused on Unity—allocating zero words to Blender, webcam eye gaze, legacy logs, or ML-Agents.
+
+31
+00:06:48,268 --> 00:06:51,598
+We execute one locked two-study arc for January 18.
+
+32
+00:06:51,598 --> 00:07:00,349
+Study 1 honestly reports our completed November 25-to-28 VR prototype probe with 12 students—seven Unity-experienced and five novices.
+
+33
+00:07:00,349 --> 00:07:07,728
+Walk-up ease averaged 4.55 out of 5, yet novices separated sharply on needing technical support, p equals 0.0013.
+
+34
+00:07:07,728 --> 00:07:25,947
+Crucially, Study 1 surfaced four concrete pain points—wait-time anxiety in half of users, prompt specificity and placement drift in half of users, speech color slips between green and grey, and head-gaze reticle plus motion sensitivity—directly motivating our controlled Study 2.
+
+35
+00:07:26,297 --> 00:07:49,093
+For Study 2, we assemble one realistic furnished Unity scene called Studio Apartment 3D: 25 manipulable objects comprising 32 selectable parts plus a static East Wall shell, arranged around a seated 360-degree swivel chair across three isomorphic layouts—Set X, Y, and Z—that rotate zones, target slots, and colors to prevent memorization.
+
+36
+00:07:49,443 --> 00:08:10,989
+Four calibrated zones stress-test every real challenge: a seven-part modular sofa in the Lounge for sub-parts, tightly packed identical vases, books, and dining chairs in Dining for clutter, a study desk and shelf with open placement corners, and an East Wall displaying neutral picture-only goal cards with zero scripted wording.
+
+37
+00:08:11,339 --> 00:08:31,716
+We lock our Study 2 cohort at 18 fresh participants plus two practice pilots—nine 3D experts and nine novices, with at least six VR-naive users—replicating all six condition orders three times for over 80 percent power on medium-large effects and 1.5 times the sample of DIS 2026 and Assist VR.
+
+38
+00:08:31,716 --> 00:09:05,607
+All three modes run inside the same VR headset: C1 is a standalone in-VR Manual Baseline wired in Unity Editor using built-in XR Interaction Toolkit ray-grab, two-hand scaling, and a minimal world-space color, spawn, and undo palette while GazeVoice code stays frozen; C2 is clean Voice-Only GazeVoice with gaze toggled OFF and active selections cleared before every task; and C3 is Full GazeVoice with VR head gaze ON, followed after Post-SSQ by our five-minute Desktop Edit-Mode handoff.
+
+39
+00:09:05,957 --> 00:09:41,570
+In every condition, participants complete six timed tasks totaling 16 elemental goals with exact Inspector tolerances and generalized REES scoring: rotating and scaling one vase among three, recoloring three sofa cushions plus the frame, moving and orienting two chairs, recoloring all four blue objects to test language-driven bulk C# versus sequential fallback, building a fast geometric desk lamp via live Roslyn C# within a 120-second cap, and executing a mid-flight 'stop' or 'undo' recovery on a sofa armrest—plus four minutes of open furnishing.
+
+40
+00:09:41,570 --> 00:09:48,796
+Every minute is budgeted cleanly into an 85-minute session, fitting inside 90 minutes with a five-minute buffer.
+
+41
+00:09:49,496 --> 00:09:52,101
+Zero custom telemetry code is needed.
+
+42
+00:09:52,101 --> 00:10:09,423
+Split-screen OBS video, Unity Inspector audits, and GazeVoice's existing command logs separate Total Time, Active User Time, and AI Wait Time alongside success rates, wrong-object edits, generalized REES, undo counts, and Desktop handoff choices.
+
+43
+00:10:09,423 --> 00:10:31,462
+We run participant-level repeated-measures ANOVA or Friedman tests, ART-ANOVA for expertise interactions, Holm-Bonferroni pairwise tests with effect sizes, Mann-Whitney U for RQ4, and dual-coded interviews targeting kappa at or above 0.75—exceeding all three benchmark papers on statistical and qualitative rigor.
+
+44
+00:10:31,812 --> 00:10:56,935
+Our verbatim survey suite replaces the old zero-to-five slider with strict 1-to-5 10-item SUS—comparable directly to Assist VR while items 3 and 8 match VR Mover—Raw NASA TLX, UEQ-S, Borg arm fatigue plus dedicated neck-only fatigue, verbatim 12-item Witmer Presence, pre-and-post 16-item SSQ exceeding all three benchmarks on VR safety, and condition-gated control and handoff items A1 through A6.
+
+45
+00:10:56,935 --> 00:11:14,294
+Finally, we reshoot the demo video inside Studio Apartment 3D labeled transparently as VR Head Gaze plus Voice, with explicit 1x and 4x speed badges, live 'stop' and 'undo', and a full Play-mode exit proving automatic persistence into Desktop Unity Edit Mode with one Ctrl+Z.
+
+46
+00:11:14,994 --> 00:11:36,299
+Together, Study 1 and Study 2 distill five concrete ACM DIS Design Guidelines: hands-free deictic gaze binding without pointer clicks, transparent latency agency via spoken 'stop' and 'undo', persistent VR-to-Editor continuity, scaffolding novice spatial literacy, and honest head-gaze ergonomics.
+
+47
+00:11:36,299 --> 00:12:02,983
+Our five-week calendar leaves zero open decisions: December 14 to 19 for Day-1 IRB confirmation, Studio Apartment 3D, standalone C1 setup, and two pilots; December 20 to January 4 for all 18 Study 2 sessions; January 5 to 11 for statistics, dual coding, video reshoot, and submitting our Abstract; and January 12 to 18 for writing and submitting the 7,800-word manuscript.
+
+48
+00:12:03,333 --> 00:12:06,579
+GazeVoice's Unity core is frozen and ready.
+
+49
+00:12:06,579 --> 00:12:20,847
+With a clean VR-first framing, an airtight 18-participant comparison study, and persistent Unity Edit-Mode handoff, every step from December 14 to January 18 is locked and ready to execute.

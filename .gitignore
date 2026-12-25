@@ -12,9 +12,14 @@ __pycache__/
 # Design tool cache (the design sidecar .impeccable/design.json is kept)
 .impeccable/hook.cache.json
 
-# Conference submissions, local LaTeX reports, presentations, and downloaded reference PDFs
+# Conference submissions, local LaTeX reports, presentations, and private notes
 submission/
-docs/report/
-docs/reference_papers/
+docs/report/*
+!docs/report/GazeVoice_4_Room_Tasks_Explainer.mp4
+!docs/report/GazeVoice_4_Room_Tasks_Explainer.srt
+!docs/report/GazeVoice_DIS2027_Explainer.mp4
+!docs/report/GazeVoice_DIS2027_Explainer.srt
+docs/reference_papers/*
+!docs/reference_papers/*.pdf
 docs/Template.docx
 *.pptx

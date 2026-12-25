@@ -1,0 +1,95 @@
+1
+00:00:00,450 --> 00:00:07,746
+In our fresh user study, every participant will complete four quick 3D editing tasks inside a furnished studio apartment.
+
+2
+00:00:07,746 --> 00:00:13,173
+Let's walk through all four tasks—and see exactly what changes before and after each edit.
+
+3
+00:00:13,523 --> 00:00:15,574
+Here is our sunlit studio apartment.
+
+4
+00:00:15,574 --> 00:00:30,841
+Each person will visit three slightly rearranged versions of this room—one for each of our three modes in shuffled order: Classical Unity with mouse and keyboard, GazeVoice in VR with gaze switched off, and our full GazeVoice system with head-gaze and voice turned on.
+
+5
+00:00:30,841 --> 00:00:36,139
+We show only neutral before-and-after picture cards so we never put words in people's mouths.
+
+6
+00:00:36,689 --> 00:00:42,295
+Task 1 tests precision in tight clutter: resizing and rotating a single object.
+
+7
+00:00:42,295 --> 00:00:47,972
+On this wooden credenza sit three completely identical white vases side by side.
+
+8
+00:00:48,272 --> 00:00:56,227
+The goal is to rotate only the middle vase 90 degrees and make it one-and-a-half times taller, leaving both neighbors untouched.
+
+9
+00:00:56,227 --> 00:01:10,272
+With full GazeVoice, you simply look at the middle vase and say, 'Turn this vase 90 degrees and make it 1.5 times bigger.' Voice-only struggles to name which one, while Classical Unity takes camera orbiting and gizmo dragging.
+
+10
+00:01:10,822 --> 00:01:16,057
+Task 2 tests multi-part material editing on a single piece of furniture.
+
+11
+00:01:16,057 --> 00:01:23,256
+Here is our plain light-grey modular sofa with three separate seat cushions inside one outer frame.
+
+12
+00:01:23,556 --> 00:01:30,255
+The goal is to recolor each cushion a different color—red, yellow, and blue—and turn the rest of the sofa deep green.
+
+13
+00:01:30,255 --> 00:01:42,623
+With head-gaze and voice, you sweep your gaze across the parts in one natural sentence: 'Color this part red, this part yellow, this part blue, and the rest green'—instead of clicking separate material slots by hand.
+
+14
+00:01:43,173 --> 00:01:47,205
+Task 3 tests spatial layout and furniture arrangement at human scale.
+
+15
+00:01:47,205 --> 00:01:55,211
+On the right, two beige dining chairs sit tucked at the dining table, leaving an open rug space across from the sofa by the coffee table.
+
+16
+00:01:55,511 --> 00:02:02,248
+The goal is to move both beige chairs over to flank and face the coffee table, keeping the two blue chairs untouched.
+
+17
+00:02:02,248 --> 00:02:13,015
+Standing inside VR lets you look straight at each chair and the open rug spot—saying, 'Move this chair and that chair to face the coffee table'—without wrestling 3D axes on a flat screen.
+
+18
+00:02:13,565 --> 00:02:18,708
+Task 4 tests adding a brand-new 3D prop cleanly into an empty space.
+
+19
+00:02:18,708 --> 00:02:26,422
+Here is the study desk corner with a monitor, keyboard, red mug, and an open wooden spot on the right.
+
+20
+00:02:26,722 --> 00:02:35,792
+The goal is to create and place a small warm modern desk lamp neatly on that open right corner, resting flush on the desk with no floating or clipping.
+
+21
+00:02:35,792 --> 00:02:47,205
+You simply look at the empty spot and say, 'Build a small warm desk lamp right here'—with spoken 'stop' or 'undo' ready anytime, and the finished edit saved straight back into Desktop Unity.
+
+22
+00:02:47,755 --> 00:02:57,320
+To prevent memorization across our three modes, we rotate the zones and swap target colors and items across Room 1, Room 2, and Room 3.
+
+23
+00:02:57,320 --> 00:03:07,522
+For every task, we log time, accuracy, wrong-object edits, and undos—followed by our quick survey after each mode and final 1st-to-3rd rankings.
+
+24
+00:03:07,522 --> 00:03:13,403
+Four clear tasks, three shuffled modes, 18 participants—one simple 65-minute study.
