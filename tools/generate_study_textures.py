@@ -184,6 +184,96 @@ def save_rgb(arr: np.ndarray, path: Path) -> None:
     Image.fromarray(arr, mode="RGB").save(path, format="PNG", optimize=True)
 
 
+def save_rgba(arr: np.ndarray, path: Path) -> None:
+    if arr.dtype != np.uint8:
+        arr = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(arr, mode="RGBA").save(path, format="PNG", optimize=True)
+
+
+def save_metallic_smoothness(
+    smoothness_01: np.ndarray,
+    path: Path,
+    metallic_01: float | np.ndarray = 0.0,
+) -> None:
+    """Save URP MetallicSmoothness map (RGBA PNG: R=G=B=metallic, A=smoothness)."""
+    h, w = smoothness_01.shape
+    if isinstance(metallic_01, np.ndarray):
+        m = np.clip(metallic_01 * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    else:
+        val = int(np.clip(metallic_01 * 255.0 + 0.5, 0, 255))
+        m = np.full((h, w), val, dtype=np.uint8)
+    a = np.clip(smoothness_01 * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    rgba = np.stack([m, m, m, a], axis=-1)
+    save_rgba(rgba, path)
+
+
+def dilate_rgb_into_transparent(
+    rgb_u8: np.ndarray,
+    alpha_u8: np.ndarray,
+    alpha_threshold: int = 16,
+    max_iters: int = 64,
+    fallback_rgb: tuple[int, int, int] = (76, 94, 54),
+) -> np.ndarray:
+    """Propagate opaque RGB outward into transparent pixels to prevent mipmap halos.
+
+    Pixels with alpha <= alpha_threshold receive averaged RGB from neighboring
+    filled pixels iteratively, guaranteeing zero white/gray/black fringes at edges.
+    """
+    rgb = rgb_u8.astype(np.float32).copy()
+    filled = alpha_u8 > alpha_threshold
+    if not np.any(filled):
+        rgb[:] = np.array(fallback_rgb, dtype=np.float32)
+        return np.clip(rgb, 0, 255).astype(np.uint8)
+
+    offsets = [
+        (-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+        (-1, -1, 0.7071), (-1, 1, 0.7071), (1, -1, 0.7071), (1, 1, 0.7071),
+    ]
+    h, w = alpha_u8.shape
+    for _ in range(max_iters):
+        unfilled = ~filled
+        if not np.any(unfilled):
+            break
+        acc = np.zeros_like(rgb)
+        wsum = np.zeros((h, w), dtype=np.float32)
+        for dy, dx, wt in offsets:
+            s_mask = np.zeros((h, w), dtype=bool)
+            s_rgb = np.zeros_like(rgb)
+            y0_d, y1_d = max(0, dy), h + min(0, dy)
+            x0_d, x1_d = max(0, dx), w + min(0, dx)
+            y0_s, y1_s = max(0, -dy), h + min(0, -dy)
+            x0_s, x1_s = max(0, -dx), w + min(0, -dx)
+            s_mask[y0_d:y1_d, x0_d:x1_d] = filled[y0_s:y1_s, x0_s:x1_s]
+            s_rgb[y0_d:y1_d, x0_d:x1_d] = rgb[y0_s:y1_s, x0_s:x1_s]
+            active = s_mask & unfilled
+            acc += s_rgb * (active * wt)[..., None]
+            wsum += active * wt
+        newly = unfilled & (wsum > 0.0)
+        if not np.any(newly):
+            break
+        rgb[newly] = acc[newly] / wsum[newly, None]
+        filled[newly] = True
+
+    if np.any(~filled):
+        rgb[~filled] = np.array(fallback_rgb, dtype=np.float32)
+    return np.clip(rgb + 0.5, 0, 255).astype(np.uint8)
+
+
+def downsample_seamless(img: Image.Image, target_size: int, ss: int = 2) -> Image.Image:
+    """Downsample a tileable supersampled image with periodic padding for zero seam drift."""
+    pad = 16 * ss
+    arr = np.asarray(img)
+    if arr.ndim == 2:
+        padded = np.pad(arr, ((pad, pad), (pad, pad)), mode="wrap")
+    else:
+        padded = np.pad(arr, ((pad, pad), (pad, pad), (0, 0)), mode="wrap")
+    pad_img = Image.fromarray(padded, mode=img.mode)
+    full_w = target_size + (pad * 2) // ss
+    resized = pad_img.resize((full_w, full_w), Image.Resampling.LANCZOS)
+    off = pad // ss
+    return resized.crop((off, off, off + target_size, off + target_size))
+
+
 def blend_colors(c0: np.ndarray, c1: np.ndarray, t: np.ndarray) -> np.ndarray:
     t3 = np.clip(t, 0.0, 1.0)[..., None]
     return c0 * (1.0 - t3) + c1 * t3
@@ -241,6 +331,11 @@ def gen_plaster(size: int = 512) -> None:
 
     save_rgb(albedo, TEX_DIR / "Plaster_Albedo.png")
     save_rgb(normal, TEX_DIR / "Plaster_Normal.png")
+
+    # Matte lime plaster: subtle organic sheen variation (A ≈ 15–42), rougher pores
+    smooth_val = (15.0 + 27.0 * np.clip(0.45 * broad + 0.40 * trowel + 0.15 * (1.0 - fine), 0.0, 1.0)) / 255.0
+    smooth_val = np.clip(smooth_val * (1.0 - 0.35 * pores), 10.0 / 255.0, 44.0 / 255.0)
+    save_metallic_smoothness(smooth_val, TEX_DIR / "Plaster_MetallicSmoothness.png")
 
 
 def gen_oak_wood(size: int = 512) -> None:
@@ -304,6 +399,12 @@ def gen_oak_wood(size: int = 512) -> None:
     save_rgb(albedo, TEX_DIR / "OakWood_Albedo.png")
     save_rgb(normal, TEX_DIR / "OakWood_Normal.png")
 
+    # Natural oiled oak: rough grain pores (A ≈ 42), satin ridges (A ≈ 105–148), matte grooves
+    oak_smooth = (105.0 + 43.0 * np.clip(0.55 * grain + 0.25 * fiber_fine + 0.20 * (1.0 - fiber_mid), 0.0, 1.0)) / 255.0
+    oak_smooth = oak_smooth * (1.0 - pores) + (42.0 / 255.0) * pores
+    oak_smooth = oak_smooth * (1.0 - grooves) + (28.0 / 255.0) * grooves
+    save_metallic_smoothness(np.clip(oak_smooth, 0.0, 1.0), TEX_DIR / "OakWood_MetallicSmoothness.png")
+
 
 def gen_walnut_wood(size: int = 512) -> None:
     rng = np.random.default_rng(303)
@@ -337,6 +438,11 @@ def gen_walnut_wood(size: int = 512) -> None:
 
     save_rgb(albedo, TEX_DIR / "WalnutWood_Albedo.png")
     save_rgb(normal, TEX_DIR / "WalnutWood_Normal.png")
+
+    # Satin polished walnut: rough grain pores (A ≈ 45), satin ridges (A ≈ 120–165)
+    wal_smooth = (120.0 + 45.0 * np.clip(0.50 * grain + 0.30 * fiber_fine + 0.20 * streak, 0.0, 1.0)) / 255.0
+    wal_smooth = wal_smooth * (1.0 - pore_mask) + (45.0 / 255.0) * pore_mask
+    save_metallic_smoothness(np.clip(wal_smooth, 0.0, 1.0), TEX_DIR / "WalnutWood_MetallicSmoothness.png")
 
 
 def gen_travertine(size: int = 512) -> None:
@@ -392,6 +498,12 @@ def gen_travertine(size: int = 512) -> None:
 
     save_rgb(albedo, TEX_DIR / "Travertine_Albedo.png")
     save_rgb(normal, TEX_DIR / "Travertine_Normal.png")
+
+    # Honed travertine: rough matte grout seams (A ≈ 18), pitted areas rougher, variable honed satin (A ≈ 105–158)
+    trav_smooth = (105.0 + 53.0 * np.clip(0.52 * mineral + 0.28 * (1.0 - veins) + 0.20 * (0.5 + tile_tone * 6.0), 0.0, 1.0)) / 255.0
+    trav_smooth = trav_smooth * (1.0 - pit_mask * 0.65) + (38.0 / 255.0) * (pit_mask * 0.65)
+    trav_smooth = trav_smooth * (1.0 - grout) + (18.0 / 255.0) * grout
+    save_metallic_smoothness(np.clip(trav_smooth, 0.0, 1.0), TEX_DIR / "Travertine_MetallicSmoothness.png")
 
 
 def gen_boucle(size: int = 512) -> None:
@@ -515,84 +627,845 @@ def gen_courtyard_paver(size: int = 512) -> None:
     save_rgb(albedo, TEX_DIR / "CourtyardPaver_Albedo.png")
     save_rgb(normal, TEX_DIR / "CourtyardPaver_Normal.png")
 
+    # Honed architectural flagstone: rough stone joints (A ≈ 15), natural stone satin variation (A ≈ 72–125)
+    paver_smooth = (72.0 + 53.0 * np.clip(0.45 * stone_macro + 0.30 * stone_mid + 0.25 * (1.0 - grit), 0.0, 1.0)) / 255.0
+    paver_smooth *= (1.0 + paver_tone * 1.4)
+    paver_smooth = np.clip(paver_smooth, 68.0 / 255.0, 128.0 / 255.0)
+    paver_smooth = paver_smooth * (1.0 - joint) + (15.0 / 255.0) * joint
+    save_metallic_smoothness(np.clip(paver_smooth, 0.0, 1.0), TEX_DIR / "CourtyardPaver_MetallicSmoothness.png")
+
 
 def gen_grass_meadow(size: int = 512) -> None:
+    """Photorealistic muted coastal sage-olive meadow with golden-straw blades."""
     rng = np.random.default_rng(808)
-    base = hex_to_arr("#5A7B40")
-    olive = hex_to_arr("#6D8C48")
-    moss = hex_to_arr("#446030")
-    tip = hex_to_arr("#88A759")
-    deep_soil = hex_to_arr("#364D26")
+    ss = 2
+    s = size * ss
 
-    # Soft organic sunlit/shaded meadow ground clumping
-    clump = periodic_fbm(size, 5, 5, octaves=4, persistence=0.52, rng=rng)
-    patch = periodic_fbm(size, 11, 11, octaves=3, persistence=0.55, rng=rng)
-    tuft = 0.58 * clump + 0.42 * patch
+    deep_soil = hex_to_arr("#272F1F")
+    moss = hex_to_arr("#35402A")
+    base = hex_to_arr("#4C5B3A")
+    olive_sage = hex_to_arr("#5D6B46")
+    dry_straw = hex_to_arr("#7C7758")
+    dry_tip = hex_to_arr("#918864")
 
-    turf = blend_colors(deep_soil, moss, smoothstep(0.10, 0.45, tuft))
-    turf = blend_colors(turf, base, smoothstep(0.32, 0.72, tuft))
-    turf = blend_colors(turf, olive, smoothstep(0.62, 0.95, tuft))
+    # Organic macro clumping & natural sunlit dry patches (computed at supersampled res)
+    clump = periodic_fbm(s, 3, 3, octaves=4, persistence=0.54, rng=rng)
+    patch = periodic_fbm(s, 8, 8, octaves=4, persistence=0.56, rng=rng)
+    micro = periodic_fbm(s, 28, 28, octaves=3, persistence=0.58, rng=rng)
+    dry_zone = periodic_fbm(s, 4, 4, octaves=3, persistence=0.52, rng=rng)
+    tuft = 0.50 * clump + 0.34 * patch + 0.16 * micro
 
-    # Stamp seamlessly wrapped fine tapered grass blades for crisp natural meadow texture
+    turf = blend_colors(deep_soil, moss, smoothstep(0.08, 0.42, tuft))
+    turf = blend_colors(turf, base, smoothstep(0.30, 0.72, tuft))
+    turf = blend_colors(turf, olive_sage, smoothstep(0.60, 0.96, tuft))
+    turf = blend_colors(turf, dry_straw, smoothstep(0.62, 0.94, dry_zone) * 0.24)
+    turf *= (0.90 + 0.18 * micro)[..., None]
+
+    # Precompute small soft root shadow speckles so ground feels dense & deep
     img = Image.fromarray(np.clip(turf * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB")
     draw = ImageDraw.Draw(img)
-    height_img = Image.fromarray(np.clip((0.25 + 0.25 * tuft) * 255.0, 0, 255).astype(np.uint8), mode="L")
+    h_base = 0.18 + 0.24 * tuft + 0.08 * micro
+    height_img = Image.fromarray(np.clip(h_base * 255.0, 0, 255).astype(np.uint8), mode="L")
     hdraw = ImageDraw.Draw(height_img)
 
-    num_blades = 5200
+    # Layer fine curved tapered grass blades back-to-front (dark shaded roots -> sunlit tips)
+    num_blades = 13500
     for i in range(num_blades):
-        bx = float(rng.uniform(0, size))
-        by = float(rng.uniform(0, size))
-        length = float(rng.uniform(10.0, 24.0))
-        width = float(rng.uniform(1.5, 3.2))
+        bx = float(rng.uniform(0, s))
+        by = float(rng.uniform(0, s))
+        length = float(rng.uniform(14.0, 44.0))
+        width = float(rng.uniform(1.6, 3.8))
         angle = float(rng.uniform(0.0, math.tau))
-        bend = float(rng.uniform(-4.5, 4.5))
+        bend = float(rng.uniform(-9.5, 9.5))
 
         depth = i / num_blades
-        local_tuft = float(tuft[int(by) % size, int(bx) % size])
-        tone = float(np.clip(depth * 0.65 + local_tuft * 0.45 + rng.uniform(-0.18, 0.18), 0.0, 1.0))
+        iy = int(by) % s
+        ix = int(bx) % s
+        local_tuft = float(tuft[iy, ix])
+        local_dry = float(dry_zone[iy, ix])
 
-        if tone < 0.35:
-            col = blend_colors(moss, base, np.array(tone / 0.35, dtype=np.float32))
-        elif tone < 0.75:
-            col = blend_colors(base, olive, np.array((tone - 0.35) / 0.40, dtype=np.float32))
+        # Decide whether this blade is dry warm golden straw or muted sage-olive
+        dry_prob = 0.10 + 0.28 * max(0.0, local_dry - 0.42)
+        is_dry = rng.random() < dry_prob
+
+        if is_dry:
+            t_col = float(np.clip(0.35 + 0.55 * depth + rng.uniform(-0.15, 0.18), 0.0, 1.0))
+            col = blend_colors(dry_straw * 0.78, dry_tip, np.array(t_col, dtype=np.float32))
         else:
-            col = blend_colors(olive, tip, np.array((tone - 0.75) / 0.25, dtype=np.float32))
-        col = np.clip(col * rng.uniform(0.92, 1.09), 0.0, 1.0)
+            tone = float(np.clip(depth * 0.58 + local_tuft * 0.42 + rng.uniform(-0.16, 0.16), 0.0, 1.0))
+            if tone < 0.36:
+                col = blend_colors(moss, base, np.array(tone / 0.36, dtype=np.float32))
+            elif tone < 0.78:
+                col = blend_colors(base, olive_sage, np.array((tone - 0.36) / 0.42, dtype=np.float32))
+            else:
+                col = blend_colors(olive_sage, dry_straw, np.array((tone - 0.78) / 0.22 * 0.62, dtype=np.float32))
+
+        # Slight organic per-blade value jitter, keeping saturation strictly muted
+        col = np.clip(col * float(rng.uniform(0.86, 1.08)), 0.0, 1.0)
         fill = tuple(int(c * 255.0 + 0.5) for c in col)
-        hval = int(np.clip((0.35 + 0.60 * depth) * 255.0, 0, 255))
+        hval_base = int(np.clip((0.28 + 0.42 * depth) * 255.0, 0, 255))
+        hval_tip = int(np.clip((0.46 + 0.50 * depth) * 255.0, 0, 255))
 
         ca, sa = math.cos(angle), math.sin(angle)
         px_n, py_n = -sa, ca
-        tip_x = bx + length * ca + bend * px_n
-        tip_y = by + length * sa + bend * py_n
-        mid_x = bx + length * 0.52 * ca + bend * 0.4 * px_n
-        mid_y = by + length * 0.52 * sa + bend * 0.4 * py_n
 
-        poly = [
-            (bx - px_n * width * 0.5, by - py_n * width * 0.5),
-            (mid_x - px_n * width * 0.32, mid_y - py_n * width * 0.32),
-            (tip_x, tip_y),
-            (mid_x + px_n * width * 0.32, mid_y + py_n * width * 0.32),
-            (bx + px_n * width * 0.5, by + py_n * width * 0.5),
-        ]
+        # Smooth 3-segment curved quadratic blade tapering cleanly to a fine tip
+        left_pts = []
+        right_pts = []
+        for t, wf in ((0.0, 0.50), (0.35, 0.36), (0.70, 0.20)):
+            cx_t = bx + length * t * ca + bend * (t * t) * px_n
+            cy_t = by + length * t * sa + bend * (t * t) * py_n
+            hw = width * wf
+            left_pts.append((cx_t - px_n * hw, cy_t - py_n * hw))
+            right_pts.append((cx_t + px_n * hw, cy_t + py_n * hw))
+        tip = (bx + length * ca + bend * px_n, by + length * sa + bend * py_n)
+        poly = left_pts + [tip] + list(reversed(right_pts))
+        # Upper tip sub-polygon gives subtle sunlit tip gradient & height tilt
+        tip_poly = [left_pts[2], tip, right_pts[2]]
+        tip_fill = tuple(min(255, int(c * 1.12 + 4)) for c in fill)
 
-        for ox in (-size, 0, size):
-            for oy in (-size, 0, size):
+        xs_raw = [p[0] for p in poly]
+        ys_raw = [p[1] for p in poly]
+        min_x, max_x = min(xs_raw), max(xs_raw)
+        min_y, max_y = min(ys_raw), max(ys_raw)
+
+        ox_list = (0,)
+        if min_x < 2:
+            ox_list = (0, s)
+        elif max_x > s - 2:
+            ox_list = (-s, 0)
+        oy_list = (0,)
+        if min_y < 2:
+            oy_list = (0, s)
+        elif max_y > s - 2:
+            oy_list = (-s, 0)
+
+        for ox in ox_list:
+            for oy in oy_list:
                 shifted = [(px + ox, py + oy) for (px, py) in poly]
-                xs = [p[0] for p in shifted]
-                ys = [p[1] for p in shifted]
-                if max(xs) < -2 or min(xs) > size + 2 or max(ys) < -2 or min(ys) > size + 2:
-                    continue
                 draw.polygon(shifted, fill=fill)
-                hdraw.polygon(shifted, fill=hval)
+                hdraw.polygon(shifted, fill=hval_base)
+                if depth > 0.32:
+                    tshifted = [(px + ox, py + oy) for (px, py) in tip_poly]
+                    draw.polygon(tshifted, fill=tip_fill)
+                    hdraw.polygon(tshifted, fill=hval_tip)
 
-    albedo_arr = np.asarray(img, dtype=np.uint8)
-    height_arr = np.asarray(height_img, dtype=np.float32) / 255.0
-    normal = height_to_normal(height_arr, strength=3.0)
+    albedo_img = downsample_seamless(img, size, ss=ss)
+    height_down = downsample_seamless(height_img, size, ss=ss)
+    albedo_arr = np.asarray(albedo_img, dtype=np.uint8)
+    height_arr = np.asarray(height_down, dtype=np.float32) / 255.0
+    normal = height_to_normal(height_arr, strength=2.9)
 
     save_rgb(albedo_arr, TEX_DIR / "GrassMeadow_Albedo.png")
     save_rgb(normal, TEX_DIR / "GrassMeadow_Normal.png")
+
+
+def gen_gravel_apron(size: int = 512) -> None:
+    """Seamless pale warm crushed architectural limestone gravel."""
+    rng = np.random.default_rng(1212)
+    ss = 2
+    s = size * ss
+
+    base = hex_to_arr("#ABA59B")
+    dark_peb = hex_to_arr("#8C857A")
+    light_peb = hex_to_arr("#C4BEB4")
+    warm_peb = hex_to_arr("#B8B0A2")
+    crevice = hex_to_arr("#706A61")
+
+    # Compacted limestone dust bed with gentle macro moisture/compaction variation
+    macro = periodic_fbm(s, 4, 4, octaves=4, persistence=0.52, rng=rng)
+    mid = periodic_fbm(s, 18, 18, octaves=3, persistence=0.56, rng=rng)
+    dust = periodic_fbm(s, 64, 64, octaves=2, persistence=0.60, rng=rng)
+
+    bed = blend_colors(crevice, dark_peb, 0.30 + 0.45 * mid)
+    bed = blend_colors(bed, base, 0.28 + 0.24 * macro)
+    bed *= (0.94 + 0.12 * dust)[..., None]
+
+    img = Image.fromarray(np.clip(bed * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB")
+    draw = ImageDraw.Draw(img)
+    h_img = Image.fromarray(np.clip((0.10 + 0.10 * mid + 0.05 * dust) * 255.0, 0, 255).astype(np.uint8), mode="L")
+    hdraw = ImageDraw.Draw(h_img)
+
+    # Dense tightly packed crushed architectural limestone across 3 size tiers (~90%+ stone coverage)
+    tiers = [
+        (4800, 10.0, 19.5, 0.28, 0.62),  # coarse packed interlocking stones
+        (6800, 5.5, 11.5, 0.44, 0.86),   # medium crushed chips
+        (6200, 2.8, 6.2, 0.54, 0.98),    # fine mineral grit
+    ]
+
+    for count, r_min, r_max, h_lo, h_hi in tiers:
+        for _ in range(count):
+            cx = float(rng.uniform(0, s))
+            cy = float(rng.uniform(0, s))
+            rx = float(rng.uniform(r_min, r_max))
+            ry = rx * float(rng.uniform(0.56, 0.95))
+            angle = float(rng.uniform(0.0, math.tau))
+            n_verts = int(rng.integers(5, 8))
+
+            angles = np.sort(rng.uniform(0.0, math.tau, size=n_verts))
+            radii = rng.uniform(0.76, 1.14, size=n_verts)
+            ca, sa = math.cos(angle), math.sin(angle)
+            poly = []
+            inner = []
+            for th, rf in zip(angles, radii):
+                lx = math.cos(th) * rx * rf
+                ly = math.sin(th) * ry * rf
+                px = cx + lx * ca - ly * sa
+                py = cy + lx * sa + ly * ca
+                poly.append((px, py))
+                inner.append((cx + (lx * 0.64) * ca - (ly * 0.64) * sa - 0.5,
+                              cy + (lx * 0.64) * sa + (ly * 0.64) * ca - 0.5))
+
+            pick = rng.random()
+            if pick < 0.30:
+                col = blend_colors(dark_peb, base, np.array(rng.uniform(0.0, 0.72), dtype=np.float32))
+            elif pick < 0.72:
+                col = blend_colors(base, light_peb, np.array(rng.uniform(0.0, 0.88), dtype=np.float32))
+            else:
+                col = blend_colors(warm_peb, light_peb, np.array(rng.uniform(0.0, 0.60), dtype=np.float32))
+
+            local_m = float(macro[int(cy) % s, int(cx) % s])
+            col = np.clip(col * float(rng.uniform(0.91, 1.06)) * (0.95 + 0.10 * local_m), 0.0, 1.0)
+            fill = tuple(int(c * 255.0 + 0.5) for c in col)
+            # Soft natural bevel shading (avoid cartoon dark outlines)
+            edge_fill = tuple(max(0, int(c * 0.90)) for c in fill)
+            crown_fill = tuple(min(255, int(c * 1.04)) for c in fill)
+            ao_fill = tuple(max(0, int(c * 0.68)) for c in fill)
+
+            h_edge = int(np.clip(rng.uniform(h_lo, h_hi * 0.84) * 255.0, 0, 255))
+            h_crown = int(np.clip(h_edge + rng.uniform(20, 48), 0, 255))
+
+            min_x = min(p[0] for p in poly)
+            max_x = max(p[0] for p in poly)
+            min_y = min(p[1] for p in poly)
+            max_y = max(p[1] for p in poly)
+
+            ox_list = (0,)
+            if min_x < 2:
+                ox_list = (0, s)
+            elif max_x > s - 2:
+                ox_list = (-s, 0)
+            oy_list = (0,)
+            if min_y < 2:
+                oy_list = (0, s)
+            elif max_y > s - 2:
+                oy_list = (-s, 0)
+
+            for ox in ox_list:
+                for oy in oy_list:
+                    sp = [(p[0] + ox, p[1] + oy) for p in poly]
+                    si = [(p[0] + ox, p[1] + oy) for p in inner]
+                    # Subtle tight ambient occlusion offset underneath each stone
+                    draw.polygon([(p[0] + 0.9, p[1] + 1.0) for p in sp], fill=ao_fill)
+                    draw.polygon(sp, fill=edge_fill)
+                    draw.polygon(si, fill=crown_fill)
+                    hdraw.polygon(sp, fill=h_edge)
+                    hdraw.polygon(si, fill=h_crown)
+
+    albedo_img = downsample_seamless(img, size, ss=ss)
+    height_down = downsample_seamless(h_img, size, ss=ss)
+    albedo_arr = np.asarray(albedo_img, dtype=np.float32) / 255.0
+    # Fine limestone crystal sand grain
+    speck = rng.normal(0.0, 0.015, size=(size, size, 1)).astype(np.float32)
+    albedo_arr = np.clip(albedo_arr + speck, 0.0, 1.0)
+
+    height_arr = np.asarray(height_down, dtype=np.float32) / 255.0
+    normal = height_to_normal(height_arr, strength=4.8)
+
+    save_rgb(albedo_arr, TEX_DIR / "GravelApron_Albedo.png")
+    save_rgb(normal, TEX_DIR / "GravelApron_Normal.png")
+
+
+# ---------------------------------------------------------------------------
+# A.2 RGBA Alpha-Cutout Botanical Textures & Particle / FX Sprites
+# ---------------------------------------------------------------------------
+
+def _draw_tapered_leaf(
+    rgb_draw: ImageDraw.ImageDraw,
+    alpha_draw: ImageDraw.ImageDraw,
+    h_draw: ImageDraw.ImageDraw | None,
+    base_xy: tuple[float, float],
+    angle: float,
+    length: float,
+    width: float,
+    curve: float,
+    col_dark: np.ndarray,
+    col_light: np.ndarray,
+    vein_col: tuple[int, int, int],
+    h_peak: float = 0.78,
+    steps: int = 16,
+    add_petiole: float = 0.0,
+    stem_col: tuple[int, int, int] = (72, 58, 44),
+    ss: int = 2,
+) -> None:
+    """Draw a botanical pointed elliptical leaf with midrib, lateral veins, and cushion height."""
+    ca, sa = math.cos(angle), math.sin(angle)
+    px_n, py_n = -sa, ca
+
+    bx, by = base_xy
+    if add_petiole > 0.0:
+        nbx = bx + ca * add_petiole
+        nby = by + sa * add_petiole
+        pw = max(2, int(2.6 * ss))
+        rgb_draw.line([(bx, by), (nbx, nby)], fill=stem_col, width=pw)
+        alpha_draw.line([(bx, by), (nbx, nby)], fill=255, width=pw)
+        if h_draw is not None:
+            h_draw.line([(bx, by), (nbx, nby)], fill=int(h_peak * 0.52 * 255), width=pw)
+        bx, by = nbx, nby
+
+    left_pts = []
+    right_pts = []
+    spine_pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        # Natural pointed elliptical birch/olive leaf profile
+        wf = math.sin(math.pi * t) ** 0.80 * (1.0 - 0.16 * t)
+        lat_off = curve * (t * (1.0 - t) * 4.0)
+        sx = bx + length * t * ca + lat_off * px_n
+        sy = by + length * t * sa + lat_off * py_n
+        spine_pts.append((sx, sy))
+        hw = width * 0.5 * wf
+        left_pts.append((sx - px_n * hw, sy - py_n * hw))
+        right_pts.append((sx + px_n * hw, sy + py_n * hw))
+
+    full_poly = left_pts + list(reversed(right_pts[1:-1]))
+    # Sunlit half vs shaded half gives realistic 3D leaf fold
+    half_l = left_pts + list(reversed(spine_pts[1:-1]))
+    half_r = spine_pts + list(reversed(right_pts[1:-1]))
+
+    rgb_l = tuple(int(np.clip(c * 255.0 + 0.5, 0, 255)) for c in col_light)
+    rgb_d = tuple(int(np.clip(c * 255.0 + 0.5, 0, 255)) for c in col_dark)
+
+    # Smooth multi-band longitudinal gradient along leaf (eliminates flat horizontal tip seam)
+    for bi in range(steps):
+        t_m = (bi + 0.5) / steps
+        grad = 0.88 + 0.24 * t_m
+        seg_l = [left_pts[bi], left_pts[bi + 1], spine_pts[bi + 1], spine_pts[bi]]
+        seg_r = [spine_pts[bi], spine_pts[bi + 1], right_pts[bi + 1], right_pts[bi]]
+        cl_b = tuple(int(np.clip(c * grad * 255.0 + 0.5, 0, 255)) for c in col_light)
+        cd_b = tuple(int(np.clip(c * grad * 255.0 + 0.5, 0, 255)) for c in col_dark)
+        rgb_draw.polygon(seg_l, fill=cl_b)
+        rgb_draw.polygon(seg_r, fill=cd_b)
+    alpha_draw.polygon(full_poly, fill=255)
+
+    # Delicate softly curved lateral veins arching forward toward leaf apex
+    for vi in (3, 5, 7, 9, 11, 13):
+        sx, sy = spine_pts[vi]
+        lx, ly = left_pts[min(vi + 2, len(left_pts) - 1)]
+        rx, ry = right_pts[min(vi + 2, len(right_pts) - 1)]
+        mlx, mly = (sx + lx) * 0.52 + ca * (length * 0.018), (sy + ly) * 0.52 + sa * (length * 0.018)
+        mrx, mry = (sx + rx) * 0.52 + ca * (length * 0.018), (sy + ry) * 0.52 + sa * (length * 0.018)
+        elx, ely = sx + (lx - sx) * 0.72, sy + (ly - sy) * 0.72
+        erx, ery = sx + (rx - sx) * 0.72, sy + (ry - sy) * 0.72
+        vw = max(1, ss // 2)
+        rgb_draw.line([(sx, sy), (mlx, mly), (elx, ely)], fill=vein_col, width=vw)
+        rgb_draw.line([(sx, sy), (mrx, mry), (erx, ery)], fill=vein_col, width=vw)
+
+    # Crisp central midrib vein tapering gently toward tip
+    rgb_draw.line(spine_pts[: steps // 2 + 1], fill=vein_col, width=max(1, ss))
+    rgb_draw.line(spine_pts[steps // 2 : -1], fill=vein_col, width=max(1, ss // 2))
+
+    # Rounded cushion heightfield for normal map (slightly recessed central midrib)
+    if h_draw is not None:
+        h_outer = int(np.clip(h_peak * 0.62 * 255.0, 0, 255))
+        h_mid = int(np.clip(h_peak * 0.85 * 255.0, 0, 255))
+        h_core = int(np.clip(h_peak * 0.96 * 255.0, 0, 255))
+        h_groove = int(np.clip(h_peak * 0.70 * 255.0, 0, 255))
+        h_draw.polygon(full_poly, fill=h_outer)
+        # Inner raised lamina cushions
+        for scale, hv in ((0.76, h_mid), (0.44, h_core)):
+            lp = []
+            rp = []
+            for i in range(steps + 1):
+                t = i / steps
+                sx, sy = spine_pts[i]
+                hw = width * 0.5 * (math.sin(math.pi * t) ** 0.80 * (1.0 - 0.16 * t)) * scale
+                lp.append((sx - px_n * hw, sy - py_n * hw))
+                rp.append((sx + px_n * hw, sy + py_n * hw))
+            h_draw.polygon(lp + list(reversed(rp[1:-1])), fill=hv)
+        h_draw.line(spine_pts[:-1], fill=h_groove, width=max(1, int(1.4 * ss)))
+
+
+def gen_leaf_cluster(size: int = 512) -> None:
+    """512x512 RGBA botanical birch/olive sprig (20 leaves) + matching tangent-space normal."""
+    rng = np.random.default_rng(1313)
+    ss = 2
+    s = size * ss
+
+    bg_fill = (72, 90, 52)  # neutral muted olive background avoids black/white edge bleed during resize
+    rgb_img = Image.new("RGB", (s, s), bg_fill)
+    alpha_img = Image.new("L", (s, s), 0)
+    h_img = Image.new("L", (s, s), 128)  # flat neutral outside leaves
+
+    rd = ImageDraw.Draw(rgb_img)
+    ad = ImageDraw.Draw(alpha_img)
+    hd = ImageDraw.Draw(h_img)
+
+    stem_dark = (68, 55, 42)
+    stem_hi = (94, 78, 60)
+
+    def bezier(p0, p1, p2, n=28):
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            mt = 1.0 - t
+            x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0]
+            y = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1]
+            pts.append((x * s, y * s))
+        return pts
+
+    def draw_woody_stem(pts, w_start, w_end):
+        for i in range(len(pts) - 1):
+            t = i / max(1, len(pts) - 1)
+            w = max(2, int((w_start * (1.0 - t) + w_end * t) * ss))
+            rd.line([pts[i], pts[i + 1]], fill=stem_dark, width=w)
+            ad.line([pts[i], pts[i + 1]], fill=255, width=w)
+            hd.line([pts[i], pts[i + 1]], fill=int((0.68 - 0.14 * t) * 255), width=w)
+            # Subtle sunlit bark highlight along left side
+            off = max(1, w * 0.22)
+            rd.line([(pts[i][0] - off, pts[i][1]), (pts[i + 1][0] - off, pts[i + 1][1])], fill=stem_hi, width=max(1, w // 3))
+
+    # Central curved woody stem + 5 slender side twigs (with generous top/side margin!)
+    main_stem = bezier((0.50, 0.93), (0.465, 0.58), (0.505, 0.22))
+    twig_l1 = bezier((0.486, 0.74), (0.34, 0.68), (0.21, 0.59), 18)
+    twig_r1 = bezier((0.489, 0.70), (0.63, 0.63), (0.78, 0.56), 18)
+    twig_l2 = bezier((0.481, 0.54), (0.33, 0.45), (0.22, 0.37), 18)
+    twig_r2 = bezier((0.488, 0.49), (0.64, 0.41), (0.77, 0.33), 18)
+    twig_l3 = bezier((0.494, 0.34), (0.39, 0.27), (0.31, 0.21), 14)
+
+    draw_woody_stem(main_stem, 6.4, 2.3)
+    for tw in (twig_l1, twig_r1, twig_l2, twig_r2, twig_l3):
+        draw_woody_stem(tw, 3.6, 1.5)
+
+    # Palette spanning muted olive / sage / forest / warm-sunlit greens (#384D2E to #647746)
+    palette = [
+        (hex_to_arr("#384D2E"), hex_to_arr("#4B633D")),
+        (hex_to_arr("#405633"), hex_to_arr("#536C41")),
+        (hex_to_arr("#475E38"), hex_to_arr("#5D7346")),
+        (hex_to_arr("#4E643B"), hex_to_arr("#647746")),
+        (hex_to_arr("#435834"), hex_to_arr("#586E42")),
+    ]
+
+    # Exactly 20 lush, organically proportioned birch/olive leaves (zero edge clipping)
+    # Format: (branch_pts, t_along_branch, angle_deg, len_frac, wid_frac, curve_frac, palette_idx, petiole_px)
+    leaf_specs = [
+        # Lower pair + inner leaves (darker shaded interior depth)
+        (twig_l1, 0.34, 196, 0.185, 0.095, -0.013, 0, 6),
+        (twig_r1, 0.31, -18, 0.188, 0.096, 0.013, 0, 6),
+        (twig_l1, 0.68, 146, 0.194, 0.100, 0.014, 1, 5),
+        (twig_r1, 0.65, 29, 0.188, 0.096, -0.014, 1, 5),
+        (main_stem, 0.20, 146, 0.168, 0.088, 0.011, 0, 7),
+        (main_stem, 0.24, 34, 0.166, 0.085, -0.011, 1, 7),
+        # Lower outer tips
+        (twig_l1, 0.99, -155, 0.178, 0.090, -0.010, 2, 5),
+        (twig_r1, 0.99, -24, 0.182, 0.092, 0.010, 2, 5),
+        # Mid canopy twigs
+        (twig_l2, 0.36, -121, 0.184, 0.094, 0.012, 1, 5),
+        (twig_r2, 0.37, -56, 0.188, 0.096, -0.012, 2, 5),
+        (twig_l2, 0.72, 174, 0.186, 0.094, -0.011, 3, 5),
+        (twig_r2, 0.70, 6, 0.184, 0.093, 0.011, 3, 5),
+        (twig_l2, 0.99, -145, 0.172, 0.085, -0.009, 3, 4),
+        (twig_r2, 0.99, -32, 0.175, 0.088, 0.009, 4, 4),
+        # Upper canopy leaves (brighter sunlit outer tips, clear margin below top border)
+        (main_stem, 0.56, -45, 0.178, 0.092, -0.010, 2, 6),
+        (main_stem, 0.62, -138, 0.174, 0.089, 0.011, 2, 6),
+        (twig_l3, 0.45, -108, 0.168, 0.085, 0.009, 3, 4),
+        (twig_l3, 0.99, -140, 0.158, 0.080, -0.008, 4, 4),
+        (main_stem, 0.80, -40, 0.168, 0.084, -0.008, 3, 5),
+        (main_stem, 0.99, -90, 0.165, 0.084, 0.006, 3, 5),
+    ]
+
+    for idx, (pts, t_pos, ang_deg, lf, wf, cf, p_idx, pet) in enumerate(leaf_specs):
+        p_idx_pt = min(len(pts) - 1, int(round(t_pos * (len(pts) - 1))))
+        base_xy = pts[p_idx_pt]
+        jitter = float(rng.uniform(-0.04, 0.05))
+        c_d, c_l = palette[p_idx]
+        c_d = np.clip(c_d * (1.0 + jitter), 0.0, 1.0)
+        c_l = np.clip(c_l * (1.0 + jitter), 0.0, 1.0)
+        vein = tuple(int(np.clip((c * 1.18 + 0.03) * 255.0, 0, 255)) for c in c_l)
+        _draw_tapered_leaf(
+            rd, ad, hd,
+            base_xy=base_xy,
+            angle=math.radians(ang_deg),
+            length=lf * s,
+            width=wf * s,
+            curve=cf * s,
+            col_dark=c_d,
+            col_light=c_l,
+            vein_col=vein,
+            h_peak=0.72 + 0.22 * (idx / len(leaf_specs)),
+            add_petiole=pet * ss,
+            stem_col=stem_dark,
+            ss=ss,
+        )
+
+    # Re-stroke tiny base of main stem cleanly so petiole joins look rooted
+    draw_woody_stem(main_stem[:5], 6.4, 5.4)
+
+    rgb_small = np.asarray(rgb_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    alpha_small = np.asarray(alpha_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    # Guarantee zero rectangular box touch on all 4 borders
+    alpha_small[:3, :] = 0
+    alpha_small[-3:, :] = 0
+    alpha_small[:, :3] = 0
+    alpha_small[:, -3:] = 0
+
+    # Dilate leaf RGB outward into transparent pixels so mipmaps never produce halos
+    rgb_clean = dilate_rgb_into_transparent(rgb_small, alpha_small, alpha_threshold=22, max_iters=140, fallback_rgb=bg_fill)
+    rgba = np.dstack([rgb_clean, alpha_small])
+    save_rgba(rgba, TEX_DIR / "LeafCluster_Albedo.png")
+
+    h_small = np.asarray(h_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+    # Smooth leaf cushion slopes slightly so normal map has velvety organic curvature
+    h_smooth = np.asarray(
+        Image.fromarray(np.clip(h_small * 255.0, 0, 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=1.1)),
+        dtype=np.float32,
+    ) / 255.0
+    normal = height_to_normal(h_smooth, strength=4.0)
+    # Keep pixels well outside the leaf cutout cleanly neutral (128, 128, 255)
+    bg_mask = alpha_small == 0
+    normal = normal.copy()
+    normal[bg_mask] = np.array([128, 128, 255], dtype=np.uint8)
+    save_rgb(normal, TEX_DIR / "LeafCluster_Normal.png")
+
+
+def gen_ornamental_grass(size: int = 512) -> None:
+    """512x512 RGBA clump of 32 arcing meadow grass blades & delicate warm-golden seed plumes."""
+    rng = np.random.default_rng(1414)
+    ss = 2
+    s = size * ss
+
+    bg_fill = (76, 88, 56)
+    rgb_img = Image.new("RGB", (s, s), bg_fill)
+    alpha_img = Image.new("L", (s, s), 0)
+    rd = ImageDraw.Draw(rgb_img)
+    ad = ImageDraw.Draw(alpha_img)
+
+    root_col = hex_to_arr("#334027")
+    sage_mid = hex_to_arr("#4D5D3A")
+    olive_lit = hex_to_arr("#69774D")
+    wheat_dry = hex_to_arr("#9A8C61")
+    plume_hi = hex_to_arr("#C2B387")
+    plume_mid = hex_to_arr("#A29368")
+
+    # 32 arcing grass blades emerging from bottom edge (y = s) with heights 45%–95%
+    num_blades = 32
+    blade_specs = []
+    for i in range(num_blades):
+        u = (i / (num_blades - 1)) * 2.0 - 1.0  # -1..1 fan
+        bx = 0.50 + u * 0.135 + float(rng.uniform(-0.015, 0.015))
+        height = float(rng.uniform(0.45, 0.91))
+        # Natural fountain-like arching spread outward
+        lean = u * float(rng.uniform(0.24, 0.39)) + float(rng.uniform(-0.05, 0.05))
+        tip_x = float(np.clip(bx + lean, 0.05, 0.95))
+        tip_y = float(np.clip(1.0 - height, 0.06, 0.56))
+        width = float(rng.uniform(4.2, 7.0))
+        is_dry = rng.random() < 0.28
+        blade_specs.append((bx, tip_x, tip_y, width, is_dry, height))
+
+    # Draw darker/shorter blades slightly behind taller sunlit blades
+    blade_specs.sort(key=lambda b: b[5])
+
+    for bx, tip_x, tip_y, base_w, is_dry, h_frac in blade_specs:
+        # Rise nearly upright from base, then arc gracefully outward like real coastal meadow grass
+        ctrl_x = bx + (tip_x - bx) * 0.22
+        ctrl_y = 1.0 - (1.0 - tip_y) * 0.92
+        segs = 24
+        spine = []
+        for k in range(segs + 1):
+            t = k / segs
+            mt = 1.0 - t
+            x = (mt * mt * bx + 2 * mt * t * ctrl_x + t * t * tip_x) * s
+            y = (mt * mt * 1.02 + 2 * mt * t * ctrl_y + t * t * tip_y) * s
+            spine.append((x, y))
+
+        # Draw tapered ribbon in small overlapping quads so color gradients smoothly from root to tip
+        for k in range(segs):
+            t0 = k / segs
+            t1 = (k + 1) / segs
+            x0, y0 = spine[k]
+            x1, y1 = spine[k + 1]
+            dx, dy = x1 - x0, y1 - y0
+            ln = math.hypot(dx, dy) + 1e-6
+            nx, ny = -dy / ln, dx / ln
+            w0 = base_w * ss * (1.0 - t0 * 0.90) * 0.5
+            w1 = base_w * ss * (1.0 - t1 * 0.90) * 0.5
+
+            tm = 0.5 * (t0 + t1)
+            if is_dry:
+                c = blend_colors(root_col, sage_mid, np.array(smoothstep(0.0, 0.35, np.array(tm)), dtype=np.float32))
+                c = blend_colors(c, wheat_dry, np.array(smoothstep(0.22, 0.85, np.array(tm)), dtype=np.float32))
+            else:
+                c = blend_colors(root_col, sage_mid, np.array(smoothstep(0.0, 0.42, np.array(tm)), dtype=np.float32))
+                c = blend_colors(c, olive_lit, np.array(smoothstep(0.42, 0.88, np.array(tm)), dtype=np.float32))
+                if tm > 0.78:
+                    c = blend_colors(c, wheat_dry, np.array((tm - 0.78) / 0.22 * 0.55, dtype=np.float32))
+            col = tuple(int(np.clip(v * 255.0 + 0.5, 0, 255)) for v in c)
+            quad = [
+                (x0 - nx * w0, y0 - ny * w0),
+                (x0 + nx * w0, y0 + ny * w0),
+                (x1 + nx * w1, y1 + ny * w1),
+                (x1 - nx * w1, y1 - ny * w1),
+            ]
+            rd.polygon(quad, fill=col)
+            ad.polygon(quad, fill=255)
+
+    # 8 delicate slender stalks topped with soft tapering feathery golden-wheat seed plumes
+    plume_configs = [
+        (0.44, 0.17, 0.21, -0.05),
+        (0.47, 0.31, 0.10, -0.03),
+        (0.50, 0.48, 0.06, 0.01),
+        (0.53, 0.63, 0.10, 0.03),
+        (0.56, 0.80, 0.19, 0.05),
+        (0.48, 0.40, 0.23, -0.02),
+        (0.52, 0.71, 0.27, 0.04),
+        (0.45, 0.25, 0.31, -0.04),
+    ]
+    plume_shade = hex_to_arr("#84754F")
+    for bx, tip_x, tip_y, droop in plume_configs:
+        ctrl_x = bx + (tip_x - bx) * 0.25
+        ctrl_y = 1.0 - (1.0 - tip_y) * 0.90
+        segs = 32
+        pts = []
+        for k in range(segs + 1):
+            t = k / segs
+            mt = 1.0 - t
+            x = (mt * mt * bx + 2 * mt * t * ctrl_x + t * t * tip_x) * s
+            # Gentle graceful nodding droop near the plume tip
+            y = (mt * mt * 1.02 + 2 * mt * t * ctrl_y + t * t * tip_y + (t ** 4) * abs(droop) * 0.45) * s
+            pts.append((x, y))
+        for k in range(segs):
+            t = k / segs
+            c = blend_colors(sage_mid, wheat_dry, np.array(smoothstep(0.18, 0.76, np.array(t)), dtype=np.float32))
+            col = tuple(int(np.clip(v * 255.0 + 0.5, 0, 255)) for v in c)
+            sw = max(2, int((2.8 * (1.0 - t * 0.52)) * ss))
+            rd.line([pts[k], pts[k + 1]], fill=col, width=sw)
+            ad.line([pts[k], pts[k + 1]], fill=255, width=sw)
+
+        # Soft feathery tapered panicle (dense slender almond-shaped awns hugging the curved stalk — zero dots!)
+        for k in range(19, segs + 1):
+            prog = (k - 19) / max(1, segs - 19)
+            # Full plush middle, delicately tapered base and apex
+            envelope = math.sin(math.pi * min(1.0, max(0.06, prog))) ** 0.85
+            sx, sy = pts[k]
+            dx = pts[min(k + 1, segs)][0] - pts[max(k - 1, 0)][0]
+            dy = pts[min(k + 1, segs)][1] - pts[max(k - 1, 0)][1]
+            ang = math.atan2(dy, dx)
+            for side in (-1.0, 1.0):
+                for sub in range(3):
+                    sp_ang = ang + side * float(rng.uniform(0.14, 0.42))
+                    sp_len = (14.0 + 32.0 * envelope) * ss * float(rng.uniform(0.55, 1.12))
+                    sp_w = (2.2 + 3.8 * envelope) * ss * float(rng.uniform(0.75, 1.1))
+                    ca, sa = math.cos(sp_ang), math.sin(sp_ang)
+                    nx, ny = -sa, ca
+                    mx = float(np.clip(sx + ca * sp_len * 0.48, 0.03 * s, 0.97 * s))
+                    my = float(np.clip(sy + sa * sp_len * 0.48, 0.03 * s, 0.97 * s))
+                    ex = float(np.clip(sx + ca * sp_len, 0.03 * s, 0.97 * s))
+                    ey = float(np.clip(sy + sa * sp_len, 0.03 * s, 0.97 * s))
+                    # Tapered soft wheat spikelet blade (base -> wide mid -> silky pointed awn tip)
+                    spike_poly = [
+                        (sx, sy),
+                        (mx - nx * sp_w * 0.5, my - ny * sp_w * 0.5),
+                        (ex, ey),
+                        (mx + nx * sp_w * 0.5, my + ny * sp_w * 0.5),
+                    ]
+                    if sub == 0:
+                        tcol = blend_colors(plume_shade, plume_mid, np.array(float(rng.uniform(0.25, 0.85)), dtype=np.float32))
+                    else:
+                        tcol = blend_colors(plume_mid, plume_hi, np.array(float(rng.uniform(0.15, 0.95)), dtype=np.float32))
+                    pcol = tuple(int(np.clip(v * 255.0 + 0.5, 0, 255)) for v in tcol)
+                    rd.polygon(spike_poly, fill=pcol)
+                    ad.polygon(spike_poly, fill=int(215 + 35 * envelope))
+
+    rgb_small = np.asarray(rgb_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    alpha_small = np.asarray(alpha_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    # Keep left, right, and top margins strictly transparent (roots emerge cleanly at bottom!)
+    alpha_small[:3, :] = 0
+    alpha_small[:, :3] = 0
+    alpha_small[:, -3:] = 0
+
+    rgb_clean = dilate_rgb_into_transparent(rgb_small, alpha_small, alpha_threshold=20, max_iters=160, fallback_rgb=bg_fill)
+    save_rgba(np.dstack([rgb_clean, alpha_small]), TEX_DIR / "OrnamentalGrass_Albedo.png")
+
+
+def gen_falling_leaf(size: int = 256) -> None:
+    """256x256 RGBA single botanical olive / warm golden-amber falling leaf with midrib."""
+    ss = 4
+    s = size * ss
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32) / s
+
+    # Transform to leaf-local coordinates centered at (0.50, 0.50), angled ~34 degrees
+    ang = math.radians(-34.0)
+    ca, sa = math.cos(ang), math.sin(ang)
+    dx = xx - 0.51
+    dy = yy - 0.50
+    # u runs along leaf spine (-0.36 base .. +0.38 tip), v across width
+    u = dx * ca + dy * sa
+    v = -dx * sa + dy * ca
+    # Gentle organic arch along the leaf spine
+    v_curved = v - 0.042 * np.sin((u + 0.36) / 0.74 * math.pi)
+
+    t = np.clip((u + 0.35) / 0.72, 0.0, 1.0)
+    # Pointed elliptical silhouette with very faint organic edge ripple
+    edge_ripple = 1.0 + 0.025 * np.sin(t * math.pi * 6.0)
+    half_w = 0.168 * np.power(np.clip(np.sin(math.pi * t), 0.0, 1.0), 0.76) * (1.0 - 0.14 * t) * edge_ripple
+
+    # Smooth signed anti-aliased leaf body alpha
+    dist_body = np.where(
+        (u >= -0.35) & (u <= 0.37),
+        (half_w - np.abs(v_curved)),
+        -0.1,
+    )
+    alpha_body = smoothstep(-0.0025, 0.0025, dist_body)
+
+    # Slender petiole stem curving out from base (clipped safely to avoid RuntimeWarning)
+    stem_t = np.clip((-0.33 - u) / 0.12, 0.0, 1.0)
+    stem_mask = (u >= -0.45) & (u <= -0.33) & (np.abs(v_curved + 0.015 * np.power(stem_t, 1.5)) <= 0.011)
+    alpha_stem = stem_mask.astype(np.float32)
+    alpha_f = np.clip(np.maximum(alpha_body, alpha_stem), 0.0, 1.0)
+
+    # Botanical olive transitioning warmly to golden-amber at sunlit outer edge and apex
+    rng = np.random.default_rng(1515)
+    mottle = periodic_fbm(s, 6, 6, octaves=3, persistence=0.55, rng=rng)
+    olive_base = hex_to_arr("#596D3C")
+    sage_mid = hex_to_arr("#7E8744")
+    gold_amber = hex_to_arr("#C29542")
+    warm_edge = hex_to_arr("#A86E34")
+    vein_col = hex_to_arr("#4B4725")
+
+    edge_ratio = np.clip(np.abs(v_curved) / (half_w + 1e-4), 0.0, 1.0)
+    warm_mix = np.clip(0.56 * t + 0.28 * edge_ratio + 0.22 * (mottle - 0.35), 0.0, 1.0)
+
+    rgb = blend_colors(olive_base, sage_mid, smoothstep(0.08, 0.48, warm_mix))
+    rgb = blend_colors(rgb, gold_amber, smoothstep(0.38, 0.82, warm_mix))
+    rgb = blend_colors(rgb, warm_edge, smoothstep(0.76, 1.0, edge_ratio * 0.7 + t * 0.45) * 0.42)
+
+    # Subtle 3D fold shading across midrib (smoothly blended, zero hard seam)
+    fold_shade = 0.96 + 0.06 * np.tanh(-v_curved * 35.0)
+    rgb *= fold_shade[..., None]
+
+    # Midrib vein + gently arching lateral veins
+    midrib = 1.0 - smoothstep(0.0025, 0.0085 * (1.0 - 0.55 * t) + 0.002, np.abs(v_curved))
+    midrib *= ((u >= -0.35) & (u <= 0.35)).astype(np.float32)
+
+    lat_coord = t * 7.5 - 11.5 * np.power(np.abs(v_curved), 0.85)
+    lat_phase = lat_coord % 1.0
+    lat_vein = (1.0 - smoothstep(0.0, 0.095, np.minimum(lat_phase, 1.0 - lat_phase))) * 0.28
+    lat_vein *= smoothstep(0.02, 0.08, np.abs(v_curved)) * (1.0 - smoothstep(0.78, 0.98, edge_ratio))
+    lat_vein *= smoothstep(0.08, 0.20, t) * (1.0 - smoothstep(0.84, 0.96, t))
+
+    vein_strength = np.clip(np.maximum(midrib * 0.78, lat_vein), 0.0, 1.0)
+    rgb = blend_colors(rgb, vein_col, vein_strength)
+    rgb = blend_colors(rgb, hex_to_arr("#54432B"), alpha_stem * 0.95)
+
+    # Downsample cleanly with premult-safe separation
+    rgb_img = Image.fromarray(np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB")
+    a_img = Image.fromarray(np.clip(alpha_f * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="L")
+    rgb_small = np.asarray(rgb_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    a_small = np.asarray(a_img.resize((size, size), Image.Resampling.LANCZOS), dtype=np.uint8).copy()
+    a_small[:4, :] = 0
+    a_small[-4:, :] = 0
+    a_small[:, :4] = 0
+    a_small[:, -4:] = 0
+
+    rgb_clean = dilate_rgb_into_transparent(rgb_small, a_small, alpha_threshold=18, max_iters=96, fallback_rgb=(132, 128, 66))
+    save_rgba(np.dstack([rgb_clean, a_small]), TEX_DIR / "FallingLeaf_Albedo.png")
+
+
+def gen_dust_mote_sprite(size: int = 128) -> None:
+    """128x128 RGBA pure-white dust mote with smooth radial Gaussian bokeh falling to 0 at r=0.48."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    cy = (size - 1) * 0.5
+    cx = (size - 1) * 0.5
+    r = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / float(size)
+
+    # Soft Gaussian core multiplied by smooth quintic window guaranteed 0 for r >= 0.48
+    gauss = np.exp(-0.5 * (r / 0.165) ** 2)
+    window = 1.0 - smoothstep(0.24, 0.48, r)
+    alpha = np.where(r >= 0.48, 0.0, gauss * window)
+    alpha = np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    alpha[0, :] = 0
+    alpha[-1, :] = 0
+    alpha[:, 0] = 0
+    alpha[:, -1] = 0
+
+    rgb = np.full((size, size, 3), 255, dtype=np.uint8)
+    save_rgba(np.dstack([rgb, alpha]), TEX_DIR / "DustMote_Sprite.png")
+
+
+def gen_light_shaft_sprite(width: int = 256, height: int = 512) -> None:
+    """256x512 RGBA warm-ivory volumetric light beam fading smoothly to 0 at all 4 borders."""
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    u = xx / float(width - 1)
+    v = yy / float(height - 1)
+
+    # Beam widens gently downward and peaks softly near top-center
+    dx = u - 0.5
+    sigma_x = 0.13 + 0.16 * v
+    horiz = np.exp(-0.5 * (dx / sigma_x) ** 2)
+    # Soft border window guarantees exact 0 along left/right edges
+    x_win = smoothstep(0.02, 0.18, u) * (1.0 - smoothstep(0.82, 0.98, u))
+
+    # Ultra-soft internal sunlit striations (barely perceptible, zero harsh lines)
+    rays = 0.90 + 0.10 * np.cos(2.0 * math.pi * dx * 4.5 + 0.4) * np.exp(-0.5 * (dx / 0.22) ** 2)
+
+    # Vertical envelope: soft fade-in near top, bright gently around v=0.14..0.24, tapering softly down
+    v_in = smoothstep(0.015, 0.20, v)
+    v_out = np.power(np.clip(1.0 - smoothstep(0.14, 0.985, v), 0.0, 1.0), 1.45)
+    vert = v_in * v_out
+
+    alpha = horiz * x_win * vert * rays
+    alpha_u8 = np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    # Guarantee all 4 borders are strictly 0
+    alpha_u8[0, :] = 0
+    alpha_u8[-1, :] = 0
+    alpha_u8[:, 0] = 0
+    alpha_u8[:, -1] = 0
+
+    rgb = np.empty((height, width, 3), dtype=np.uint8)
+    rgb[..., 0] = 255
+    rgb[..., 1] = 248
+    rgb[..., 2] = 232
+    save_rgba(np.dstack([rgb, alpha_u8]), TEX_DIR / "LightShaft_Sprite.png")
+
+
+def gen_water_ripple_normal(size: int = 512) -> None:
+    """512x512 RGB seamless multi-frequency capillary water ripple tangent-space normal map."""
+    rng = np.random.default_rng(1616)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
+
+    # Subtle periodic domain warp so ripples curve organically while remaining mathematically seamless
+    warp_x = (periodic_fbm(size, 3, 3, octaves=3, persistence=0.50, rng=rng) - 0.5) * 0.14
+    warp_y = (periodic_fbm(size, 3, 3, octaves=3, persistence=0.50, rng=rng) - 0.5) * 0.14
+    wx = xx + warp_x
+    wy = yy + warp_y
+
+    # Exact integer periodic wave components across multiple directions & wavelengths
+    waves = [
+        (2, 1, 0.30, 0.4),
+        (-1, 3, 0.24, 1.7),
+        (3, -2, 0.20, 2.5),
+        (4, 3, 0.14, 0.9),
+        (-4, -2, 0.12, 3.1),
+        (6, -3, 0.08, 1.2),
+        (-3, 7, 0.07, 4.0),
+        (8, 5, 0.05, 0.3),
+        (-7, 6, 0.045, 2.1),
+        (11, -5, 0.032, 1.5),
+        (-9, -8, 0.028, 3.8),
+        (14, 9, 0.020, 0.7),
+    ]
+    h = np.zeros((size, size), dtype=np.float32)
+    for fx, fy, amp, phase in waves:
+        h += amp * np.sin(math.tau * (fx * wx + fy * wy) + phase)
+
+    # Add fine delicate capillary shimmer fBm
+    cap = periodic_fbm(size, 18, 18, octaves=3, persistence=0.48, rng=rng)
+    h += 0.22 * (cap - 0.5)
+
+    h = (h - h.min()) / (h.max() - h.min() + 1e-6)
+    normal = height_to_normal(h, strength=3.6)
+    save_rgb(normal, TEX_DIR / "WaterRipple_Normal.png")
 
 
 def gen_tree_bark(size: int = 512) -> None:
@@ -1570,8 +2443,17 @@ def main() -> None:
     gen_wool_rug(512)
     gen_courtyard_paver(512)
     gen_grass_meadow(512)
+    gen_gravel_apron(512)
     gen_tree_bark(512)
     gen_foliage(512)
+    gen_water_ripple_normal(512)
+
+    print("Generating RGBA botanical cutout & FX sprites...")
+    gen_leaf_cluster(512)
+    gen_ornamental_grass(512)
+    gen_falling_leaf(256)
+    gen_dust_mote_sprite(128)
+    gen_light_shaft_sprite(256, 512)
 
     print("Generating 768x1024 minimalist Nordic/Bauhaus art canvases...")
     gen_art_canvases()
@@ -1586,19 +2468,68 @@ def main() -> None:
     gen_sign_courtyard_map()
 
     # Verify seamlessness on all tileable textures
+    non_tileable = {
+        "LeafCluster_Albedo.png",
+        "LeafCluster_Normal.png",
+        "OrnamentalGrass_Albedo.png",
+        "FallingLeaf_Albedo.png",
+        "DustMote_Sprite.png",
+        "LightShaft_Sprite.png",
+    }
     print("\nVerifying seamless edges on tileable textures:")
-    tileable = sorted(p for p in TEX_DIR.glob("*.png") if not p.name.startswith("ArtCanvas_"))
+    tileable = sorted(
+        p for p in TEX_DIR.glob("*.png")
+        if not p.name.startswith("ArtCanvas_") and p.name not in non_tileable
+    )
     for p in tileable:
         arr = np.asarray(Image.open(p))
         edge, interior = verify_seamless(arr, p.name)
-        print(f"  {p.name:28s} {arr.shape[1]}x{arr.shape[0]}  edge={edge:5.2f}  int={interior:5.2f}")
+        print(f"  {p.name:36s} {arr.shape[1]}x{arr.shape[0]}  edge={edge:5.2f}  int={interior:5.2f}")
 
     # Verify normal maps are roughly neutral average (~128, ~128, ~255)
     print("\nVerifying tangent-space normal map neutrality:")
     for p in sorted(TEX_DIR.glob("*_Normal.png")):
         arr = np.asarray(Image.open(p), dtype=np.float32)
         mean = arr.mean(axis=(0, 1))
-        print(f"  {p.name:28s} mean RGB=({mean[0]:.1f}, {mean[1]:.1f}, {mean[2]:.1f})")
+        print(f"  {p.name:36s} mean RGB=({mean[0]:.1f}, {mean[1]:.1f}, {mean[2]:.1f})")
+
+    # Verify MetallicSmoothness maps
+    print("\nVerifying MetallicSmoothness maps (R=G=B metallic, A smoothness):")
+    for p in sorted(TEX_DIR.glob("*_MetallicSmoothness.png")):
+        arr = np.asarray(Image.open(p))
+        print(
+            f"  {p.name:36s} mode={Image.open(p).mode}  "
+            f"R={arr[...,0].min()}-{arr[...,0].max()}  "
+            f"A={arr[...,3].min()}-{arr[...,3].max()} (mean {arr[...,3].mean():.1f})"
+        )
+
+    # Verify RGBA alpha cutout & FX sprites
+    print("\nVerifying RGBA cutout & FX sprites:")
+    for name in (
+        "LeafCluster_Albedo.png",
+        "OrnamentalGrass_Albedo.png",
+        "FallingLeaf_Albedo.png",
+        "DustMote_Sprite.png",
+        "LightShaft_Sprite.png",
+    ):
+        p = TEX_DIR / name
+        im = Image.open(p)
+        arr = np.asarray(im)
+        a = arr[..., 3]
+        trans = a == 0
+        rgb_t = arr[..., :3][trans]
+        min_t = int(rgb_t.min()) if rgb_t.size else -1
+        max_t = int(rgb_t.max()) if rgb_t.size else -1
+        top_b = int(a[0, :].max())
+        bot_b = int(a[-1, :].max())
+        left_b = int(a[:, 0].max())
+        right_b = int(a[:, -1].max())
+        print(
+            f"  {name:30s} {arr.shape[1]}x{arr.shape[0]} {im.mode}  "
+            f"opaque%={100.0*(a>200).mean():.1f}%  "
+            f"borders(T/B/L/R)=({top_b}/{bot_b}/{left_b}/{right_b})  "
+            f"transRGB={min_t}..{max_t}"
+        )
 
     # Summary sizes
     all_pngs = sorted(TEX_DIR.rglob("*.png"))

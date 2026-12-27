@@ -54,6 +54,36 @@ public class StudyTextureImporter : AssetPostprocessor
             importer.wrapMode = TextureWrapMode.Clamp;
         }
         else if (path.IndexOf("/Textures/", StringComparison.OrdinalIgnoreCase) >= 0
+                 && path.EndsWith("_MetallicSmoothness.png", StringComparison.OrdinalIgnoreCase))
+        {
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = false;
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.mipmapEnabled = true;
+        }
+        else if (IsAlphaCutoutBotanical(path))
+        {
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = true;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = true;
+            importer.mipMapsPreserveCoverage = true;
+            importer.alphaTestReferenceValue = 0.42f;
+            importer.npotScale = TextureImporterNPOTScale.None;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.anisoLevel = 4;
+            importer.maxTextureSize = 512;
+        }
+        else if (IsFxSprite(path))
+        {
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = true;
+            importer.alphaIsTransparency = true;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.mipmapEnabled = true;
+        }
+        else if (path.IndexOf("/Textures/", StringComparison.OrdinalIgnoreCase) >= 0
                  && path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
             importer.textureType = TextureImporterType.Default;
@@ -63,6 +93,25 @@ public class StudyTextureImporter : AssetPostprocessor
             importer.mipmapEnabled = true;
             importer.wrapMode = TextureWrapMode.Repeat;
         }
+    }
+
+    private static bool IsAlphaCutoutBotanical(string normalizedPath)
+    {
+        if (normalizedPath.IndexOf("/Textures/", StringComparison.OrdinalIgnoreCase) < 0)
+            return false;
+
+        return normalizedPath.EndsWith("/LeafCluster_Albedo.png", StringComparison.OrdinalIgnoreCase)
+               || normalizedPath.EndsWith("/OrnamentalGrass_Albedo.png", StringComparison.OrdinalIgnoreCase)
+               || normalizedPath.EndsWith("/FallingLeaf_Albedo.png", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsFxSprite(string normalizedPath)
+    {
+        if (normalizedPath.IndexOf("/Textures/", StringComparison.OrdinalIgnoreCase) < 0)
+            return false;
+
+        return normalizedPath.EndsWith("/DustMote_Sprite.png", StringComparison.OrdinalIgnoreCase)
+               || normalizedPath.EndsWith("/LightShaft_Sprite.png", StringComparison.OrdinalIgnoreCase);
     }
 
     void OnPreprocessModel()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Procedural architectural & furniture OBJ mesh generator for Unity 6 study scene.
 
-Generates 24 clean, UV-mapped, outward-normal-verified .obj meshes into
+Generates 27 clean, UV-mapped, outward-normal-verified .obj meshes into
 unity_study_project/Assets/StudyScene/Models/ and records exact bounds, triangle
 counts, and alignment metadata in tools/mesh_manifest.json.
 
@@ -1979,138 +1979,337 @@ def build_practice_bowl() -> MeshBuilder:
     return mb
 
 
+def _add_curved_foliage_card(
+    mb: MeshBuilder,
+    anchor: np.ndarray,
+    right_axis: np.ndarray,
+    up_axis: np.ndarray,
+    width: float,
+    height: float,
+    arch_depth: float = 0.08,
+    cup_depth: float = 0.04,
+    twist_rad: float = 0.0,
+    cols: int = 2,
+    rows: int = 2,
+    anchor_at_bottom: bool = False,
+    cluster_center: Optional[np.ndarray] = None,
+    crown_center: Optional[np.ndarray] = None,
+    cluster_blend: float = 0.62,
+    crown_blend: float = 0.18,
+    up_bias: float = 0.32,
+    clamp_min_y: Optional[float] = None,
+) -> None:
+    """Add a curved multi-segment foliage card with full [0, 1] x [0, 1] UVs.
+
+    Uses a cols x rows quad grid (default 2x2 = 8 tris) with organic arch,
+    cupping, and optional twist. Vertex normals are blended smoothly toward
+    the outward cluster/crown direction while maintaining consistent winding.
+    """
+    r_base = _normalize(right_axis)
+    u_base = _normalize(up_axis)
+    f_base = _normalize(np.cross(r_base, u_base))
+    u_base = _normalize(np.cross(f_base, r_base))
+
+    # Orient card's forward normal hemisphere toward cluster outward vector if provided
+    if cluster_center is not None:
+        ref_dir = _normalize(
+            (anchor - cluster_center) + np.array([0.0, up_bias, 0.0], dtype=np.float64)
+        )
+        if float(np.dot(f_base, ref_dir)) < 0.0:
+            f_base = -f_base
+            r_base = -r_base
+
+    pts = np.zeros((rows + 1, cols + 1, 3), dtype=np.float64)
+    uvs = np.zeros((rows + 1, cols + 1, 2), dtype=np.float64)
+
+    for ir in range(rows + 1):
+        v = ir / rows
+        vc = v if anchor_at_bottom else (v - 0.5)
+        tw = twist_rad * (v - 0.5)
+        ctw, stw = math.cos(tw), math.sin(tw)
+        r_loc = r_base * ctw + f_base * stw
+        f_loc = -r_base * stw + f_base * ctw
+        # Arch smoothly along length (v=0..1). For bottom-anchored grass blades,
+        # keep the ground edge flat and arch progressively toward the tip.
+        if anchor_at_bottom:
+            arch = -arch_depth * (v ** 1.85)
+        else:
+            arch = -arch_depth * ((2.0 * v - 1.0) ** 2 - 0.35)
+        for ic in range(cols + 1):
+            u = ic / cols
+            uc = u - 0.5
+            cup = -cup_depth * ((2.0 * u - 1.0) ** 2 - 0.25)
+            p = anchor + r_loc * (uc * width) + u_base * (vc * height) + f_loc * (arch + cup)
+            if clamp_min_y is not None and p[1] < clamp_min_y:
+                p = np.array([p[0], clamp_min_y, p[2]], dtype=np.float64)
+            pts[ir, ic] = p
+            uvs[ir, ic] = [u, v]
+
+    # Compute smooth geometric normals per grid vertex
+    geo_n = np.zeros_like(pts)
+    for ir in range(rows + 1):
+        irm = max(0, ir - 1)
+        irp = min(rows, ir + 1)
+        for ic in range(cols + 1):
+            icm = max(0, ic - 1)
+            icp = min(cols, ic + 1)
+            du_v = pts[ir, icp] - pts[ir, icm]
+            dv_v = pts[irp, ic] - pts[irm, ic]
+            cand = np.cross(du_v, dv_v)
+            if float(np.linalg.norm(cand)) < 1e-10:
+                cand = f_base
+            elif float(np.dot(cand, f_base)) < 0.0:
+                cand = -cand
+            geo_n[ir, ic] = _normalize(cand)
+
+    # Blend smoothly toward cluster/crown outward directions for lush sunlight wrap
+    nrms = np.zeros_like(pts)
+    up_vec = np.array([0.0, up_bias, 0.0], dtype=np.float64)
+    for ir in range(rows + 1):
+        for ic in range(cols + 1):
+            ng = geo_n[ir, ic]
+            nb = ng
+            if cluster_center is not None:
+                c_dir = _normalize((pts[ir, ic] - cluster_center) + up_vec)
+                w_c = cluster_blend
+                if crown_center is not None:
+                    cr_dir = _normalize((pts[ir, ic] - crown_center) + up_vec * 0.85)
+                    nb = _normalize((1.0 - w_c - crown_blend) * ng + w_c * c_dir + crown_blend * cr_dir)
+                else:
+                    nb = _normalize((1.0 - w_c) * ng + w_c * c_dir)
+            elif anchor_at_bottom:
+                # Subtle upward & radial scattering normal for grass blades
+                rad = np.array([pts[ir, ic, 0], 0.0, pts[ir, ic, 2]], dtype=np.float64)
+                sky_dir = _normalize(rad + np.array([0.0, 0.65, 0.0], dtype=np.float64))
+                nb = _normalize(0.55 * ng + 0.45 * sky_dir)
+            # Keep normal in same hemisphere as geometric normal so winding never flips across a card
+            if float(np.dot(nb, ng)) < 0.12:
+                nb = _normalize(ng + nb * 0.4)
+            nrms[ir, ic] = nb
+
+    for ir in range(rows):
+        for ic in range(cols):
+            mb.add_quad(
+                pts[ir, ic], pts[ir, ic + 1], pts[ir + 1, ic + 1], pts[ir + 1, ic],
+                uvs[ir, ic], uvs[ir, ic + 1], uvs[ir + 1, ic + 1], uvs[ir + 1, ic],
+                nrms[ir, ic], nrms[ir, ic + 1], nrms[ir + 1, ic + 1], nrms[ir + 1, ic],
+            )
+
+
+def _subdivide_icosahedron(subdiv: int = 3) -> Tuple[np.ndarray, List[Tuple[int, int, int]]]:
+    """Generate a unit geodesic sphere mesh with clean CCW outward triangles."""
+    phi = (1.0 + math.sqrt(5.0)) * 0.5
+    verts: List[np.ndarray] = [
+        _normalize([-1,  phi, 0]), _normalize([ 1,  phi, 0]),
+        _normalize([-1, -phi, 0]), _normalize([ 1, -phi, 0]),
+        _normalize([0, -1,  phi]), _normalize([0,  1,  phi]),
+        _normalize([0, -1, -phi]), _normalize([0,  1, -phi]),
+        _normalize([ phi, 0, -1]), _normalize([ phi, 0,  1]),
+        _normalize([-phi, 0, -1]), _normalize([-phi, 0,  1]),
+    ]
+    tris: List[Tuple[int, int, int]] = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+    for _ in range(subdiv):
+        mid_cache: Dict[Tuple[int, int], int] = {}
+        new_tris: List[Tuple[int, int, int]] = []
+
+        def midpoint(a: int, b: int) -> int:
+            key = (min(a, b), max(a, b))
+            if key in mid_cache:
+                return mid_cache[key]
+            m = _normalize(0.5 * (verts[a] + verts[b]))
+            idx = len(verts)
+            verts.append(m)
+            mid_cache[key] = idx
+            return idx
+
+        for a, b, c in tris:
+            ab = midpoint(a, b)
+            bc = midpoint(b, c)
+            ca = midpoint(c, a)
+            new_tris.extend([(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)])
+        tris = new_tris
+    return np.asarray(verts, dtype=np.float64), tris
+
+
 def build_tree_pair() -> Tuple[MeshBuilder, MeshBuilder, Dict[str, object]]:
-    """Build organic multi-branched Tree_Trunk.obj + aligned Tree_Canopy.obj."""
+    """Build organic architectural birch/olive Tree_Trunk.obj + leaf-card Tree_Canopy.obj."""
+    rng = np.random.default_rng(20261227)
     trunk = MeshBuilder("Tree_Trunk")
     canopy = MeshBuilder("Tree_Canopy")
 
-    # Main trunk spine (gently organic curve from y=0.0 to y=2.55)
+    # Gentle organic curved trunk rising to main fork crown (~2.32m), with flared collar at y=0
     main_ctrl = [
         (0.00, 0.00, 0.00),
-        (0.03, 0.72, 0.02),
-        (-0.04, 1.50, -0.02),
-        (0.02, 2.25, 0.03),
-        (0.00, 2.60, 0.00),
+        (0.05, 0.62, 0.03),
+        (-0.04, 1.28, -0.03),
+        (0.04, 1.88, 0.04),
+        (0.01, 2.38, -0.02),
     ]
     main_spine = _catmull_rom(main_ctrl, samples_per_seg=4)
-    # Root flare tapering smoothly up the trunk
     t_m = np.linspace(0.0, 1.0, len(main_spine))
-    main_r = 0.165 * (1.0 - 0.42 * t_m) + 0.075 * np.exp(-((t_m / 0.14) ** 2))
-    add_tube_sweep(trunk, main_spine, main_r, segs=12, cap_start=True, cap_end=False)
+    main_r = 0.168 * (1.0 - 0.44 * t_m) + 0.095 * np.exp(-((t_m / 0.13) ** 2))
+    # Slightly fluted organic bark cross-section around trunk base
+    bark_angles = np.linspace(0.0, 2.0 * math.pi, 14, endpoint=False)
+    bark_prof = np.column_stack([
+        np.cos(bark_angles) * (1.0 + 0.055 * np.cos(5.0 * bark_angles)),
+        np.sin(bark_angles) * (1.0 + 0.055 * np.cos(5.0 * bark_angles)),
+    ])
+    add_tube_sweep(trunk, main_spine, main_r, profile_2d=bark_prof, cap_start=True, cap_end=True)
 
-    # 5 organic root buttress flares hugging ground
-    for k in range(5):
-        ang = k * (2.0 * math.pi / 5.0) + 0.3
+    # 6 organic root buttress flares hugging the ground cleanly at y = 0.0
+    for k in range(6):
+        ang = k * (2.0 * math.pi / 6.0) + float(rng.uniform(-0.18, 0.18))
+        reach_r = float(rng.uniform(0.32, 0.44))
         rc = [
-            (0.06 * math.cos(ang), 0.42, 0.06 * math.sin(ang)),
-            (0.16 * math.cos(ang), 0.18, 0.16 * math.sin(ang)),
-            (0.28 * math.cos(ang), 0.04, 0.28 * math.sin(ang)),
+            (0.08 * math.cos(ang), 0.46, 0.08 * math.sin(ang)),
+            (0.19 * math.cos(ang), 0.19, 0.19 * math.sin(ang)),
+            (reach_r * 0.80 * math.cos(ang), 0.055, reach_r * 0.80 * math.sin(ang)),
+            (reach_r * math.cos(ang), 0.018, reach_r * math.sin(ang)),
         ]
-        rs = _catmull_rom(rc, samples_per_seg=3)
-        rr = np.linspace(0.09, 0.040, len(rs))
-        add_tube_sweep(trunk, rs, rr, segs=8, cap_start=True, cap_end=True)
+        rs = _catmull_rom(rc, samples_per_seg=2)
+        rr = np.linspace(0.088, 0.022, len(rs))
+        # Clamp bottom of root rings safely so buttresses sit flush on ground
+        add_tube_sweep(trunk, rs, rr, segs=7, cap_start=True, cap_end=True)
+    # Trim any tiny root vertex slightly below y=0 before computing tree scale/grounding
+    trunk._pos = [np.array([p[0], max(0.0, float(p[1])), p[2]], dtype=np.float64) for p in trunk._pos]
 
-    # 5 primary upward-curving limbs + secondary branches
-    branch_defs = [
-        # (start_y, az_deg, reach, tip_y, r_start)
-        (2.00,  15.0, 1.25, 3.45, 0.092),
-        (2.15,  92.0, 1.10, 3.60, 0.088),
-        (2.10, 168.0, 1.32, 3.38, 0.090),
-        (2.22, 240.0, 1.05, 3.58, 0.082),
-        (2.38, 305.0, 0.90, 3.72, 0.078),
+    def _sample_trunk(y_target: float) -> np.ndarray:
+        ys = main_spine[:, 1]
+        idx = int(np.argmin(np.abs(ys - y_target)))
+        return main_spine[idx].copy()
+
+    # 6 gracefully diverging primary limbs (upper secondary/tertiary twigs crown around ~4.30m)
+    # (start_y, az_deg, reach, tip_y, r_start, arch_lift, n_sec, n_tert_indices)
+    primary_defs = [
+        (1.74,   8.0, 1.54, 3.24, 0.082, 0.24, 3, (0, 2)),
+        (1.88,  68.0, 1.42, 3.48, 0.078, 0.26, 3, (0, 1)),
+        (1.80, 136.0, 1.58, 3.30, 0.080, 0.22, 3, (0, 2)),
+        (1.98, 198.0, 1.46, 3.60, 0.074, 0.24, 2, (0, 1)),
+        (2.12, 264.0, 1.28, 3.74, 0.072, 0.22, 2, (0, 1)),
+        (2.26, 326.0, 0.86, 3.92, 0.068, 0.20, 2, (0, 1)),
     ]
-    canopy_centers: List[Tuple[float, float, float, float, float, float]] = []
 
-    for bi, (sy, az_d, reach, ty, rs0) in enumerate(branch_defs):
+    primary_tips: List[np.ndarray] = []
+    sub_tips: List[Tuple[np.ndarray, float]] = []  # (tip_pos, cluster_spread_radius)
+    n_secondary = 0
+    n_tertiary = 0
+
+    for bi, (sy, az_d, reach, ty, rs0, arch_lift, n_sec, tert_idxs) in enumerate(primary_defs):
         az = math.radians(az_d)
         ca, sa = math.cos(az), math.sin(az)
-        ctrl = [
-            (0.0, sy - 0.10, 0.0),
-            (0.32 * reach * ca, sy + 0.42 * (ty - sy), 0.32 * reach * sa),
-            (0.72 * reach * ca, sy + 0.78 * (ty - sy), 0.72 * reach * sa),
-            (reach * ca, ty, reach * sa),
-        ]
-        spine = _catmull_rom(ctrl, samples_per_seg=4)
-        rr = np.linspace(rs0, 0.026, len(spine))
-        add_tube_sweep(trunk, spine, rr, segs=9, cap_start=True, cap_end=True)
+        sway = float(rng.uniform(-0.18, 0.18))
+        px, pz = -sa, ca
+        base = _sample_trunk(sy)
+        # Anchor slightly inside trunk core for clean join
+        p0 = base + np.array([0.02 * ca, -0.06, 0.02 * sa])
+        p1 = base + np.array([0.34 * reach * ca + 0.10 * sway * px, 0.44 * (ty - sy) + arch_lift, 0.34 * reach * sa + 0.10 * sway * pz])
+        p2 = base + np.array([0.70 * reach * ca - 0.14 * sway * px, 0.78 * (ty - sy) + arch_lift * 0.45, 0.70 * reach * sa - 0.14 * sway * pz])
+        p3 = np.array([base[0] + reach * ca, ty, base[2] + reach * sa])
+        spine = _catmull_rom([p0, p1, p2, p3], samples_per_seg=3)
+        rr = np.linspace(rs0, 0.022, len(spine))
+        add_tube_sweep(trunk, spine, rr, segs=8, cap_start=True, cap_end=True)
+        primary_tips.append(p3.copy())
 
-        # Primary tip canopy puff
-        tip = spine[-1]
-        canopy_centers.append((tip[0], tip[1] - 0.05, tip[2], 0.92, 0.68, 0.88))
-        # Mid-branch supporting foliage puff (drops canopy base cleanly down around y~2.2-2.4m!)
-        mid = spine[len(spine) // 2 + 1]
-        canopy_centers.append((mid[0], mid[1] + 0.15, mid[2], 0.78, 0.62, 0.76))
+        # Distribute secondary branches along upper 60% of each primary limb
+        fracs = np.linspace(0.36, 0.78, n_sec)
+        for si, frac in enumerate(fracs):
+            s_idx = max(1, min(len(spine) - 2, int(round(frac * (len(spine) - 1)))))
+            s_start = spine[s_idx]
+            side_sign = 1.0 if (si + bi) % 2 == 0 else -1.0
+            sec_az = az + side_sign * float(rng.uniform(0.46, 0.92))
+            sec_len = float(rng.uniform(0.56, 0.84)) * (1.08 - 0.32 * frac)
+            sec_rise = float(rng.uniform(0.24, 0.56)) * (0.88 if bi < 3 else 0.95)
+            sca, ssa = math.cos(sec_az), math.sin(sec_az)
+            s_mid = s_start + np.array([0.52 * sec_len * sca, sec_rise * 0.68 + 0.08, 0.52 * sec_len * ssa])
+            s_end = s_start + np.array([sec_len * sca, sec_rise, sec_len * ssa])
+            sec_spine = _catmull_rom([s_start, s_mid, s_end], samples_per_seg=2)
+            r_sec0 = float(rr[s_idx]) * 0.74
+            add_tube_sweep(trunk, sec_spine, np.linspace(r_sec0, 0.012, len(sec_spine)), segs=6, cap_start=True, cap_end=True)
+            sub_tips.append((s_end.copy(), float(rng.uniform(0.42, 0.54))))
+            n_secondary += 1
 
-        # Secondary twig branching off mid-upper limb
-        sec_az = az + (0.58 if bi % 2 == 0 else -0.58)
-        sec_start = spine[len(spine) // 2]
-        sec_end = np.array([
-            sec_start[0] + 0.56 * math.cos(sec_az),
-            sec_start[1] + 0.38,
-            sec_start[2] + 0.56 * math.sin(sec_az),
-        ])
-        sec_ctrl = [
-            sec_start,
-            0.5 * (sec_start + sec_end) + np.array([0.0, 0.12, 0.0]),
-            sec_end,
-        ]
-        sec_spine = _catmull_rom(sec_ctrl, samples_per_seg=3)
-        add_tube_sweep(trunk, sec_spine, np.linspace(0.045, 0.018, len(sec_spine)), segs=7, cap_start=True, cap_end=True)
-        canopy_centers.append((sec_end[0], sec_end[1] + 0.02, sec_end[2], 0.72, 0.56, 0.70))
+            # Split selected secondary branches into fine tapered tertiary twigs
+            if si in tert_idxs:
+                t_idx = max(1, len(sec_spine) // 2)
+                t_start = sec_spine[t_idx]
+                tert_az = sec_az + (-side_sign) * float(rng.uniform(0.48, 0.88))
+                tert_len = float(rng.uniform(0.36, 0.56))
+                tert_rise = float(rng.uniform(0.18, 0.42))
+                tca, tsa = math.cos(tert_az), math.sin(tert_az)
+                t_mid = t_start + np.array([0.50 * tert_len * tca, tert_rise * 0.65 + 0.06, 0.50 * tert_len * tsa])
+                t_end = t_start + np.array([tert_len * tca, tert_rise, tert_len * tsa])
+                tert_spine = _catmull_rom([t_start, t_mid, t_end], samples_per_seg=2)
+                add_tube_sweep(trunk, tert_spine, np.linspace(0.020, 0.007, len(tert_spine)), segs=5, cap_start=True, cap_end=True)
+                sub_tips.append((t_end.copy(), float(rng.uniform(0.34, 0.46))))
+                n_tertiary += 1
 
-    # Central crown puffs so canopy feels lush and architectural from below & sides
-    canopy_centers.extend([
-        (0.00, 3.65, 0.00, 1.08, 0.82, 1.02),
-        (0.28, 3.98, -0.18, 0.80, 0.64, 0.78),
-    ])  # Total = 17 organic overlapping leaf lobes!
+    # Add 6 small airy fork twigs near upper crown tips? No, 15 secondary + 11 tertiary = 26 sub-branches!
+    crown_center = np.array([0.0, 3.32, 0.0], dtype=np.float64)
 
-    # Build displaced organic leaf puffs (low poly per puff -> lush total silhouette ~3.8k tris)
-    n_lat, n_lon = 7, 11
-    phis = np.linspace(-0.5 * math.pi, 0.5 * math.pi, n_lat + 1)
-    thetas = np.linspace(0.0, 2.0 * math.pi, n_lon + 1)
-    for idx, (cx, cy, cz, rx, ry, rz) in enumerate(canopy_centers):
-        ph_seed = idx * 1.73
-        grid = np.zeros((n_lat + 1, n_lon + 1, 3), dtype=np.float64)
-        for iv, p in enumerate(phis):
-            cp, sp = math.cos(p), math.sin(p)
-            for iu, t in enumerate(thetas):
-                dx, dy, dz = cp * math.cos(t), sp, cp * math.sin(t)
-                wob = (
-                    1.0
-                    + 0.13 * math.sin(3.0 * t + ph_seed) * cp
-                    + 0.10 * math.cos(2.0 * t - 2.0 * p + ph_seed * 0.7)
-                    + 0.07 * math.sin(4.0 * p + ph_seed * 1.3)
-                )
-                grid[iv, iu] = [cx + dx * rx * wob, cy + dy * ry * wob, cz + dz * rz * wob]
+    # Assemble leaf-sprig card cluster anchors from exact branch tips!
+    # 26 secondary/tertiary tips + 6 primary tips = 32 branch clusters -> ~340 cards total
+    card_anchors: List[Tuple[np.ndarray, float, int]] = []
+    for tip_pos, spread in sub_tips:
+        card_anchors.append((tip_pos, spread, 11))  # 26 * 11 = 286 cards
+    for ptip in primary_tips:
+        card_anchors.append((ptip, 0.50, 9))        # 6 * 9 = 54 cards -> total 340 cards!
 
-        # Smooth vertex normals relative to puff center
-        nrm = np.zeros_like(grid)
-        ctr = np.array([cx, cy, cz])
-        for iv in range(n_lat + 1):
-            ivm, ivp = max(0, iv - 1), min(n_lat, iv + 1)
-            for iu in range(n_lon + 1):
-                ium, iup = (iu - 1) % n_lon, (iu + 1) % n_lon
-                du = grid[iv, iup] - grid[iv, ium]
-                dv = grid[ivp, iu] - grid[ivm, iu]
-                cand = np.cross(dv, du)
-                rad = grid[iv, iu] - ctr
-                if np.linalg.norm(cand) < 1e-10:
-                    cand = rad
-                elif float(np.dot(cand, rad)) < 0.0:
-                    cand = -cand
-                nrm[iv, iu] = _normalize(cand)
+    total_cards = 0
+    for cluster_pos, spread, n_cards in card_anchors:
+        for ci in range(n_cards):
+            # Golden-angle phyllotaxis around each branch tip with gentle vertical flattening
+            ga = ci * 2.3999632 + float(rng.uniform(-0.35, 0.35))
+            rad_f = math.sqrt((ci + 0.35) / n_cards) * float(rng.uniform(0.72, 1.12))
+            off_x = spread * rad_f * math.cos(ga)
+            off_z = spread * rad_f * math.sin(ga)
+            off_y = spread * float(rng.uniform(-0.34, 0.44)) + (0.08 if ci < 3 else 0.0)
+            card_pos = cluster_pos + np.array([off_x, off_y, off_z], dtype=np.float64)
 
-        for iv in range(n_lat):
-            v0, v1 = iv / n_lat, (iv + 1) / n_lat
-            for iu in range(n_lon):
-                u0, u1 = iu / n_lon, (iu + 1) / n_lon
-                canopy.add_quad(
-                    grid[iv, iu], grid[iv + 1, iu], grid[iv + 1, iu + 1], grid[iv, iu + 1],
-                    (u0, v0), (u0, v1), (u1, v1), (u1, v0),
-                    nrm[iv, iu], nrm[iv + 1, iu], nrm[iv + 1, iu + 1], nrm[iv, iu + 1],
-                )
+            # Random multi-angle orientation biased subtly outward & tilted gently toward sky
+            yaw = float(rng.uniform(0.0, 2.0 * math.pi))
+            pitch = float(rng.uniform(-0.92, 0.92))
+            roll = float(rng.uniform(-0.65, 0.65))
+            R_c = (
+                np.array([[math.cos(yaw), 0.0, math.sin(yaw)], [0.0, 1.0, 0.0], [-math.sin(yaw), 0.0, math.cos(yaw)]])
+                @ np.array([[1.0, 0.0, 0.0], [0.0, math.cos(pitch), -math.sin(pitch)], [0.0, math.sin(pitch), math.cos(pitch)]])
+                @ np.array([[math.cos(roll), -math.sin(roll), 0.0], [math.sin(roll), math.cos(roll), 0.0], [0.0, 0.0, 1.0]])
+            )
+            right_ax = R_c[:, 0]
+            up_ax = R_c[:, 1]
 
-    # Shift BOTH by the exact same delta so trunk base is y=0.0 and canopy stays locked to branches!
+            card_w = float(rng.uniform(0.48, 0.74))
+            card_h = card_w * float(rng.uniform(0.88, 1.12))
+            arch_d = card_w * float(rng.uniform(0.14, 0.22))
+            cup_d = card_w * float(rng.uniform(0.08, 0.14))
+            twist = float(rng.uniform(-0.22, 0.22))
+
+            _add_curved_foliage_card(
+                canopy,
+                anchor=card_pos,
+                right_axis=right_ax,
+                up_axis=up_ax,
+                width=card_w,
+                height=card_h,
+                arch_depth=arch_d,
+                cup_depth=cup_d,
+                twist_rad=twist,
+                cols=2,
+                rows=2,
+                anchor_at_bottom=False,
+                cluster_center=cluster_pos,
+                crown_center=crown_center,
+                cluster_blend=0.58,
+                crown_blend=0.20,
+                up_bias=0.35,
+            )
+            total_cards += 1
+
+    # Ground trunk strictly to y = 0.0 and translate canopy by the EXACT same offset
     dy = trunk.ground_y(0.0)
     canopy.translate(0.0, dy, 0.0)
 
@@ -2120,18 +2319,275 @@ def build_tree_pair() -> Tuple[MeshBuilder, MeshBuilder, Dict[str, object]]:
         "trunk_height_m": round(float(trunk.bounds()[1][1]), 4),
         "canopy_min_y_m": round(float(c_mn[1]), 4),
         "canopy_max_y_m": round(float(c_mx[1]), 4),
-        "num_leaf_lobes": len(canopy_centers),
+        "num_primary_limbs": len(primary_defs),
+        "num_secondary_branches": n_secondary,
+        "num_tertiary_branches": n_tertiary,
+        "num_sub_branches": n_secondary + n_tertiary,
+        "num_leaf_cards": total_cards,
+        "uv_mode": "full_[0,1]_per_card_for_alpha_cutout",
+        "albedo_texture_hint": "LeafCluster_Albedo.png",
         "placement_note": "Place Tree_Trunk.obj and Tree_Canopy.obj at the EXACT same (x, 0, z) world position.",
     }
     return trunk, canopy, align_info
 
 
+def build_meadow_tuft() -> Tuple[MeshBuilder, Dict[str, object]]:
+    """Ornamental grass/reed clump: 6 crossed curved blade cards with v=0 at ground."""
+    mb = MeshBuilder("MeadowTuft")
+    # (az_deg, width, height, base_off_x, base_off_z, arch_depth, cup_depth, twist)
+    blade_specs = [
+        (  0.0, 0.64, 0.48,  0.000,  0.000, 0.095, 0.045,  0.06),
+        ( 31.0, 0.60, 0.45,  0.022, -0.015, 0.110, 0.038, -0.08),
+        ( 63.0, 0.66, 0.47, -0.018,  0.020, 0.088, 0.048,  0.05),
+        ( 95.0, 0.58, 0.43,  0.016,  0.024, 0.105, 0.036, -0.07),
+        (126.0, 0.65, 0.46, -0.025, -0.014, 0.098, 0.044,  0.09),
+        (154.0, 0.61, 0.42,  0.012, -0.022, 0.085, 0.040, -0.05),
+    ]
+    for az_d, w, h, ox, oz, arch_d, cup_d, tw in blade_specs:
+        az = math.radians(az_d)
+        right_ax = np.array([math.cos(az), 0.0, math.sin(az)], dtype=np.float64)
+        up_ax = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        _add_curved_foliage_card(
+            mb,
+            anchor=np.array([ox, 0.0, oz], dtype=np.float64),
+            right_axis=right_ax,
+            up_axis=up_ax,
+            width=w,
+            height=h,
+            arch_depth=arch_d,
+            cup_depth=cup_d,
+            twist_rad=tw,
+            cols=2,
+            rows=3,
+            anchor_at_bottom=True,
+            clamp_min_y=0.0,
+        )
+
+    # Fine-tune exact overall span ~0.70m wide x 0.48m tall grounded at y=0.0
+    mn, mx = mb.bounds()
+    cur_w = max(float(mx[0] - mn[0]), float(mx[2] - mn[2]))
+    s_xz = 0.70 / cur_w
+    s_y = 0.48 / float(mx[1] - mn[1])
+    mb.transform(lambda p: p * np.array([s_xz, s_y, s_xz]))
+    mb.ground_y(0.0)
+    mb.center_xz()
+    meta = {
+        "num_blade_cards": len(blade_specs),
+        "uv_mode": "full_[0,1]_per_card_v0_bottom_v1_tip",
+        "albedo_texture_hint": "OrnamentalGrass_Albedo.png",
+    }
+    return mb, meta
+
+
+def build_garden_shrub() -> Tuple[MeshBuilder, Dict[str, object]]:
+    """Low ornamental shrub: ~85 curved leaf-sprig cards in organic asymmetrical domes."""
+    rng = np.random.default_rng(771199)
+    mb = MeshBuilder("GardenShrub")
+
+    # 4 asymmetrical overlapping lobe mounds (center_x, center_y, center_z, rx, ry, rz, n_cards)
+    domes = [
+        ( 0.00, 0.30,  0.00, 0.30, 0.25, 0.28, 30),
+        (-0.26, 0.22,  0.11, 0.22, 0.18, 0.20, 21),
+        ( 0.25, 0.24, -0.09, 0.23, 0.19, 0.21, 20),
+        ( 0.04, 0.19, -0.22, 0.18, 0.16, 0.17, 14),
+    ]  # Total = 85 cards!
+    macro_center = np.array([0.0, 0.24, 0.0], dtype=np.float64)
+
+    total_cards = 0
+    for cx, cy, cz, rx, ry, rz, n_cards in domes:
+        d_ctr = np.array([cx, cy, cz], dtype=np.float64)
+        for ci in range(n_cards):
+            # Golden spiral over upper hemisphere/flanks with organic airiness
+            t = (ci + 0.5) / n_cards
+            phi_s = math.asin(max(-0.35, min(0.96, 1.0 - 1.32 * t)))
+            theta = ci * 2.3999632 + float(rng.uniform(-0.28, 0.28))
+            rad_mul = float(rng.uniform(0.68, 1.08))
+            px = cx + rx * rad_mul * math.cos(phi_s) * math.cos(theta)
+            py = cy + ry * rad_mul * math.sin(phi_s)
+            pz = cz + rz * rad_mul * math.cos(phi_s) * math.sin(theta)
+            card_pos = np.array([px, max(0.08, py), pz], dtype=np.float64)
+
+            yaw = float(rng.uniform(0.0, 2.0 * math.pi))
+            pitch = float(rng.uniform(-0.82, 0.82))
+            roll = float(rng.uniform(-0.55, 0.55))
+            R_c = (
+                np.array([[math.cos(yaw), 0.0, math.sin(yaw)], [0.0, 1.0, 0.0], [-math.sin(yaw), 0.0, math.cos(yaw)]])
+                @ np.array([[1.0, 0.0, 0.0], [0.0, math.cos(pitch), -math.sin(pitch)], [0.0, math.sin(pitch), math.cos(pitch)]])
+                @ np.array([[math.cos(roll), -math.sin(roll), 0.0], [math.sin(roll), math.cos(roll), 0.0], [0.0, 0.0, 1.0]])
+            )
+
+            cw = float(rng.uniform(0.22, 0.34))
+            ch = cw * float(rng.uniform(0.88, 1.12))
+            _add_curved_foliage_card(
+                mb,
+                anchor=card_pos,
+                right_axis=R_c[:, 0],
+                up_axis=R_c[:, 1],
+                width=cw,
+                height=ch,
+                arch_depth=cw * float(rng.uniform(0.14, 0.22)),
+                cup_depth=cw * float(rng.uniform(0.08, 0.14)),
+                twist_rad=float(rng.uniform(-0.20, 0.20)),
+                cols=2,
+                rows=2,
+                anchor_at_bottom=False,
+                cluster_center=d_ctr,
+                crown_center=macro_center,
+                cluster_blend=0.52,
+                crown_blend=0.25,
+                up_bias=0.38,
+                clamp_min_y=0.0,
+            )
+            total_cards += 1
+
+    # Normalize gently to ~1.05m wide x 0.68m tall grounded flush at y = 0.0
+    mn, mx = mb.bounds()
+    cur_w = max(float(mx[0] - mn[0]), float(mx[2] - mn[2]))
+    s_xz = 1.05 / cur_w
+    s_y = 0.68 / float(mx[1] - mn[1])
+    mb.transform(lambda p: p * np.array([s_xz, s_y, s_xz]))
+    mb.ground_y(0.0)
+    mb.center_xz()
+    meta = {
+        "num_leaf_cards": total_cards,
+        "num_domes": len(domes),
+        "uv_mode": "full_[0,1]_per_card_for_alpha_cutout",
+        "albedo_texture_hint": "LeafCluster_Albedo.png",
+    }
+    return mb, meta
+
+
+def build_garden_boulder() -> Tuple[MeshBuilder, Dict[str, object]]:
+    """Weathered multi-faceted limestone garden rock (~0.85m x 0.46m x 0.72m), min_y=0."""
+    mb = MeshBuilder("GardenBoulder")
+    verts, tris = _subdivide_icosahedron(subdiv=3)
+
+    # Start elongated along sedimentary bedding axes
+    pts = verts * np.array([1.14, 0.72, 0.96], dtype=np.float64)
+
+    # 15 geological cleavage/fracture planes (unit normal, offset distance)
+    planes = [
+        # Broad flat limestone top shelf & tilted shoulder ledges
+        (_normalize([ 0.14,  0.96, -0.10]), 0.56),
+        (_normalize([-0.55,  0.76,  0.34]), 0.68),
+        (_normalize([ 0.62,  0.72, -0.28]), 0.66),
+        (_normalize([ 0.18,  0.65,  0.73]), 0.67),
+        # Steep fractured side facets
+        (_normalize([ 0.96,  0.18,  0.22]), 0.86),
+        (_normalize([-0.92,  0.24, -0.26]), 0.82),
+        (_normalize([ 0.34,  0.14, -0.93]), 0.78),
+        (_normalize([-0.28,  0.10,  0.95]), 0.80),
+        (_normalize([ 0.78, -0.12,  0.61]), 0.84),
+        (_normalize([-0.74, -0.08,  0.66]), 0.82),
+        (_normalize([ 0.72,  0.04, -0.69]), 0.80),
+        (_normalize([-0.78,  0.12, -0.61]), 0.81),
+        # Subtle lower bevels & stable flat limestone bed base
+        (_normalize([ 0.42, -0.68,  0.32]), 0.64),
+        (_normalize([-0.40, -0.72, -0.28]), 0.62),
+        (np.array([0.0, -1.0, 0.0], dtype=np.float64), 0.34),
+    ]
+
+    # Smooth-max half-space clipping preserves crisp rock facets with slightly weathered edges
+    k_soft = 0.042
+    for i in range(len(pts)):
+        d_vec = _normalize(pts[i])
+        r_max = 1.35
+        for n_p, dist_p in planes:
+            dot_nd = float(np.dot(d_vec, n_p))
+            if dot_nd > 1e-4:
+                r_plane = dist_p / dot_nd
+                # Soft-min (smooth fracture ridge transition)
+                h = max(0.0, min(1.0, 0.5 + 0.5 * (r_max - r_plane) / k_soft))
+                r_max = r_max * (1.0 - h) + r_plane * h - k_soft * h * (1.0 - h)
+        p = d_vec * r_max
+        # Subtle horizontal sedimentary limestone strata + organic surface ripple
+        strata = 0.022 * math.sin(p[1] * 26.0 + 1.4 * math.sin(p[0] * 3.8 + p[2] * 3.1))
+        ripple = (
+            0.018 * math.sin(p[0] * 6.5 + p[2] * 4.8) * math.cos(p[1] * 5.2)
+            + 0.011 * math.cos(p[0] * 11.2 - p[2] * 9.4 + 0.7)
+        )
+        p = p + np.array([d_vec[0] * (strata + ripple), d_vec[1] * ripple * 0.6, d_vec[2] * (strata + ripple)])
+        # Firm flattened underside for rock-solid ground seating
+        if p[1] < -0.30:
+            p[1] = -0.30
+        pts[i] = p
+
+    # Scale to exact target footprint ~0.85m x 0.46m x 0.72m grounded at min_y = 0.0
+    mn = pts.min(axis=0)
+    mx = pts.max(axis=0)
+    span = np.maximum(mx - mn, 1e-6)
+    center = 0.5 * (mn + mx)
+    target = np.array([0.85, 0.46, 0.72], dtype=np.float64)
+    pts = (pts - center) * (target / span)
+    pts[:, 1] -= float(pts[:, 1].min())
+
+    # Compute face normals and dihedral-aware creased vertex normals for crisp weathered facets
+    face_n = np.zeros((len(tris), 3), dtype=np.float64)
+    vert_faces: List[List[int]] = [[] for _ in range(len(pts))]
+    for fi, (a, b, c) in enumerate(tris):
+        fn = _normalize(np.cross(pts[b] - pts[a], pts[c] - pts[a]))
+        # Ensure outward orientation relative to rock center
+        fc = (pts[a] + pts[b] + pts[c]) / 3.0 - np.array([0.0, 0.22, 0.0])
+        if float(np.dot(fn, fc)) < 0.0:
+            fn = -fn
+            tris[fi] = (a, c, b)
+        face_n[fi] = fn
+        vert_faces[a].append(fi)
+        vert_faces[b].append(fi)
+        vert_faces[c].append(fi)
+
+    crease_cos = math.cos(math.radians(30.0))
+    span_xz_y = np.maximum(pts.max(axis=0) - pts.min(axis=0), 1e-6)
+    min_pt = pts.min(axis=0)
+
+    for fi, (a, b, c) in enumerate(tris):
+        fn = face_n[fi]
+        # Creased normals: average neighbor faces within 30 deg for smooth planes + crisp ridges
+        v_nrms = []
+        for vi in (a, b, c):
+            acc = np.zeros(3, dtype=np.float64)
+            for nfi in vert_faces[vi]:
+                if float(np.dot(face_n[nfi], fn)) >= crease_cos:
+                    acc += face_n[nfi]
+            v_nrms.append(_normalize(acc if np.linalg.norm(acc) > 1e-9 else fn))
+
+        # Dominant-axis box-projected UVs mapped strictly into [0, 1] per face (zero stretching!)
+        ax, ay, az = abs(float(fn[0])), abs(float(fn[1])), abs(float(fn[2]))
+        tri_uvs = []
+        for vi in (a, b, c):
+            p = pts[vi]
+            if ay >= ax and ay >= az:
+                u = (float(p[0]) - float(min_pt[0])) / float(span_xz_y[0])
+                v = (float(p[2]) - float(min_pt[2])) / float(span_xz_y[2])
+            elif ax >= ay and ax >= az:
+                u = (float(p[2]) - float(min_pt[2])) / float(span_xz_y[2])
+                v = (float(p[1]) - float(min_pt[1])) / float(span_xz_y[1])
+            else:
+                u = (float(p[0]) - float(min_pt[0])) / float(span_xz_y[0])
+                v = (float(p[1]) - float(min_pt[1])) / float(span_xz_y[1])
+            tri_uvs.append((max(0.0, min(1.0, u)), max(0.0, min(1.0, v))))
+
+        mb.add_tri(
+            pts[a], pts[b], pts[c],
+            tri_uvs[0], tri_uvs[1], tri_uvs[2],
+            v_nrms[0], v_nrms[1], v_nrms[2],
+        )
+
+    mb.ground_y(0.0)
+    mb.center_xz()
+    meta = {
+        "material_hint": "weathered_limestone_faceted",
+        "cleavage_planes": len(planes),
+    }
+    return mb, meta
+
+
 def build_indoor_plant_pair() -> Tuple[MeshBuilder, MeshBuilder, Dict[str, object]]:
-    """Build fluted IndoorPlant_Pot.obj + aligned IndoorPlant_Leaves.obj (fiddle-leaf/rubber)."""
+    """Build fluted IndoorPlant_Pot.obj + refined arched IndoorPlant_Leaves.obj."""
     pot = MeshBuilder("IndoorPlant_Pot")
     leaves = MeshBuilder("IndoorPlant_Leaves")
 
-    # Fluted matte ceramic planter (height = 0.42m, max outer radius = 0.21m)
+    # Fluted matte ceramic planter (height = 0.42m, max outer radius = 0.21m) — UNCHANGED
     pot_profile = [
         (0.146, 0.000),
         (0.156, 0.012),
@@ -2164,87 +2620,110 @@ def build_indoor_plant_pair() -> Tuple[MeshBuilder, MeshBuilder, Dict[str, objec
     ]
     add_lathe(pot, soil_profile, segs=32, smooth_deg=55.0, cap_bottom=False, cap_top=True)
 
-    # 11 gracefully curving stems & arched pointed broadleaf blades emerging from y=0.36m up to y=1.18m
+    # 13 delicately arched stems & slender veined pointed blades (y ≈ 0.35m up to y ≈ 1.24m)
+    # (az_deg, stem_h, reach, leaf_len, leaf_w, pitch_deg, lat_sway, roll_deg)
     leaf_specs = [
-        # (az_deg, stem_h, reach, leaf_len, leaf_w, pitch_deg)
-        (  0.0, 0.52, 0.24, 0.28, 0.165, 36.0),
-        ( 35.0, 0.45, 0.30, 0.26, 0.155, 48.0),
-        ( 72.0, 0.37, 0.34, 0.25, 0.150, 56.0),
-        (110.0, 0.49, 0.27, 0.27, 0.160, 42.0),
-        (145.0, 0.33, 0.35, 0.24, 0.145, 62.0),
-        (182.0, 0.53, 0.22, 0.28, 0.168, 34.0),
-        (218.0, 0.40, 0.32, 0.26, 0.155, 52.0),
-        (252.0, 0.31, 0.35, 0.24, 0.142, 60.0),
-        (288.0, 0.47, 0.28, 0.27, 0.160, 40.0),
-        (322.0, 0.36, 0.33, 0.25, 0.148, 55.0),
-        (195.0, 0.58, 0.08, 0.26, 0.150, 22.0),  # Tall central crown leaf reaching ~1.18m!
+        (  0.0, 0.54, 0.25, 0.285, 0.132, 36.0,  0.028,  6.0),
+        ( 28.0, 0.44, 0.32, 0.265, 0.124, 52.0, -0.022, -8.0),
+        ( 60.0, 0.36, 0.36, 0.255, 0.118, 60.0,  0.020,  5.0),
+        ( 91.0, 0.50, 0.28, 0.278, 0.130, 42.0, -0.026, -6.0),
+        (124.0, 0.33, 0.37, 0.245, 0.114, 64.0,  0.024,  7.0),
+        (156.0, 0.47, 0.30, 0.270, 0.126, 46.0, -0.020, -5.0),
+        (184.0, 0.57, 0.23, 0.292, 0.136, 33.0,  0.025,  6.0),
+        (214.0, 0.39, 0.34, 0.260, 0.122, 56.0, -0.024, -8.0),
+        (246.0, 0.31, 0.36, 0.242, 0.115, 62.0,  0.018,  4.0),
+        (276.0, 0.49, 0.28, 0.275, 0.128, 43.0, -0.028, -7.0),
+        (308.0, 0.37, 0.35, 0.256, 0.120, 57.0,  0.022,  6.0),
+        (338.0, 0.53, 0.24, 0.282, 0.130, 38.0, -0.018, -5.0),
+        (198.0, 0.655, 0.08, 0.275, 0.128, 20.0,  0.016,  4.0),  # Tall central crown leaf reaching ~1.24m
     ]
 
-    for az_d, sh, reach, llen, lw, pitch_d in leaf_specs:
+    for az_d, sh, reach, llen, lw, pitch_d, lat_sway, roll_d in leaf_specs:
         az = math.radians(az_d)
         ca, sa = math.cos(az), math.sin(az)
-        base_r = 0.035 + 0.025 * (reach / 0.38)
+        side_dir = np.array([-sa, 0.0, ca], dtype=np.float64)
+        base_r = 0.030 + 0.024 * (reach / 0.38)
         ctrl = [
-            (base_r * ca, 0.355, base_r * sa),
-            ((base_r + 0.22 * reach) * ca, 0.355 + 0.52 * sh, (base_r + 0.22 * reach) * sa),
-            ((base_r + 0.62 * reach) * ca, 0.355 + 0.88 * sh, (base_r + 0.62 * reach) * sa),
-            ((base_r + 0.92 * reach) * ca, 0.355 + sh, (base_r + 0.92 * reach) * sa),
+            np.array([base_r * ca, 0.352, base_r * sa]),
+            np.array([(base_r + 0.20 * reach) * ca, 0.352 + 0.50 * sh, (base_r + 0.20 * reach) * sa]) + side_dir * (lat_sway * 0.45),
+            np.array([(base_r + 0.58 * reach) * ca, 0.352 + 0.86 * sh, (base_r + 0.58 * reach) * sa]) + side_dir * lat_sway,
+            np.array([(base_r + 0.94 * reach) * ca, 0.352 + sh, (base_r + 0.94 * reach) * sa]) + side_dir * (lat_sway * 0.82),
         ]
         spine = _catmull_rom(ctrl, samples_per_seg=4)
-        add_tube_sweep(leaves, spine, np.linspace(0.011, 0.0055, len(spine)), segs=8, cap_start=True, cap_end=True)
+        add_tube_sweep(leaves, spine, np.linspace(0.0086, 0.0040, len(spine)), segs=8, cap_start=True, cap_end=True)
 
-        # Build thick two-sided arched pointed leaf blade attached to stem tip
+        # Build slender veined pointed blade attached cleanly to stem tip
         tip = spine[-1]
         dir_out = np.array([ca, 0.0, sa], dtype=np.float64)
-        side_dir = np.array([-sa, 0.0, ca], dtype=np.float64)
         pitch = math.radians(pitch_d)
         fwd = _normalize(dir_out * math.sin(pitch) + np.array([0.0, math.cos(pitch), 0.0]))
-        up_l = _normalize(np.cross(side_dir, fwd))
+        roll = math.radians(roll_d)
+        cr, sr = math.cos(roll), math.sin(roll)
+        up_raw = _normalize(np.cross(side_dir, fwd))
+        if up_raw[1] < 0:
+            up_raw = -up_raw
+        side_l = _normalize(side_dir * cr + up_raw * sr)
+        up_l = _normalize(np.cross(side_l, fwd))
         if up_l[1] < 0:
             up_l = -up_l
 
-        nu = 8  # length segments
-        nv = 5  # width segments (-1, -0.5, 0, +0.5, +1)
+        nu = 10  # smoother arched spine
+        nv = 5   # (-1, -0.5, 0, +0.5, +1)
         us = np.linspace(0.0, 1.0, nu)
         vs = np.linspace(-1.0, 1.0, nv)
         top_g = np.zeros((nu, nv, 3), dtype=np.float64)
         bot_g = np.zeros((nu, nv, 3), dtype=np.float64)
-        thick = 0.0045
+        thick = 0.0032
         for iu, u in enumerate(us):
-            # Fiddle/rubber-leaf silhouette: broad mid-upper body, pointed tip
-            width_env = math.sin(u * math.pi) ** 0.72 * (0.85 + 0.28 * u)
-            # Graceful downward droop toward leaf tip
-            droop = -0.055 * (u ** 2.1)
+            # Refined botanical lanceolate-ovate profile tapering to crisp acuminate tip
+            width_env = (math.sin(u * math.pi) ** 0.78) * (0.94 + 0.22 * u) * (1.0 - 0.16 * (u ** 3.2))
+            # Graceful arching droop toward tip
+            droop = -0.068 * (u ** 2.05) + 0.012 * math.sin(u * math.pi)
             for iv, v in enumerate(vs):
-                # Subtle V-fold along midrib
-                fold = 0.016 * abs(v) * width_env
-                # Slight wavy organic margin
-                wave = 0.004 * math.sin(u * 3.0 * math.pi) * (v ** 2)
+                # Distinct midrib V-channel + subtle lateral venation ripples
+                fold = 0.018 * abs(v) * width_env
+                vein = 0.0024 * math.sin((u * 7.0 - abs(v) * 1.4) * math.pi) * (abs(v) ** 0.8) * width_env
+                wave = 0.0038 * math.sin(u * 3.5 * math.pi) * (v ** 2) * width_env
                 p_mid = (
                     tip
                     + fwd * (u * llen)
-                    + side_dir * (v * 0.5 * lw * width_env)
-                    + up_l * (fold + droop + wave)
+                    + side_l * (v * 0.5 * lw * width_env)
+                    + up_l * (fold + droop + vein + wave)
                 )
-                top_g[iu, iv] = p_mid + up_l * (thick * 0.5)
-                bot_g[iu, iv] = p_mid - up_l * (thick * 0.5)
+                # Taper blade thickness cleanly toward margin & tip
+                t_loc = thick * (0.55 + 0.45 * (1.0 - abs(v))) * (1.0 - 0.4 * u)
+                top_g[iu, iv] = p_mid + up_l * (t_loc * 0.5)
+                bot_g[iu, iv] = p_mid - up_l * (t_loc * 0.5)
+
+        # Smooth interpolated vertex normals for glossy sunlit leaf highlights
+        n_top = np.zeros((nu, nv, 3), dtype=np.float64)
+        for iu in range(nu):
+            ium, iup = max(0, iu - 1), min(nu - 1, iu + 1)
+            for iv in range(nv):
+                ivm, ivp = max(0, iv - 1), min(nv - 1, iv + 1)
+                du_v = top_g[iup, iv] - top_g[ium, iv]
+                dv_v = top_g[iu, ivp] - top_g[iu, ivm]
+                cand = np.cross(du_v, dv_v)
+                if np.linalg.norm(cand) < 1e-10:
+                    cand = up_l
+                elif float(np.dot(cand, up_l)) < 0.0:
+                    cand = -cand
+                n_top[iu, iv] = _normalize(cand)
 
         for iu in range(nu - 1):
             u0, u1 = iu / (nu - 1), (iu + 1) / (nu - 1)
             for iv in range(nv - 1):
                 v0, v1 = iv / (nv - 1), (iv + 1) / (nv - 1)
-                # Top surface
-                t00, t10 = top_g[iu, iv], top_g[iu + 1, iv]
-                t11, t01 = top_g[iu + 1, iv + 1], top_g[iu, iv + 1]
-                nt = _normalize(np.cross(t10 - t00, t01 - t00))
-                if float(np.dot(nt, up_l)) < 0:
-                    nt = -nt
-                leaves.add_quad(t00, t10, t11, t01, (u0, v0), (u1, v0), (u1, v1), (u0, v1), nt, nt, nt, nt)
-                # Bottom surface
-                b00, b10 = bot_g[iu, iv], bot_g[iu + 1, iv]
-                b11, b01 = bot_g[iu + 1, iv + 1], bot_g[iu, iv + 1]
-                nb = -nt
-                leaves.add_quad(b00, b01, b11, b10, (u0, v0), (u0, v1), (u1, v1), (u1, v0), nb, nb, nb, nb)
+                leaves.add_quad(
+                    top_g[iu, iv], top_g[iu + 1, iv], top_g[iu + 1, iv + 1], top_g[iu, iv + 1],
+                    (u0, v0), (u1, v0), (u1, v1), (u0, v1),
+                    n_top[iu, iv], n_top[iu + 1, iv], n_top[iu + 1, iv + 1], n_top[iu, iv + 1],
+                )
+                leaves.add_quad(
+                    bot_g[iu, iv], bot_g[iu, iv + 1], bot_g[iu + 1, iv + 1], bot_g[iu + 1, iv],
+                    (u0, v0), (u0, v1), (u1, v1), (u1, v0),
+                    -n_top[iu, iv], -n_top[iu, iv + 1], -n_top[iu + 1, iv + 1], -n_top[iu + 1, iv],
+                )
 
     dy = pot.ground_y(0.0)
     leaves.translate(0.0, dy, 0.0)
@@ -2272,6 +2751,9 @@ def main() -> None:
     easel_mb, easel_meta = build_instruction_easel()
     tree_trunk, tree_canopy, tree_meta = build_tree_pair()
     plant_pot, plant_leaves, plant_meta = build_indoor_plant_pair()
+    meadow_tuft, meadow_meta = build_meadow_tuft()
+    garden_shrub, shrub_meta = build_garden_shrub()
+    garden_boulder, boulder_meta = build_garden_boulder()
 
     builders: List[Tuple[str, MeshBuilder, Optional[Dict[str, object]]]] = [
         ("Credenza", build_credenza(), {"front_facing": "+Z", "top_surface_y_m": 0.80}),
@@ -2323,6 +2805,9 @@ def main() -> None:
         ("PracticeBowl", build_practice_bowl(), {"diameter_m": 0.36, "height_m": 0.16}),
         ("Tree_Trunk", tree_trunk, tree_meta),
         ("Tree_Canopy", tree_canopy, {**tree_meta, "aligned_with": "Tree_Trunk.obj", "ground_at_origin": False}),
+        ("MeadowTuft", meadow_tuft, meadow_meta),
+        ("GardenShrub", garden_shrub, shrub_meta),
+        ("GardenBoulder", garden_boulder, boulder_meta),
         ("IndoorPlant_Pot", plant_pot, plant_meta),
         ("IndoorPlant_Leaves", plant_leaves, {**plant_meta, "aligned_with": "IndoorPlant_Pot.obj", "ground_at_origin": False}),
     ]
