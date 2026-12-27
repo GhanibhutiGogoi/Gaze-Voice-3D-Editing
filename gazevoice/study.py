@@ -61,8 +61,6 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
 
 EXPERIENCES = ("novice", "experienced")
 SCENE_VERSION = "pavilion_v2_baked_gi"
-DEFAULT_TIME_LIMIT_S = 300.0
-DEFAULT_WARMUP_TIME_LIMIT_S = 180.0
 WITHDRAW_STAGES = ("", "consent", "warmup", "T1", "T2", "T3", "T4", "questionnaire", "other")
 
 # 4x4 balanced Latin Square so task order is counterbalanced within each n=12 group (3 people per order).
@@ -80,7 +78,6 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Warm-Up",
         "title": "Practice Selection & Undo (Not Scored)",
         "scored": False,
-        "time_limit_s": DEFAULT_WARMUP_TIME_LIMIT_S,
         "goal": "Look at a non-test object, change its color by voice, then try saying 'Undo'.",
         "acceptance": "Confirm gaze focus and voice round-trip work comfortably before starting T1-T4.",
         "goals": (
@@ -110,7 +107,6 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Resize Vase",
         "title": "Resize & Rotate Only the Middle Vase",
         "scored": True,
-        "time_limit_s": DEFAULT_TIME_LIMIT_S,
         "goal": "Rotate ONLY the middle white vase 90 degrees and scale it 1.5x taller on the credenza.",
         "acceptance": "Middle vase rotated ~90 deg & ~1.5x taller; left & right vases untouched.",
         "goals": (
@@ -149,7 +145,6 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Recolor Sofa",
         "title": "Recolor Modular Sofa Cushions & Frame",
         "scored": True,
-        "time_limit_s": DEFAULT_TIME_LIMIT_S,
         "goal": "Recolor the 3 seat cushions red, yellow, and blue, and turn the outer frame deep green.",
         "acceptance": "Each cushion has its distinct target color; backrest/armrests/base are deep green.",
         "goals": (
@@ -197,7 +192,6 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Move Chairs",
         "title": "Move Both Beige Chairs to Coffee Table",
         "scored": True,
-        "time_limit_s": DEFAULT_TIME_LIMIT_S,
         "goal": "Move ONLY the 2 warm-beige dining chairs to flank and face the coffee table on the rug.",
         "acceptance": "Both beige chairs placed flush facing coffee table; 2 dark-blue chairs untouched.",
         "goals": (
@@ -236,7 +230,6 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Add Lamp",
         "title": "Create & Place a Modern Desk Lamp",
         "scored": True,
-        "time_limit_s": DEFAULT_TIME_LIMIT_S,
         "goal": "Create and place a small warm modern desk lamp flush on the empty right corner of the desk.",
         "acceptance": "Lamp rests flush on right desk corner with no floating gap or wood clipping.",
         "goals": (
@@ -302,8 +295,6 @@ CSV_COLUMNS = (
     "completion_time_s",
     "trial_start_ts",
     "trial_end_ts",
-    "time_limit_s",
-    "timeout",
     "completion_status",
     "active_user_time_s",
     "ai_wait_time_s",
@@ -385,8 +376,8 @@ GOAL_CSV_COLUMNS = (
 )
 
 _PARTICIPANT_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
-_TRIAL_STATUSES = ("pending", "running", "passed", "partial", "failed", "timeout")
-_TERMINAL_STATUSES = ("passed", "partial", "failed", "timeout")
+_TRIAL_STATUSES = ("pending", "running", "passed", "partial", "failed")
+_TERMINAL_STATUSES = ("passed", "partial", "failed")
 _BUILD_VERSION_CACHE: str | None = None
 
 
@@ -510,10 +501,8 @@ def _fresh_trial(
     trial_index: int = 0,
     log_file: str = "",
     scored_by: str = "",
-    time_limit_s: float | None = None,
     compression: CompressionConfig | None = None,
 ) -> dict[str, Any]:
-    limit = float(task.get("time_limit_s", DEFAULT_TIME_LIMIT_S)) if time_limit_s is None else float(time_limit_s)
     return {
         "task_id": task["id"],
         "room_id": task.get("room_id", task["id"]),
@@ -524,7 +513,6 @@ def _fresh_trial(
         "started_at": None,
         "finished_at": None,
         "elapsed_s": 0.0,
-        "time_limit_s": limit,
         "attempt_count": 0,
         "command_ids": [],
         "command_kinds": {},
@@ -575,12 +563,6 @@ def _validate_text(name: str, value: Any, max_len: int = 1000) -> str:
     if not isinstance(value, str) or len(value) > max_len:
         raise ValueError(f"{name} must be text up to {max_len} characters.")
     return value
-
-
-def _validate_time_limit(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or value > 7200:
-        raise ValueError("time_limit_s must be a number between 1 and 7200.")
-    return round(float(value), 2)
 
 
 def _is_gaze_fallback(gaze: Any) -> bool:
@@ -657,11 +639,6 @@ class StudyTracker:
         raw_ai_s = sum(float(v) for v in trial["command_ai_s"].values())
         ai_wait_time_s = round(min(completion_time_s, raw_ai_s) if completion_time_s > 0 else raw_ai_s, 2)
         active_user_time_s = round(max(0.0, completion_time_s - ai_wait_time_s), 2)
-        time_limit_s = float(trial["time_limit_s"])
-        timeout = (
-            trial["status"] == "timeout"
-            or (time_limit_s > 0 and completion_time_s >= time_limit_s and trial["status"] != "pending")
-        )
         goals = [dict(g) for g in trial["goals"]]
         goal_total = len(goals)
         goal_success_count = sum(1 for g in goals if g.get("goal_success"))
@@ -699,8 +676,6 @@ class StudyTracker:
             "trial_end_ts": _iso_ts(trial["finished_at"]),
             "elapsed_s": completion_time_s,
             "completion_time_s": completion_time_s,
-            "time_limit_s": time_limit_s,
-            "timeout": timeout,
             "active_user_time_s": active_user_time_s,
             "ai_wait_time_s": ai_wait_time_s,
             "task_success": task_success,
@@ -739,7 +714,7 @@ class StudyTracker:
         done = [t for t in scored_trials if t["status"] in _TERMINAL_STATUSES]
         passed = [t for t in scored_trials if t["status"] == "passed"]
         partial = [t for t in scored_trials if t["status"] == "partial"]
-        failed = [t for t in scored_trials if t["status"] in ("failed", "timeout")]
+        failed = [t for t in scored_trials if t["status"] == "failed"]
         mean_time = round(sum(t["completion_time_s"] for t in done) / len(done), 2) if done else None
         mean_acc = round(sum(t["goal_accuracy"] for t in done) / len(done), 4) if done else None
         latencies = [t["latency_ms"] for t in scored_trials if t["latency_ms"] is not None]
@@ -811,7 +786,6 @@ class StudyTracker:
                     "build_version": detect_build_version(),
                     "device_2d": def_2d,
                     "device_3d": def_3d,
-                    "time_limit_s": DEFAULT_TIME_LIMIT_S,
                     "compression": CompressionConfig().to_dict(),
                 },
                 "recording_available": self._recorder is not None,
@@ -829,7 +803,6 @@ class StudyTracker:
         device_2d: str | None = None,
         device_3d: str | None = None,
         scene_version: str = SCENE_VERSION,
-        time_limit_s: float | None = None,
         record_screen: bool = False,
         record_audio: bool = False,
     ) -> dict[str, Any]:
@@ -845,7 +818,6 @@ class StudyTracker:
         scene_ver = _validate_text("scene_version", str(scene_version or SCENE_VERSION).strip(), 64) or SCENE_VERSION
         rec_screen = _validate_bool("record_screen", record_screen)
         rec_audio = _validate_bool("record_audio", record_audio)
-        override_limit = _validate_time_limit(time_limit_s) if time_limit_s is not None else None
         def_2d, def_3d = default_devices(self.app_mode)
         dev_2d = _validate_text("device_2d", def_2d if device_2d is None else str(device_2d).strip(), 120)
         dev_3d = _validate_text("device_3d", def_3d if device_3d is None else str(device_3d).strip(), 120)
@@ -870,7 +842,6 @@ class StudyTracker:
                     trial_index=idx,
                     log_file=str(json_path),
                     scored_by=exp_id,
-                    time_limit_s=override_limit if TASK_BY_ID[tid]["scored"] else None,
                     compression=compression,
                 )
                 for idx, tid in enumerate(ordered_all)
@@ -1111,7 +1082,6 @@ class StudyTracker:
         rescue: bool | None = None,
         technical_failure: bool | None = None,
         scored_by: str | None = None,
-        time_limit_s: float | None = None,
         notes: str | None = None,
         goals: dict[str, bool] | list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
@@ -1134,11 +1104,11 @@ class StudyTracker:
                 s["active_task_id"] = task_id
                 if s["record_screen"] and self._recorder is not None:
                     self._start_recording_locked(task_id)
-            elif action in ("complete", "partial", "fail", "timeout"):
+            elif action in ("complete", "partial", "fail"):
                 if trial["status"] == "running" and trial["started_at"] is not None:
                     trial["elapsed_s"] = max(0.0, now - float(trial["started_at"]))
                 trial["finished_at"] = now
-                status_map = {"complete": "passed", "partial": "partial", "fail": "failed", "timeout": "timeout"}
+                status_map = {"complete": "passed", "partial": "partial", "fail": "failed"}
                 trial["status"] = status_map[action]
                 if s["active_task_id"] == task_id:
                     s["active_task_id"] = None
@@ -1152,7 +1122,6 @@ class StudyTracker:
                     trial_index=trial["trial_index"],
                     log_file=str(s["json_path"]),
                     scored_by=s["experimenter_id"],
-                    time_limit_s=trial["time_limit_s"],
                     compression=_session_compression(s),
                 )
                 s["trials"][task_id] = trial
@@ -1187,8 +1156,6 @@ class StudyTracker:
                 trial["technical_failure"] = _validate_bool("technical_failure", technical_failure)
             if scored_by is not None:
                 trial["scored_by"] = _validate_text("scored_by", scored_by.strip(), 64)
-            if time_limit_s is not None:
-                trial["time_limit_s"] = _validate_time_limit(time_limit_s)
             if notes is not None:
                 trial["notes"] = _validate_text("notes", notes, 1000)
 
@@ -1283,8 +1250,6 @@ class StudyTracker:
                 "completion_time_s": f"{tv['completion_time_s']:.2f}",
                 "trial_start_ts": tv["trial_start_ts"],
                 "trial_end_ts": tv["trial_end_ts"],
-                "time_limit_s": f"{tv['time_limit_s']:.2f}",
-                "timeout": int(tv["timeout"]),
                 "completion_status": tv["completion_status"],
                 "active_user_time_s": f"{tv['active_user_time_s']:.2f}",
                 "ai_wait_time_s": f"{tv['ai_wait_time_s']:.2f}",

@@ -428,9 +428,9 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 
 Each testing dashboard adds a **Study bench** panel above Voice with:
 
-- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, per-trial time limit, and optional screen/audio recording toggles.
-- Live trial metrics: elapsed time, timeout badge, `active_user_time_s` vs `ai_wait_time_s`, mean command latency, automatic command/undo/spoken-stop/model-retry/gaze-fallback attribution, and per-task ground-truth **sub-goal checklists** (`W0` + `T1`–`T4`).
-- Scoring & session control: `Mark pass` / `Partial` / `Mark fail` / `Timeout` / `Reset`, error/retry/repair steppers (`wrong_object_edit_count`, `unintended_change_count`, `wrong_attribute_or_value`), `Rescue` / `Tech failure` flags, notes, and a collapsible **Session control & withdrawal** drawer.
+- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, and optional screen/audio recording toggles.
+- Live trial metrics: elapsed time (no limit), `active_user_time_s` vs `ai_wait_time_s`, mean command latency, automatic command/undo/spoken-stop/model-retry/gaze-fallback attribution, and per-task ground-truth **sub-goal checklists** (`W0` + `T1`–`T4`).
+- Scoring & session control: `Mark pass` / `Partial` / `Mark fail` / `Reset`, error/retry/repair steppers (`wrong_object_edit_count`, `unintended_change_count`, `wrong_attribute_or_value`), `Rescue` / `Tech failure` flags, notes, and a collapsible **Session control & withdrawal** drawer.
 - Cross-platform Unity screen recording: Windows (`gdigrab`) and macOS (`avfoundation` with dynamic screen discovery), compressed in the background with `ffmpeg` (`h264` / `libx264`, CRF `28`, `medium`, `1280×720`, `30 fps`, `yuv420p`, audio `none` or optional `aac 64k`, `+faststart`).
 - Exports under `<app_data>/logs/studies/`: session `.json`, per-session `_trials.csv` and `_goals.csv`, master `study_trials_master.csv` and `study_goals_master.csv`, plus HTTP downloads at `GET /api/study/export.csv` and `GET /api/study/export_goals.csv`.
 

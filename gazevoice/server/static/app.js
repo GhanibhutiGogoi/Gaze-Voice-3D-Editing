@@ -100,7 +100,6 @@ const S = {
     observer_id: "",
     device_2d: "",
     device_3d: "",
-    time_limit_s: 300,
     record_screen: true,
     record_audio: false,
   },
@@ -378,7 +377,7 @@ function taskLed(status) {
   if (status === "running") return "rec";
   if (status === "passed") return "live";
   if (status === "partial") return "wait";
-  if (status === "failed" || status === "timeout") return "fault";
+  if (status === "failed") return "fault";
   return "off";
 }
 
@@ -447,12 +446,6 @@ function syncStudyTimer() {
       if (activeUserEl && S.studySelectedTask === tid && trial) {
         const aiWait = Number(trial.ai_wait_time_s) || 0;
         activeUserEl.textContent = `${Math.max(0, elapsed - aiWait).toFixed(1)} s`;
-      }
-      const limitBadge = $("study-timeout-badge");
-      if (limitBadge && S.studySelectedTask === tid && trial) {
-        const limit = Number(trial.time_limit_s) || 0;
-        const over = Boolean(trial.timeout || (limit > 0 && elapsed >= limit));
-        limitBadge.hidden = !over;
       }
       const chipEl = document.querySelector(`[data-task-time="${CSS.escape(tid)}"]`);
       if (chipEl) chipEl.textContent = fmtElapsed(elapsed);
@@ -577,17 +570,6 @@ function renderStudy() {
         "data-focus-key": "study-device",
         oninput: (e) => { S.studyDraft[devKey] = e.target.value; },
       });
-      const limitInput = h("input", {
-        class: "study-input study-input-num",
-        type: "number",
-        min: "10",
-        max: "7200",
-        step: "10",
-        value: String(S.studyDraft.time_limit_s),
-        "aria-label": "Task time limit in seconds",
-        "data-focus-key": "study-limit",
-        oninput: (e) => { S.studyDraft.time_limit_s = Number(e.target.value) || 300; },
-      });
       const recCheck = h("input", {
         type: "checkbox",
         checked: Boolean(S.studyDraft.record_screen) || null,
@@ -611,7 +593,6 @@ function renderStudy() {
             order_index: Number(S.studyDraft.order_index),
             experimenter_id: S.studyDraft.experimenter_id.trim(),
             observer_id: S.studyDraft.observer_id.trim(),
-            time_limit_s: Math.max(10, Number(S.studyDraft.time_limit_s) || 300),
             record_screen: Boolean(S.studyDraft.record_screen),
             record_audio: Boolean(S.studyDraft.record_audio),
           };
@@ -633,7 +614,6 @@ function renderStudy() {
         h("label", { class: "study-field" }, h("span", { text: "Experimenter" }), experimenterInput),
         h("label", { class: "study-field" }, h("span", { text: "Observer" }), observerInput),
         h("label", { class: "study-field" }, h("span", { text: is3d ? "Device (3D)" : "Device (2D)" }), deviceInput),
-        h("label", { class: "study-field" }, h("span", { text: "Limit (s)" }), limitInput),
         h("label", { class: "study-check" }, recCheck, h("span", { text: "Record screen (720p H.264)" })),
         h("label", { class: "study-check" }, recAudioCheck, h("span", { text: "Audio (AAC 64k)" }))));
 
@@ -745,27 +725,18 @@ function renderStudy() {
     const activeTrial = session && activeTask ? session.trials[activeTask.id] : null;
     if (activeTask) {
       const elapsedNow = activeTrial ? liveTaskElapsed(activeTrial) : 0;
-      const limitNow = activeTrial ? Number(activeTrial.time_limit_s) || 0 : Number(activeTask.time_limit_s) || 300;
       const aiWaitNow = activeTrial ? Number(activeTrial.ai_wait_time_s) || 0 : 0;
       const activeUserNow = Math.max(0, elapsedNow - aiWaitNow);
-      const isOverLimit = Boolean(activeTrial && (activeTrial.timeout || (limitNow > 0 && elapsedNow >= limitNow && activeTrial.status !== "pending")));
       panel.append(h("div", { class: "study-active" },
         h("div", { class: "study-active-copy" },
           h("div", { class: "study-active-head" },
-            h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` }),
-            h("span", {
-              class: "study-badge-warn",
-              id: "study-timeout-badge",
-              hidden: !isOverLimit || null,
-              text: "TIME LIMIT",
-            })),
+            h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` })),
           h("p", { class: "study-active-goal", text: activeTask.goal }),
           h("p", { class: "study-active-check", text: `Pass check: ${activeTask.acceptance}` }),
           activeTrial ? h("div", { class: "study-timing-strip" },
             h("span", {}, "Active user: ", h("strong", { id: "study-active-user", text: `${activeUserNow.toFixed(1)} s` })),
             h("span", {}, "AI wait: ", h("strong", { text: `${aiWaitNow.toFixed(1)} s` })),
             h("span", {}, "Mean latency: ", h("strong", { text: activeTrial.latency_ms !== null ? `${activeTrial.latency_ms.toFixed(0)} ms` : "—" })),
-            h("span", {}, "Limit: ", h("strong", { text: `${limitNow.toFixed(0)} s` })),
             h("span", {}, "Room: ", h("strong", { text: activeTrial.room_id }))) : null),
         h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(elapsedNow) : "00:00.0" })));
     }
@@ -806,12 +777,6 @@ function renderStudy() {
             "data-focus-key": "study-task-fail",
             onclick: () => studyPost("/api/study/task", { action: "fail", task_id: activeTrial.task_id }),
           }, "Mark fail"),
-          h("button", {
-            class: "key",
-            type: "button",
-            "data-focus-key": "study-task-timeout",
-            onclick: () => studyPost("/api/study/task", { action: "timeout", task_id: activeTrial.task_id }),
-          }, "Timeout"),
           h("button", {
             class: "key key-quiet",
             type: "button",
@@ -895,20 +860,6 @@ function renderStudy() {
         "data-focus-key": `study-scored-by-${activeTrial.task_id}`,
         onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, scored_by: e.target.value }),
       });
-      const taskLimitInput = h("input", {
-        class: "study-input study-input-num",
-        type: "number",
-        min: "10",
-        max: "7200",
-        step: "10",
-        value: String(Math.round(activeTrial.time_limit_s)),
-        "aria-label": "Trial time limit seconds",
-        "data-focus-key": `study-task-limit-${activeTrial.task_id}`,
-        onchange: (e) => {
-          const val = Number(e.target.value);
-          if (val >= 10) studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, time_limit_s: val });
-        },
-      });
       panel.append(h("div", { class: "study-controls" },
         h("div", { class: "study-btn-row" },
           h("label", { class: "study-check" },
@@ -927,8 +878,7 @@ function renderStudy() {
               onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, technical_failure: Boolean(e.target.checked) }),
             }),
             h("span", { text: "Tech failure" })),
-          scoredByInput,
-          taskLimitInput),
+          scoredByInput),
         noteInput));
 
       // Recording metadata strip

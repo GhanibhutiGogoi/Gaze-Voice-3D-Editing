@@ -870,7 +870,7 @@ class _Handler(BaseHTTPRequestHandler):
                         update_kwargs["withdrawn"] = True
                     return self._json(200, study.update_session(**update_kwargs))
                 start_kwargs: dict = {}
-                for k in ("experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version", "time_limit_s"):
+                for k in ("experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version"):
                     if k in body and body[k] is not None:
                         start_kwargs[k] = body[k]
                 if "record_screen" in body:
@@ -901,7 +901,6 @@ class _Handler(BaseHTTPRequestHandler):
                         "rescue",
                         "technical_failure",
                         "scored_by",
-                        "time_limit_s",
                         "notes",
                         "goals",
                     )

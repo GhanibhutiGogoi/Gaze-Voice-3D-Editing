@@ -231,7 +231,6 @@ class StudyTrackerTest(unittest.TestCase):
                 experimenter_id="Ghan",
                 observer_id="Siqi",
                 device_3d="Meta Quest Pro (Link)",
-                time_limit_s=120.0,
                 record_screen=True,
                 record_audio=False,
             )
@@ -250,6 +249,8 @@ class StudyTrackerTest(unittest.TestCase):
             self.assertNotIn("layout", CSV_COLUMNS)
             self.assertNotIn("room_order", CSV_COLUMNS)
             self.assertNotIn("head_gaze_validation_error_deg", CSV_COLUMNS)
+            self.assertNotIn("time_limit_s", CSV_COLUMNS)
+            self.assertNotIn("timeout", CSV_COLUMNS)
 
             # T2 has 4 sub-goals. Start triggers fake screen recording.
             tracker.task_action("start", "T2")
