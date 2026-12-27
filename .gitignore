@@ -25,3 +25,17 @@ docs/reference_papers/*
 !docs/reference_papers/*.pdf
 docs/Template.docx
 *.pptx
+
+# Unity build caches inside unity_study_project
+unity_study_project/Library/
+unity_study_project/Temp/
+unity_study_project/Obj/
+unity_study_project/Logs/
+unity_study_project/UserSettings/
+unity_study_project/MemoryCaptures/
+unity_study_project/Recordings/
+unity_study_project/*.csproj
+unity_study_project/*.sln
+unity_study_project/*.slnx
+unity_study_project/.vs/
+unity_study_project/.vscode/

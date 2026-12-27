@@ -1,0 +1,491 @@
+{
+  "generator": "tools/generate_study_meshes.py",
+  "models_dir": "unity_study_project/Assets/StudyScene/Models",
+  "coordinate_system": "Right-handed OBJ (+X right, +Y up, +Z front), CCW outward winding, UVs in [0,1]",
+  "mesh_count": 24,
+  "meshes": {
+    "Credenza": {
+      "min_x": -1.4,
+      "max_x": 1.4,
+      "min_y": 0.0,
+      "max_y": 0.8,
+      "min_z": -0.31,
+      "max_z": 0.31,
+      "width_x": 2.8,
+      "height_y": 0.8,
+      "depth_z": 0.62,
+      "tris": 5944,
+      "file": "unity_study_project/Assets/StudyScene/Models/Credenza.obj",
+      "size_kb": 297.2,
+      "metadata": {
+        "front_facing": "+Z",
+        "top_surface_y_m": 0.8
+      }
+    },
+    "Vase_Left": {
+      "min_x": -0.129081,
+      "max_x": 0.129081,
+      "min_y": 0.0,
+      "max_y": 0.44,
+      "min_z": -0.129081,
+      "max_z": 0.129081,
+      "width_x": 0.258162,
+      "height_y": 0.44,
+      "depth_z": 0.258162,
+      "tris": 2496,
+      "file": "unity_study_project/Assets/StudyScene/Models/Vase_Left.obj",
+      "size_kb": 186.0
+    },
+    "Vase_Middle": {
+      "min_x": -0.23331,
+      "max_x": 0.23331,
+      "min_y": 0.0,
+      "max_y": 0.4,
+      "min_z": -0.0896,
+      "max_z": 0.0896,
+      "width_x": 0.466619,
+      "height_y": 0.4,
+      "depth_z": 0.1792,
+      "tris": 4032,
+      "file": "unity_study_project/Assets/StudyScene/Models/Vase_Middle.obj",
+      "size_kb": 300.0,
+      "metadata": {
+        "oval_ratio_x_to_z": "~1.55:1 (wider along X)",
+        "handles_axis": "\u00b1X"
+      }
+    },
+    "Vase_Right": {
+      "min_x": -0.164495,
+      "max_x": 0.164495,
+      "min_y": 0.0,
+      "max_y": 0.34,
+      "min_z": -0.164495,
+      "max_z": 0.164495,
+      "width_x": 0.32899,
+      "height_y": 0.34,
+      "depth_z": 0.32899,
+      "tris": 1960,
+      "file": "unity_study_project/Assets/StudyScene/Models/Vase_Right.obj",
+      "size_kb": 144.8
+    },
+    "Sofa_Frame": {
+      "min_x": -1.4,
+      "max_x": 1.4,
+      "min_y": 0.0,
+      "max_y": 0.84,
+      "min_z": -0.52,
+      "max_z": 0.46,
+      "width_x": 2.8,
+      "height_y": 0.84,
+      "depth_z": 0.98,
+      "tris": 1462,
+      "file": "unity_study_project/Assets/StudyScene/Models/Sofa_Frame.obj",
+      "size_kb": 79.9,
+      "metadata": {
+        "front_facing": "+Z",
+        "backrest_side": "-Z",
+        "seat_recess_x_range": [
+          -1.2,
+          1.2
+        ],
+        "seat_recess_z_range": [
+          -0.22,
+          0.46
+        ],
+        "seat_recess_top_y_m": 0.28
+      }
+    },
+    "Sofa_Cushion": {
+      "min_x": -0.39,
+      "max_x": 0.39,
+      "min_y": 0.0,
+      "max_y": 0.19,
+      "min_z": -0.34,
+      "max_z": 0.34,
+      "width_x": 0.78,
+      "height_y": 0.19,
+      "depth_z": 0.68,
+      "tris": 784,
+      "file": "unity_study_project/Assets/StudyScene/Models/Sofa_Cushion.obj",
+      "size_kb": 55.0,
+      "metadata": {
+        "recommended_offsets_in_sofa_frame": [
+          [
+            -0.8,
+            0.28,
+            0.12
+          ],
+          [
+            0.0,
+            0.28,
+            0.12
+          ],
+          [
+            0.8,
+            0.28,
+            0.12
+          ]
+        ]
+      }
+    },
+    "DiningChair": {
+      "min_x": -0.256821,
+      "max_x": 0.256821,
+      "min_y": 0.0,
+      "max_y": 0.84408,
+      "min_z": -0.25792,
+      "max_z": 0.25792,
+      "width_x": 0.513642,
+      "height_y": 0.84408,
+      "depth_z": 0.51584,
+      "tris": 2308,
+      "file": "unity_study_project/Assets/StudyScene/Models/DiningChair.obj",
+      "size_kb": 153.4,
+      "metadata": {
+        "front_facing": "+Z",
+        "backrest_side": "-Z"
+      }
+    },
+    "CoffeeTable": {
+      "min_x": -0.75,
+      "max_x": 0.75,
+      "min_y": 0.0,
+      "max_y": 0.44,
+      "min_z": -0.43,
+      "max_z": 0.43,
+      "width_x": 1.5,
+      "height_y": 0.44,
+      "depth_z": 0.86,
+      "tris": 2308,
+      "file": "unity_study_project/Assets/StudyScene/Models/CoffeeTable.obj",
+      "size_kb": 128.1,
+      "metadata": {
+        "top_surface_y_m": 0.44
+      }
+    },
+    "StudyDesk": {
+      "min_x": -1.1,
+      "max_x": 1.1,
+      "min_y": 0.0,
+      "max_y": 0.750155,
+      "min_z": -0.43,
+      "max_z": 0.43,
+      "width_x": 2.2,
+      "height_y": 0.750155,
+      "depth_z": 0.86,
+      "tris": 1992,
+      "file": "unity_study_project/Assets/StudyScene/Models/StudyDesk.obj",
+      "size_kb": 104.0,
+      "metadata": {
+        "front_facing": "+Z",
+        "desktop_top_y_m": 0.75,
+        "pedestal_x_range_obj": [
+          0.56,
+          1.04
+        ],
+        "pedestal_side_from_plus_z": "viewer LEFT when standing at +Z looking toward -Z",
+        "open_corner_x_range_obj": [
+          -1.0,
+          -0.88
+        ],
+        "open_corner_side_from_plus_z": "viewer RIGHT when standing at +Z looking toward -Z",
+        "unity_importer_note": "Unity's built-in OBJ importer negates X (unity_x = -obj_x) and reverses winding. After import into Unity, the pedestal sits on unity_x in [-1.04, -0.56] (viewer RIGHT from +Z looking toward -Z) and the open leg sits at unity_x in [+0.88, +1.00]."
+      }
+    },
+    "DeskMonitor": {
+      "min_x": -0.305,
+      "max_x": 0.305,
+      "min_y": 0.0,
+      "max_y": 0.46,
+      "min_z": -0.085,
+      "max_z": 0.085,
+      "width_x": 0.61,
+      "height_y": 0.46,
+      "depth_z": 0.17,
+      "tris": 1304,
+      "file": "unity_study_project/Assets/StudyScene/Models/DeskMonitor.obj",
+      "size_kb": 67.2,
+      "metadata": {
+        "front_facing": "+Z"
+      }
+    },
+    "DeskMug": {
+      "min_x": -0.042,
+      "max_x": 0.076513,
+      "min_y": 0.0,
+      "max_y": 0.095,
+      "min_z": -0.042,
+      "max_z": 0.042,
+      "width_x": 0.118513,
+      "height_y": 0.095,
+      "depth_z": 0.084,
+      "tris": 1284,
+      "file": "unity_study_project/Assets/StudyScene/Models/DeskMug.obj",
+      "size_kb": 91.4,
+      "metadata": {
+        "handle_side": "+X"
+      }
+    },
+    "OpenNotebook": {
+      "min_x": -0.17,
+      "max_x": 0.17,
+      "min_y": 0.0,
+      "max_y": 0.026247,
+      "min_z": -0.12,
+      "max_z": 0.12,
+      "width_x": 0.34,
+      "height_y": 0.026247,
+      "depth_z": 0.24,
+      "tris": 596,
+      "file": "unity_study_project/Assets/StudyScene/Models/OpenNotebook.obj",
+      "size_kb": 29.4
+    },
+    "BookStack": {
+      "min_x": -0.148976,
+      "max_x": 0.148976,
+      "min_y": 0.0,
+      "max_y": 0.16,
+      "min_z": -0.118723,
+      "max_z": 0.118723,
+      "width_x": 0.297952,
+      "height_y": 0.16,
+      "depth_z": 0.237445,
+      "tris": 2496,
+      "file": "unity_study_project/Assets/StudyScene/Models/BookStack.obj",
+      "size_kb": 139.2
+    },
+    "PendantLight": {
+      "min_x": -0.22,
+      "max_x": 0.22,
+      "min_y": 0.0,
+      "max_y": 0.85,
+      "min_z": -0.22,
+      "max_z": 0.22,
+      "width_x": 0.44,
+      "height_y": 0.85,
+      "depth_z": 0.44,
+      "tris": 1760,
+      "file": "unity_study_project/Assets/StudyScene/Models/PendantLight.obj",
+      "size_kb": 125.3,
+      "metadata": {
+        "stem_top_y_m": 0.85
+      }
+    },
+    "FloorLamp": {
+      "min_x": -0.212,
+      "max_x": 0.212,
+      "min_y": 0.0,
+      "max_y": 1.62,
+      "min_z": -0.212,
+      "max_z": 0.212,
+      "width_x": 0.424,
+      "height_y": 1.62,
+      "depth_z": 0.424,
+      "tris": 1212,
+      "file": "unity_study_project/Assets/StudyScene/Models/FloorLamp.obj",
+      "size_kb": 83.2,
+      "metadata": {
+        "shade_y_range": [
+          1.28,
+          1.62
+        ]
+      }
+    },
+    "InstructionEasel": {
+      "min_x": -0.69,
+      "max_x": 0.69,
+      "min_y": 0.0,
+      "max_y": 1.88,
+      "min_z": -0.281398,
+      "max_z": 0.281398,
+      "width_x": 1.38,
+      "height_y": 1.88,
+      "depth_z": 0.562797,
+      "tris": 1236,
+      "file": "unity_study_project/Assets/StudyScene/Models/InstructionEasel.obj",
+      "size_kb": 62.2,
+      "metadata": {
+        "board_width_m": 1.28,
+        "board_height_m": 0.8,
+        "board_aspect": "16:10 (matches 1600x1000 PNG)",
+        "board_tilt_up_deg": 8.0,
+        "board_front_center_obj": [
+          0.0,
+          1.321948,
+          0.073864
+        ],
+        "board_front_normal_obj": [
+          0.0,
+          0.139173,
+          0.990268
+        ],
+        "recommended_sign_offset_m": 0.003,
+        "sign_placement_note": "Mount the 1.28x0.80 sign quad at board_front_center + 0.003 * board_front_normal, tilted back 8\u00b0 upward (Unity localEulerAngles = (-8, 0, 0) when facing +Z)."
+      }
+    },
+    "PracticePedestal": {
+      "min_x": -1.1,
+      "max_x": 1.1,
+      "min_y": 0.0,
+      "max_y": 0.9,
+      "min_z": -0.325,
+      "max_z": 0.325,
+      "width_x": 2.2,
+      "height_y": 0.9,
+      "depth_z": 0.65,
+      "tris": 816,
+      "file": "unity_study_project/Assets/StudyScene/Models/PracticePedestal.obj",
+      "size_kb": 42.3,
+      "metadata": {
+        "top_surface_y_m": 0.9
+      }
+    },
+    "PracticeSphere": {
+      "min_x": -0.14,
+      "max_x": 0.14,
+      "min_y": 0.0,
+      "max_y": 0.295,
+      "min_z": -0.14,
+      "max_z": 0.14,
+      "width_x": 0.28,
+      "height_y": 0.295,
+      "depth_z": 0.28,
+      "tris": 2360,
+      "file": "unity_study_project/Assets/StudyScene/Models/PracticeSphere.obj",
+      "size_kb": 171.4,
+      "metadata": {
+        "orb_diameter_m": 0.28
+      }
+    },
+    "PracticeSculpture": {
+      "min_x": -0.16325,
+      "max_x": 0.16325,
+      "min_y": 0.0,
+      "max_y": 0.419957,
+      "min_z": -0.11,
+      "max_z": 0.11,
+      "width_x": 0.3265,
+      "height_y": 0.419957,
+      "depth_z": 0.22,
+      "tris": 3852,
+      "file": "unity_study_project/Assets/StudyScene/Models/PracticeSculpture.obj",
+      "size_kb": 285.6,
+      "metadata": {
+        "height_m": 0.42
+      }
+    },
+    "PracticeBowl": {
+      "min_x": -0.18,
+      "max_x": 0.18,
+      "min_y": 0.0,
+      "max_y": 0.16,
+      "min_z": -0.18,
+      "max_z": 0.18,
+      "width_x": 0.36,
+      "height_y": 0.16,
+      "depth_z": 0.36,
+      "tris": 1800,
+      "file": "unity_study_project/Assets/StudyScene/Models/PracticeBowl.obj",
+      "size_kb": 132.2,
+      "metadata": {
+        "diameter_m": 0.36,
+        "height_m": 0.16
+      }
+    },
+    "Tree_Trunk": {
+      "min_x": -1.307032,
+      "max_x": 1.225049,
+      "min_y": 0.0,
+      "max_y": 3.752688,
+      "min_z": -0.929595,
+      "max_z": 1.117713,
+      "width_x": 2.532081,
+      "height_y": 3.752688,
+      "depth_z": 2.047308,
+      "tris": 2616,
+      "file": "unity_study_project/Assets/StudyScene/Models/Tree_Trunk.obj",
+      "size_kb": 181.5,
+      "metadata": {
+        "shared_local_origin": true,
+        "trunk_height_m": 3.7527,
+        "canopy_min_y_m": 2.4705,
+        "canopy_max_y_m": 4.6744,
+        "num_leaf_lobes": 17,
+        "placement_note": "Place Tree_Trunk.obj and Tree_Canopy.obj at the EXACT same (x, 0, z) world position."
+      }
+    },
+    "Tree_Canopy": {
+      "min_x": -2.35461,
+      "max_x": 2.234239,
+      "min_y": 2.47054,
+      "max_y": 4.674445,
+      "min_z": -1.775188,
+      "max_z": 2.058217,
+      "width_x": 4.58885,
+      "height_y": 2.203904,
+      "depth_z": 3.833405,
+      "tris": 2616,
+      "file": "unity_study_project/Assets/StudyScene/Models/Tree_Canopy.obj",
+      "size_kb": 161.9,
+      "metadata": {
+        "shared_local_origin": true,
+        "trunk_height_m": 3.7527,
+        "canopy_min_y_m": 2.4705,
+        "canopy_max_y_m": 4.6744,
+        "num_leaf_lobes": 17,
+        "placement_note": "Place Tree_Trunk.obj and Tree_Canopy.obj at the EXACT same (x, 0, z) world position.",
+        "aligned_with": "Tree_Trunk.obj",
+        "ground_at_origin": false
+      }
+    },
+    "IndoorPlant_Pot": {
+      "min_x": -0.212072,
+      "max_x": 0.212072,
+      "min_y": 0.0,
+      "max_y": 0.42,
+      "min_z": -0.212072,
+      "max_z": 0.212072,
+      "width_x": 0.424144,
+      "height_y": 0.42,
+      "depth_z": 0.424144,
+      "tris": 1696,
+      "file": "unity_study_project/Assets/StudyScene/Models/IndoorPlant_Pot.obj",
+      "size_kb": 122.3,
+      "metadata": {
+        "shared_local_origin": true,
+        "pot_height_m": 0.42,
+        "leaves_min_y_m": 0.3507,
+        "leaves_max_y_m": 1.1563,
+        "num_leaves": 11,
+        "placement_note": "Place IndoorPlant_Pot.obj and IndoorPlant_Leaves.obj at the EXACT same (x, 0, z) world position."
+      }
+    },
+    "IndoorPlant_Leaves": {
+      "min_x": -0.5069,
+      "max_x": 0.482486,
+      "min_y": 0.350666,
+      "max_y": 1.156307,
+      "min_z": -0.586324,
+      "max_z": 0.579613,
+      "width_x": 0.989386,
+      "height_y": 0.805641,
+      "depth_z": 1.165937,
+      "tris": 3344,
+      "file": "unity_study_project/Assets/StudyScene/Models/IndoorPlant_Leaves.obj",
+      "size_kb": 240.5,
+      "metadata": {
+        "shared_local_origin": true,
+        "pot_height_m": 0.42,
+        "leaves_min_y_m": 0.3507,
+        "leaves_max_y_m": 1.1563,
+        "num_leaves": 11,
+        "placement_note": "Place IndoorPlant_Pot.obj and IndoorPlant_Leaves.obj at the EXACT same (x, 0, z) world position.",
+        "aligned_with": "IndoorPlant_Pot.obj",
+        "ground_at_origin": false
+      }
+    }
+  },
+  "total_tris": 52274,
+  "total_size_kb": 3384.0,
+  "total_size_mb": 3.3
+}
