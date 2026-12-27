@@ -258,7 +258,7 @@ public static class StudySceneBuilder
             : GetOrMakeMat("Mat_GravelApron", "CourtyardPaver", new Color(0.67f, 0.64f, 0.59f), 0.08f, 0f, new Vector2(4.0f, 4.0f), 0.60f);
         Material matBoulder = GetOrMakeMat("Mat_GardenBoulder", "Travertine", new Color(0.56f, 0.55f, 0.52f), 0.14f, 0f, new Vector2(1.5f, 1.5f), 0.55f);
         Material matGrass = GetOrMakeMat("Mat_GrassMeadow", "GrassMeadow", new Color(0.95f, 0.96f, 0.92f), 0.08f, 0f, new Vector2(22f, 22f), 0.45f);
-        Material matLampEmit = GetOrMakeEmissiveMat("Mat_WarmDiffuser", new Color(1f, 0.95f, 0.86f), new Color(1.0f, 0.88f, 0.68f) * 2.2f);
+        Material matLampEmit = GetOrMakeEmissiveMat("Mat_WarmDiffuser", new Color(1f, 0.95f, 0.86f), new Color(1.0f, 0.88f, 0.68f) * 2.8f);
         Material matRug = GetOrMakeMat("Mat_WoolRug", "WoolRug", new Color(0.95f, 0.93f, 0.90f), 0.06f, 0f, new Vector2(3.5f, 2.5f), 0.55f);
 
         // 1. Outdoor undulating meadow terrain & perimeter forest
@@ -336,18 +336,18 @@ public static class StudySceneBuilder
 
         // Subtle warm cove graze Area lights tucked behind the oak slat strips (even wash, zero circular hotspot)
         Color coveWarm = new Color(1.0f, 0.8745f, 0.7098f); // #FFDFB5
-        AddBakedAreaLight("CoveLight_W0_Left",  new Vector3(-3.05f, 2.75f, -6.68f), Quaternion.Euler(22f, 0f, 0f), new Vector2(1.65f, 0.25f), coveWarm, 1.35f, 4.2f, lightingRoot);
-        AddBakedAreaLight("CoveLight_W0_Right", new Vector3( 3.05f, 2.75f, -6.68f), Quaternion.Euler(22f, 0f, 0f), new Vector2(1.65f, 0.25f), coveWarm, 1.35f, 4.2f, lightingRoot);
-        AddBakedAreaLight("CoveLight_T1_Slat",  new Vector3(-11.24f, 2.75f, -2.0f), Quaternion.Euler(22f, -90f, 0f), new Vector2(3.1f, 0.25f), coveWarm, 1.45f, 4.5f, lightingRoot);
-        AddBakedAreaLight("CoveLight_T4_Slat",  new Vector3( 11.24f, 2.75f, -2.0f), Quaternion.Euler(22f,  90f, 0f), new Vector2(3.1f, 0.25f), coveWarm, 1.45f, 4.5f, lightingRoot);
+        AddBakedAreaLight("CoveLight_W0_Left",  new Vector3(-3.05f, 2.75f, -6.74f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.65f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
+        AddBakedAreaLight("CoveLight_W0_Right", new Vector3( 3.05f, 2.75f, -6.74f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.65f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
+        AddBakedAreaLight("CoveLight_T1_Slat",  new Vector3(-11.12f, 2.75f, -2.0f), Quaternion.Euler(28f, -90f, 0f), new Vector2(3.2f, 0.30f), coveWarm, 1.85f, 5.5f, lightingRoot);
+        AddBakedAreaLight("CoveLight_T4_Slat",  new Vector3( 11.10f, 2.75f, -2.0f), Quaternion.Euler(30f,  90f, 0f), new Vector2(3.4f, 0.32f), coveWarm, 2.60f, 6.0f, lightingRoot);
 
-        // Baked Skylight Area Lights pouring soft natural sky bounce into every room
-        Color skyBounce = new Color(0.90f, 0.95f, 1.0f);
-        AddBakedAreaLight("SkylightArea_W0", new Vector3( 0.0f, WallH + 0.06f, -10.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.1f, 8.5f, lightingRoot);
-        AddBakedAreaLight("SkylightArea_T1", new Vector3(-7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
-        AddBakedAreaLight("SkylightArea_T2", new Vector3(-7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
-        AddBakedAreaLight("SkylightArea_T3", new Vector3( 7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
-        AddBakedAreaLight("SkylightArea_T4", new Vector3( 7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
+        // Baked Skylight Area Lights pouring soft natural cool sky bounce into every room (airy Scandinavian gallery feel while keeping real-time shadows crisp)
+        Color skyBounce = new Color(0.86f, 0.93f, 1.0f);
+        AddBakedAreaLight("SkylightArea_W0", new Vector3( 0.0f, WallH + 0.06f, -10.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 2.00f, 9.0f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T1", new Vector3(-7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 2.00f, 9.0f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T2", new Vector3(-7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 2.00f, 9.0f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T3", new Vector3( 7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 2.00f, 9.0f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T4", new Vector3( 7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 2.15f, 9.5f, lightingRoot);
 
         // Recessed ceiling perimeter crown coves in all 5 rooms for crisp architectural molding
         AddCeilingCrownCoves(trimRoot, matOak);
@@ -394,12 +394,12 @@ public static class StudySceneBuilder
 
         // 7. Light Probe Group + Per-Room Box-Projected Reflection Probes
         BuildLightProbeGroup(lightingRoot);
-        CreateReflectionProbe("Probe_Courtyard", new Vector3(0f, 2.0f, 0.5f), new Vector3(12f, 6f, 20f), 256, lightingRoot);
-        CreateReflectionProbe("Probe_W0", new Vector3(0f, 1.8f, -10.0f), new Vector3(9.5f, 4.0f, 7.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_T1", new Vector3(-7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_T2", new Vector3(-7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_T3", new Vector3( 7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_T4", new Vector3( 7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
+        CreateReflectionProbe("Probe_Courtyard", new Vector3(0f, 2.0f, 0.5f), new Vector3(12f, 6f, 20f), 512, lightingRoot);
+        CreateReflectionProbe("Probe_W0", new Vector3(0f, 1.8f, -10.0f), new Vector3(9.5f, 4.0f, 7.5f), 256, lightingRoot);
+        CreateReflectionProbe("Probe_T1", new Vector3(-7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 256, lightingRoot);
+        CreateReflectionProbe("Probe_T2", new Vector3(-7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 256, lightingRoot);
+        CreateReflectionProbe("Probe_T3", new Vector3( 7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 256, lightingRoot);
+        CreateReflectionProbe("Probe_T4", new Vector3( 7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 256, lightingRoot);
 
         // 8. XR Interaction Manager + XR Origin (XR Rig) with StudyDesktopWalk
         SetupXRRig();
@@ -431,9 +431,8 @@ public static class StudySceneBuilder
     static void BuildRoomW0(Transform root, Transform signageRoot, Transform lightingRoot,
         Material matOak, Material matBrass, Material matBronze, Material matEmit, Material matBark, Material matFoliage)
     {
-        AddPendantLight("Pendant_W0", new Vector3(0f, WallH, -8.8f), 0.72f, 2.75f, 8.5f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_W0_Pedestal", new Vector3(0f, 3.25f, -9.4f), new Vector3(0f, 0.9f, -8.3f), 3.2f, 52f, 7.5f, lightingRoot, castShadows: true);
-        AddPointLight("Fill_W0_Ambient", new Vector3(0f, 2.95f, -11.4f), new Color(1.0f, 0.96f, 0.89f), 1.65f, 9.0f, lightingRoot);
+        AddPendantLight("Pendant_W0", new Vector3(0f, WallH, -9.2f), 0.72f, 4.6f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_W0_Pedestal", new Vector3(0.65f, 3.25f, -10.2f), new Vector3(0f, 0.75f, -8.3f), 4.6f, 58f, 8.0f, lightingRoot, castShadows: true);
 
         // Practice pedestal
         GameObject pedestal = LoadOrFallbackModel("Practice_Pedestal", "PracticePedestal",
@@ -477,9 +476,8 @@ public static class StudySceneBuilder
     static void BuildRoomT1(Transform root, Transform signageRoot, Transform lightingRoot,
         Material matWalnut, Material matBrass, Material matBronze, Material matEmit)
     {
-        AddPendantLight("Pendant_T1", new Vector3(-7.6f, WallH, -2.0f), 0.72f, 2.50f, 8.5f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_T1_Vases", new Vector3(-7.4f, 3.25f, -2.0f), new Vector3(-9.4f, 1.05f, -2.0f), 3.8f, 48f, 7.0f, lightingRoot, castShadows: true);
-        AddPointLight("Fill_T1_Ambient", new Vector3(-5.8f, 2.85f, -2.0f), new Color(1.0f, 0.95f, 0.88f), 1.55f, 8.5f, lightingRoot);
+        AddPendantLight("Pendant_T1", new Vector3(-7.5f, WallH, -2.0f), 0.72f, 4.5f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T1_Vases", new Vector3(-7.1f, 3.25f, -1.6f), new Vector3(-9.4f, 0.95f, -2.0f), 5.0f, 56f, 7.5f, lightingRoot, castShadows: true);
 
         // Credenza against West wall facing East (+X, rot Y = 90)
         GameObject credenza = LoadOrFallbackModel("Credenza", "Credenza",
@@ -520,9 +518,8 @@ public static class StudySceneBuilder
     static void BuildRoomT2(Transform root, Transform signageRoot, Transform lightingRoot,
         Material matRug, Material matBrass, Material matBronze, Material matEmit, Material matBark, Material matFoliage)
     {
-        AddPendantLight("Pendant_T2", new Vector3(-7.5f, WallH, 7.2f), 0.72f, 2.55f, 8.8f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_T2_Sofa", new Vector3(-7.5f, 3.25f, 5.2f), new Vector3(-7.5f, 0.75f, 7.8f), 3.4f, 58f, 7.8f, lightingRoot, castShadows: true);
-        AddPointLight("Fill_T2_Ambient", new Vector3(-7.5f, 2.85f, 4.6f), new Color(1.0f, 0.95f, 0.88f), 1.50f, 8.5f, lightingRoot);
+        AddPendantLight("Pendant_T2", new Vector3(-7.5f, WallH, 7.0f), 0.72f, 4.4f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T2_Sofa", new Vector3(-7.1f, 3.25f, 4.9f), new Vector3(-7.5f, 0.65f, 7.8f), 4.6f, 68f, 8.5f, lightingRoot, castShadows: true);
 
         // Wool area rug
         GameObject rug = CreateSolidBox("LoungeRug_T2", new Vector3(-7.5f, 0.008f, 7.2f), new Vector3(4.2f, 0.016f, 2.6f), matRug, root, true);
@@ -567,7 +564,8 @@ public static class StudySceneBuilder
             new Vector3(-9.5f, 0f, 8.0f), Quaternion.identity, new Vector3(0.38f, 1.62f, 0.38f),
             matBrass, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
         PlaceFlushOnSurface(lamp, 0.0f);
-        AddPointLight("Light_FloorLamp_T2", new Vector3(-9.5f, 1.48f, 8.0f), new Color(1.0f, 0.89f, 0.72f), 1.45f, 5.2f, lightingRoot);
+        AddMixedDownSpotLight("Light_FloorLamp_T2", new Vector3(-9.42f, 1.24f, 7.96f), new Vector3(-8.75f, 0f, 7.8f),
+            new Color(1.0f, 0.86f, 0.66f), 2.8f, 116f, 45f, 5.5f, 0.85f, lightingRoot);
 
         PlaceIndoorPlant("IndoorPlant_T2", new Vector3(-5.3f, 0f, 8.2f), root, matBark, matFoliage);
 
@@ -582,9 +580,8 @@ public static class StudySceneBuilder
     static void BuildRoomT3(Transform root, Transform signageRoot, Transform lightingRoot,
         Material matRug, Material matWalnut, Material matBrass, Material matBronze, Material matEmit)
     {
-        AddPendantLight("Pendant_T3", new Vector3(7.5f, WallH, 7.4f), 0.72f, 2.75f, 9.0f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_T3_Chairs", new Vector3(7.5f, 3.25f, 6.4f), new Vector3(7.5f, 0.65f, 8.9f), 3.4f, 64f, 8.5f, lightingRoot, castShadows: true);
-        AddPointLight("Fill_T3_Ambient", new Vector3(7.5f, 2.85f, 4.5f), new Color(1.0f, 0.96f, 0.90f), 1.60f, 9.0f, lightingRoot);
+        AddPendantLight("Pendant_T3", new Vector3(7.5f, WallH, 7.2f), 0.72f, 4.8f, 9.8f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T3_Chairs", new Vector3(7.5f, 3.28f, 5.2f), new Vector3(7.5f, 0.45f, 8.2f), 5.0f, 82f, 9.5f, lightingRoot, castShadows: true);
 
         // Living rug & coffee table
         CreateSolidBox("LivingRug", new Vector3(7.5f, 0.008f, 6.0f), new Vector3(4.2f, 0.016f, 3.0f), matRug, root, true);
@@ -613,9 +610,8 @@ public static class StudySceneBuilder
     static void BuildRoomT4(Transform root, Transform signageRoot, Transform lightingRoot,
         Material matWalnut, Material matOak, Material matBrass, Material matBronze, Material matEmit)
     {
-        AddPendantLight("Pendant_T4", new Vector3(7.8f, WallH, -2.0f), 0.72f, 2.55f, 8.5f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_T4_DeskRight", new Vector3(8.6f, 3.20f, -2.55f), new Vector3(9.5f, 0.75f, -2.68f), 3.6f, 44f, 6.5f, lightingRoot, castShadows: true);
-        AddPointLight("Fill_T4_Ambient", new Vector3(6.0f, 2.85f, -2.0f), new Color(1.0f, 0.96f, 0.89f), 1.55f, 8.5f, lightingRoot);
+        AddPendantLight("Pendant_T4", new Vector3(7.7f, WallH, -2.0f), 0.72f, 5.0f, 9.8f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T4_DeskRight", new Vector3(7.5f, 3.25f, -2.35f), new Vector3(9.5f, 0.70f, -2.0f), 5.0f, 72f, 8.2f, lightingRoot, castShadows: true);
 
         // StudyDesk at (9.5, 0, -2.0) rotated Y=-90 so front (+Z local) faces West (-X) and left (+X local) sits at North (+Z)
         GameObject desk = LoadOrFallbackModel("StudyDesk", "StudyDesk",
@@ -643,8 +639,8 @@ public static class StudySceneBuilder
             new Vector3(0.119f, 0.095f, 0.084f), matMug, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
         PlaceFlushOnSurface(mug, topY);
 
-        // Desk chair tucked slightly north so right corner stays wide open
-        Material matDeskChair = GetOrMakeMat("Mat_DeskChair", "Boucle", new Color(0.20f, 0.19f, 0.18f), 0.25f, 0f, new Vector2(2f, 2f), 0.35f);
+        // Desk chair tucked slightly north so right corner stays wide open (warm charcoal so silhouette & weave read clearly)
+        Material matDeskChair = GetOrMakeMat("Mat_DeskChair", "Boucle", new Color(0.32f, 0.30f, 0.28f), 0.28f, 0f, new Vector2(2f, 2f), 0.35f);
         PlaceChair("Desk_Chair", new Vector3(8.45f, 0f, -1.40f), 115f, matDeskChair, root);
 
         // Floating walnut wall shelves on East wall behind the desk with book stacks
@@ -757,9 +753,10 @@ public static class StudySceneBuilder
             Vector2 b = bollards[i];
             Transform bol = NewGroup($"Bollard_{i + 1}", courtyardRoot);
             CreateSolidBox("Post", new Vector3(b.x, 0.30f, b.y), new Vector3(0.11f, 0.60f, 0.11f), matBronze, bol, true);
-            CreateSolidBox("GlowCap", new Vector3(b.x, 0.61f, b.y), new Vector3(0.10f, 0.07f, 0.10f), matEmit, bol, false);
+            GameObject glowCap = CreateSolidBox("GlowCap", new Vector3(b.x, 0.61f, b.y), new Vector3(0.10f, 0.07f, 0.10f), matEmit, bol, false);
+            glowCap.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             CreateSolidBox("TopCap", new Vector3(b.x, 0.66f, b.y), new Vector3(0.13f, 0.03f, 0.13f), matBronze, bol, false);
-            AddPointLight($"BollardLight_{i + 1}", new Vector3(b.x, 0.62f, b.y), new Color(1.0f, 0.87f, 0.65f), 0.85f, 4.2f, lightingRoot);
+            AddPointLight($"BollardLight_{i + 1}", new Vector3(b.x, 0.62f, b.y), new Color(1.0f, 0.87f, 0.65f), 1.2f, 4.5f, lightingRoot);
         }
 
         // Subtle north stone curb framing the outdoor meadow vista
@@ -788,6 +785,7 @@ public static class StudySceneBuilder
         terrain.AddComponent<MeshFilter>().sharedMesh = mesh;
         var mr = terrain.AddComponent<MeshRenderer>();
         mr.sharedMaterial = matGrass;
+        mr.scaleInLightmap = 0.06f;
         terrain.AddComponent<MeshCollider>().sharedMesh = mesh;
         GameObjectUtility.SetStaticEditorFlags(terrain, StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
 
@@ -870,6 +868,7 @@ public static class StudySceneBuilder
         m.RecalculateNormals();
         m.RecalculateTangents();
         m.RecalculateBounds();
+        Unwrapping.GenerateSecondaryUVSet(m);
         return m;
     }
 
@@ -894,8 +893,9 @@ public static class StudySceneBuilder
         CreateSolidBox(name + "_Ceiling", center, size, matCeiling, roofGroup, false);
 
         // Crisp exterior roof cap & fascia trim (unit-scale parent prevents scale distortion)
-        CreateSolidBox(name + "_Top", new Vector3(center.x, WallH + RoofThickness + 0.015f, center.z),
+        GameObject topSlab = CreateSolidBox(name + "_Top", new Vector3(center.x, WallH + RoofThickness + 0.015f, center.z),
             new Vector3(size.x + 0.02f, 0.03f, size.z + 0.02f), matTop, roofGroup, false);
+        topSlab.GetComponent<MeshRenderer>().scaleInLightmap = 0.25f;
         CreateSolidBox(name + "_FasciaN", new Vector3(center.x, center.y, z1 + 0.015f), new Vector3(size.x + 0.04f, RoofThickness + 0.04f, 0.03f), matFascia, roofGroup, false);
         CreateSolidBox(name + "_FasciaS", new Vector3(center.x, center.y, z0 - 0.015f), new Vector3(size.x + 0.04f, RoofThickness + 0.04f, 0.03f), matFascia, roofGroup, false);
         CreateSolidBox(name + "_FasciaW", new Vector3(x0 - 0.015f, center.y, center.z), new Vector3(0.03f, RoofThickness + 0.04f, size.z + 0.04f), matFascia, roofGroup, false);
@@ -930,10 +930,10 @@ public static class StudySceneBuilder
         CreateSolidBox(name + "_Ceiling_W", new Vector3((x0 + wx0) * 0.5f, midY, wellCZ), new Vector3(wWidth, RoofThickness, wellD), matCeiling, roofGroup, false);
         CreateSolidBox(name + "_Ceiling_E", new Vector3((wx1 + x1) * 0.5f, midY, wellCZ), new Vector3(eWidth, RoofThickness, wellD), matCeiling, roofGroup, false);
 
-        CreateSolidBox(name + "_Top_S", new Vector3(fullCX, topY, (z0 + wz0) * 0.5f), new Vector3(fullW + 0.02f, 0.03f, sDepth + 0.01f), matTop, roofGroup, false);
-        CreateSolidBox(name + "_Top_N", new Vector3(fullCX, topY, (wz1 + z1) * 0.5f), new Vector3(fullW + 0.02f, 0.03f, nDepth + 0.01f), matTop, roofGroup, false);
-        CreateSolidBox(name + "_Top_W", new Vector3((x0 + wx0) * 0.5f, topY, wellCZ), new Vector3(wWidth + 0.01f, 0.03f, wellD), matTop, roofGroup, false);
-        CreateSolidBox(name + "_Top_E", new Vector3((wx1 + x1) * 0.5f, topY, wellCZ), new Vector3(eWidth + 0.01f, 0.03f, wellD), matTop, roofGroup, false);
+        CreateSolidBox(name + "_Top_S", new Vector3(fullCX, topY, (z0 + wz0) * 0.5f), new Vector3(fullW + 0.02f, 0.03f, sDepth + 0.01f), matTop, roofGroup, false).GetComponent<MeshRenderer>().scaleInLightmap = 0.25f;
+        CreateSolidBox(name + "_Top_N", new Vector3(fullCX, topY, (wz1 + z1) * 0.5f), new Vector3(fullW + 0.02f, 0.03f, nDepth + 0.01f), matTop, roofGroup, false).GetComponent<MeshRenderer>().scaleInLightmap = 0.25f;
+        CreateSolidBox(name + "_Top_W", new Vector3((x0 + wx0) * 0.5f, topY, wellCZ), new Vector3(wWidth + 0.01f, 0.03f, wellD), matTop, roofGroup, false).GetComponent<MeshRenderer>().scaleInLightmap = 0.25f;
+        CreateSolidBox(name + "_Top_E", new Vector3((wx1 + x1) * 0.5f, topY, wellCZ), new Vector3(eWidth + 0.01f, 0.03f, wellD), matTop, roofGroup, false).GetComponent<MeshRenderer>().scaleInLightmap = 0.25f;
 
         // Outer fascia trim
         CreateSolidBox(name + "_FasciaN", new Vector3(fullCX, midY, z1 + 0.015f), new Vector3(fullW + 0.04f, RoofThickness + 0.04f, 0.03f), matFascia, roofGroup, false);
@@ -1300,7 +1300,11 @@ public static class StudySceneBuilder
             model.transform.localPosition = Vector3.zero;
             model.transform.localRotation = Quaternion.identity;
             foreach (MeshRenderer mr in model.GetComponentsInChildren<MeshRenderer>(true))
+            {
                 mr.sharedMaterial = matWood;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+            }
             PlaceFlushOnSurface(model, floorPos.y);
             // Exact board face coordinates from tools/mesh_manifest.json (symmetric X=0, so OBJ X-flip leaves them exact)
             boardCenterLocal = new Vector3(0.0f, 1.321948f, 0.073864f);
@@ -1345,7 +1349,10 @@ public static class StudySceneBuilder
         // Force reimport of Signs so npotScale = None takes effect immediately before reading texture dimensions.
         quad.transform.localScale = new Vector3(boardSize.x * 0.985f, boardSize.y * 0.985f, 1f);
         Object.DestroyImmediate(quad.GetComponent<Collider>());
-        quad.GetComponent<MeshRenderer>().sharedMaterial = GetOrMakeSignMat("Mat_" + signTexName, signTex);
+        var signMr = quad.GetComponent<MeshRenderer>();
+        signMr.sharedMaterial = GetOrMakeSignMat("Mat_" + signTexName, signTex);
+        signMr.shadowCastingMode = ShadowCastingMode.On;
+        signMr.receiveShadows = true;
     }
 
     static void DetectEaselBoardPlane(GameObject model, Transform easelRoot,
@@ -1443,7 +1450,9 @@ public static class StudySceneBuilder
     {
         RenderSettings.skybox = skyboxMat;
         RenderSettings.ambientMode = AmbientMode.Skybox;
-        RenderSettings.ambientIntensity = 1.25f;
+        RenderSettings.ambientIntensity = 0.92f;
+        RenderSettings.defaultReflectionResolution = 256;
+        RenderSettings.reflectionBounces = 2;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogColor = new Color(0.84f, 0.89f, 0.92f); // clean crisp daylight haze
@@ -1451,16 +1460,18 @@ public static class StudySceneBuilder
 
         GameObject sunGo = new GameObject("Directional Light (Sun)");
         sunGo.transform.SetParent(lightingRoot, false);
-        sunGo.transform.localRotation = Quaternion.Euler(29f, -38f, 0f);
+        sunGo.transform.localRotation = Quaternion.Euler(46f, -36f, 0f);
         Light sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
         sun.lightmapBakeType = LightmapBakeType.Mixed;
-        sun.color = new Color(1.0f, 0.945f, 0.865f);
-        sun.intensity = 2.85f;
+        sun.color = new Color(1.0f, 0.945f, 0.855f);
+        sun.intensity = 2.75f;
         sun.shadows = LightShadows.Soft;
-        sun.shadowBias = 0.025f;
-        sun.shadowNormalBias = 0.22f;
-        sun.shadowStrength = 0.86f;
+        sun.shadowStrength = 0.92f;
+        sun.shadowBias = 0.015f;
+        sun.shadowNormalBias = 0.10f;
+        sun.shadowNearPlane = 0.15f;
+        ConfigureURPLight(sun, usePipelineBias: false, shadowResTier: 2);
         RenderSettings.sun = sun;
 
         GameObject volGo = new GameObject("Global PostProcess Volume");
@@ -1471,11 +1482,47 @@ public static class StudySceneBuilder
         vol.profile = ppProfile;
     }
 
+    static void ConfigureURPLight(Light light, bool usePipelineBias, int shadowResTier)
+    {
+        var uald = light.GetUniversalAdditionalLightData();
+        uald.usePipelineSettings = usePipelineBias;
+        uald.softShadowQuality = SoftShadowQuality.High;
+        var so = new SerializedObject(uald);
+        var tierProp = so.FindProperty("m_AdditionalLightsShadowResolutionTier");
+        if (tierProp != null) tierProp.intValue = shadowResTier;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(uald);
+    }
+
+    static void AddMixedDownSpotLight(string name, Vector3 pos, Vector3 target, Color color,
+        float intensity, float spotAngle, float innerSpotAngle, float range, float shadowStrength, Transform parent)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.position = pos;
+        go.transform.rotation = Quaternion.LookRotation((target - pos).normalized, Vector3.up);
+        Light l = go.AddComponent<Light>();
+        l.type = LightType.Spot;
+        l.lightmapBakeType = LightmapBakeType.Mixed;
+        l.color = color;
+        l.intensity = intensity;
+        l.spotAngle = spotAngle;
+        l.innerSpotAngle = innerSpotAngle;
+        l.range = range;
+        l.shadows = LightShadows.Soft;
+        l.shadowStrength = shadowStrength;
+        l.shadowBias = 0.012f;
+        l.shadowNormalBias = 0.06f;
+        l.shadowNearPlane = 0.15f;
+        ConfigureURPLight(l, usePipelineBias: false, shadowResTier: 2);
+    }
+
     static void AddPendantLight(string name, Vector3 ceilingPos, float drop, float intensity, float range,
         Material matCord, Material matShade, Material matEmit, Transform parent)
     {
         Transform g = NewGroup(name, parent);
         g.localPosition = ceilingPos;
+        Color warmLight = new Color(1.0f, 0.935f, 0.825f);
         GameObject pendantPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/PendantLight.obj");
         if (pendantPrefab != null)
         {
@@ -1484,7 +1531,10 @@ public static class StudySceneBuilder
             pObj.transform.localPosition = new Vector3(0f, -0.85f, 0f);
             pObj.transform.localRotation = Quaternion.identity;
             foreach (MeshRenderer mr in pObj.GetComponentsInChildren<MeshRenderer>(true))
+            {
                 mr.sharedMaterial = matShade;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
 
             GameObject pBulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             pBulb.name = "Diffuser";
@@ -1492,10 +1542,13 @@ public static class StudySceneBuilder
             pBulb.transform.localPosition = new Vector3(0f, -0.78f, 0f);
             pBulb.transform.localScale = new Vector3(0.14f, 0.14f, 0.14f);
             Object.DestroyImmediate(pBulb.GetComponent<Collider>());
-            pBulb.GetComponent<MeshRenderer>().sharedMaterial = matEmit;
+            var pBulbMr = pBulb.GetComponent<MeshRenderer>();
+            pBulbMr.sharedMaterial = matEmit;
+            pBulbMr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(pBulb, StaticEditorFlags.ContributeGI);
 
-            AddPointLight(name + "_Light", ceilingPos + new Vector3(0f, -1.05f, 0f),
-                new Color(1.0f, 0.941f, 0.839f), intensity, range, parent);
+            AddMixedDownSpotLight(name + "_Light", ceilingPos + new Vector3(0f, -0.92f, 0f),
+                ceilingPos + new Vector3(0f, -2.5f, 0f), warmLight, intensity, 132f, 48f, range, 0.78f, parent);
             return;
         }
         CreateLocalBox("Canopy", new Vector3(0f, -0.02f, 0f), new Vector3(0.14f, 0.04f, 0.14f), matCord, g, false);
@@ -1507,7 +1560,9 @@ public static class StudySceneBuilder
         shade.transform.localPosition = new Vector3(0f, -drop, 0f);
         shade.transform.localScale = new Vector3(0.36f, 0.10f, 0.36f);
         Object.DestroyImmediate(shade.GetComponent<Collider>());
-        shade.GetComponent<MeshRenderer>().sharedMaterial = matShade;
+        var shadeMr = shade.GetComponent<MeshRenderer>();
+        shadeMr.sharedMaterial = matShade;
+        shadeMr.shadowCastingMode = ShadowCastingMode.Off;
 
         GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         bulb.name = "Diffuser";
@@ -1515,10 +1570,13 @@ public static class StudySceneBuilder
         bulb.transform.localPosition = new Vector3(0f, -drop - 0.105f, 0f);
         bulb.transform.localScale = new Vector3(0.28f, 0.015f, 0.28f);
         Object.DestroyImmediate(bulb.GetComponent<Collider>());
-        bulb.GetComponent<MeshRenderer>().sharedMaterial = matEmit;
+        var bulbMr = bulb.GetComponent<MeshRenderer>();
+        bulbMr.sharedMaterial = matEmit;
+        bulbMr.shadowCastingMode = ShadowCastingMode.Off;
+        GameObjectUtility.SetStaticEditorFlags(bulb, StaticEditorFlags.ContributeGI);
 
-        AddPointLight(name + "_Light", ceilingPos + new Vector3(0f, -drop - 0.28f, 0f),
-            new Color(1.0f, 0.941f, 0.839f), intensity, range, parent);
+        AddMixedDownSpotLight(name + "_Light", ceilingPos + new Vector3(0f, -0.92f, 0f),
+            ceilingPos + new Vector3(0f, -2.5f, 0f), warmLight, intensity, 132f, 48f, range, 0.78f, parent);
     }
 
     static void AddPointLight(string name, Vector3 pos, Color color, float intensity, float range, Transform parent)
@@ -1581,8 +1639,8 @@ public static class StudySceneBuilder
         GameObject go = new GameObject("StudyLightProbeGroup");
         go.transform.SetParent(lightingRoot, false);
         var lpg = go.AddComponent<LightProbeGroup>();
-        var pts = new List<Vector3>(140);
-        float[] heights = { 0.45f, 1.30f, 2.55f };
+        var pts = new List<Vector3>(450);
+        float[] heights = { 0.22f, 0.90f, 1.75f, 2.95f };
 
         void AddRoomGrid(float x0, float x1, float z0, float z1, int nx, int nz)
         {
@@ -1596,17 +1654,27 @@ public static class StudySceneBuilder
             }
         }
 
-        AddRoomGrid(-3.4f,  3.4f, -12.3f, -7.5f, 3, 2); // W0
-        AddRoomGrid(-10.2f, -4.7f, -4.8f,  0.8f, 3, 2); // T1
-        AddRoomGrid(-10.2f, -4.7f,  4.2f,  9.8f, 3, 2); // T2
-        AddRoomGrid(  4.7f, 10.2f,  4.2f,  9.8f, 3, 2); // T3
-        AddRoomGrid(  4.7f, 10.2f, -4.8f,  0.8f, 3, 2); // T4
-        AddRoomGrid( -2.2f,  2.2f, -5.0f,  9.2f, 2, 4); // Courtyard
-        // Corridors
-        foreach (float y in new[] { 0.8f, 2.2f })
+        AddRoomGrid(-3.8f,  3.8f, -12.8f, -7.2f, 4, 4); // W0
+        AddRoomGrid(-10.8f, -4.2f, -5.3f,  1.3f, 4, 4); // T1
+        AddRoomGrid(-10.8f, -4.2f,  3.7f, 10.3f, 4, 4); // T2
+        AddRoomGrid(  4.2f, 10.8f,  3.7f, 10.3f, 4, 4); // T3
+        AddRoomGrid(  4.2f, 10.8f, -5.3f,  1.3f, 4, 4); // T4
+        AddRoomGrid( -2.6f,  2.6f, -5.6f,  9.8f, 3, 6); // Courtyard
+        // Doorway/archway transitions & corridors
+        Vector2[] transitions =
         {
-            pts.Add(new Vector3(-7.5f, y, 2.5f));
-            pts.Add(new Vector3( 7.5f, y, 2.5f));
+            new Vector2(-3.5f, -2.0f),
+            new Vector2(-3.5f,  6.9f),
+            new Vector2( 3.5f, -2.0f),
+            new Vector2( 3.5f,  6.9f),
+            new Vector2( 0.0f, -6.5f),
+            new Vector2(-7.5f,  2.5f),
+            new Vector2( 7.5f,  2.5f),
+        };
+        foreach (var tp in transitions)
+        {
+            foreach (float y in new[] { 0.45f, 1.35f, 2.35f })
+                pts.Add(new Vector3(tp.x, y, tp.y));
         }
 
         lpg.probePositions = pts.ToArray();
@@ -1624,18 +1692,20 @@ public static class StudySceneBuilder
         ls.bakedGI = true;
         ls.realtimeGI = false;
         ls.lightmapper = LightingSettings.Lightmapper.ProgressiveCPU;
-        ls.mixedBakeMode = MixedLightingMode.Shadowmask;
-        ls.maxBounces = 3;
-        ls.indirectScale = 1.65f;
-        ls.albedoBoost = 1.35f;
+        ls.mixedBakeMode = MixedLightingMode.IndirectOnly;
+        ls.maxBounces = 4;
+        ls.indirectScale = 1.45f;
+        ls.albedoBoost = 1.08f;
         ls.ao = true;
-        ls.aoMaxDistance = 0.85f;
-        ls.aoExponentIndirect = 1.2f;
-        ls.aoExponentDirect = 0.45f;
-        ls.lightmapResolution = 14f;
-        ls.directSampleCount = 20;
-        ls.indirectSampleCount = 64;
-        ls.environmentSampleCount = 64;
+        ls.aoMaxDistance = 0.42f;
+        ls.aoExponentIndirect = 0.65f;
+        ls.aoExponentDirect = 0.14f;
+        ls.lightmapResolution = 22f;
+        ls.lightmapMaxSize = 2048;
+        ls.lightmapPadding = 4;
+        ls.directSampleCount = 28;
+        ls.indirectSampleCount = 128;
+        ls.environmentSampleCount = 96;
         ls.denoiserTypeDirect = LightingSettings.DenoiserType.OpenImage;
         ls.denoiserTypeIndirect = LightingSettings.DenoiserType.OpenImage;
         ls.denoiserTypeAO = LightingSettings.DenoiserType.OpenImage;
@@ -1659,14 +1729,16 @@ public static class StudySceneBuilder
         l.color = new Color(1.0f, 0.955f, 0.88f);
         l.intensity = intensity;
         l.spotAngle = angle;
-        l.innerSpotAngle = angle * 0.55f;
+        l.innerSpotAngle = angle * 0.56f;
         l.range = range;
         if (castShadows)
         {
             l.shadows = LightShadows.Soft;
-            l.shadowStrength = 0.58f;
-            l.shadowBias = 0.035f;
-            l.shadowNormalBias = 0.25f;
+            l.shadowStrength = 0.86f;
+            l.shadowBias = 0.012f;
+            l.shadowNormalBias = 0.06f;
+            l.shadowNearPlane = 0.15f;
+            ConfigureURPLight(l, usePipelineBias: false, shadowResTier: 2);
         }
         else
         {
@@ -1680,8 +1752,10 @@ public static class StudySceneBuilder
         bezel.transform.position = new Vector3(pos.x, WallH - 0.006f, pos.z);
         bezel.transform.localScale = new Vector3(0.11f, 0.01f, 0.11f);
         Object.DestroyImmediate(bezel.GetComponent<Collider>());
+        var bezelMr = bezel.GetComponent<MeshRenderer>();
+        bezelMr.shadowCastingMode = ShadowCastingMode.Off;
         Material bronzeMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsDir}/Mat_DarkBronze.mat");
-        if (bronzeMat != null) bezel.GetComponent<MeshRenderer>().sharedMaterial = bronzeMat;
+        if (bronzeMat != null) bezelMr.sharedMaterial = bronzeMat;
     }
 
     static void CreateReflectionProbe(string name, Vector3 pos, Vector3 size, int res, Transform parent)
@@ -1696,16 +1770,20 @@ public static class StudySceneBuilder
         rp.resolution = res;
         rp.size = size;
         rp.boxProjection = true;
+        rp.hdr = true;
+        rp.blendDistance = 0.75f;
     }
 
     static void ConfigureURPAssets()
     {
-        // Tune PC_Renderer.asset SSAO
+        // Keep PC_Renderer.asset SSAO feature active (URP 17.7 drives GTAO/SSAO via VolumeProfile)
         const string rendererPath = "Assets/Settings/PC_Renderer.asset";
         var rendererAsset = AssetDatabase.LoadAssetAtPath<ScriptableObject>(rendererPath);
         if (rendererAsset != null)
         {
             var so = new SerializedObject(rendererAsset);
+            var renderingMode = so.FindProperty("m_RenderingMode");
+            if (renderingMode != null) renderingMode.intValue = 2; // Forward+
             var features = so.FindProperty("m_RendererFeatures");
             if (features != null && features.isArray)
             {
@@ -1718,11 +1796,6 @@ public static class StudySceneBuilder
                         var fso = new SerializedObject(featObj);
                         var activeProp = fso.FindProperty("m_Active");
                         if (activeProp != null) activeProp.boolValue = true;
-                        SetFloatProp(fso, "m_Settings.Intensity", 0.52f);
-                        SetFloatProp(fso, "m_Settings.DirectLightingStrength", 0.25f);
-                        SetFloatProp(fso, "m_Settings.Radius", 0.35f);
-                        var samplesProp = fso.FindProperty("m_Settings.Samples");
-                        if (samplesProp != null) samplesProp.intValue = 2;
                         fso.ApplyModifiedPropertiesWithoutUndo();
                         EditorUtility.SetDirty(featObj);
                     }
@@ -1732,31 +1805,37 @@ public static class StudySceneBuilder
             EditorUtility.SetDirty(rendererAsset);
         }
 
-        // Tune PC_RPAsset.asset: true HDR ACES color grading, MSAA 4x, additional lights, and crisp soft shadows
+        // Tune PC_RPAsset.asset: true HDR ACES, 4x MSAA, 4096 shadow atlases, tight cascades, crisp non-detached biases
         const string rpPath = "Assets/Settings/PC_RPAsset.asset";
         var rpAsset = AssetDatabase.LoadAssetAtPath<ScriptableObject>(rpPath);
         if (rpAsset != null)
         {
             var so = new SerializedObject(rpAsset);
-            var hdr = so.FindProperty("m_SupportsHDR");
-            if (hdr != null) hdr.boolValue = true;
-            var cgMode = so.FindProperty("m_ColorGradingMode");
-            if (cgMode != null) cgMode.intValue = 1; // High Dynamic Range (true HDR ACES!)
-            var cgLut = so.FindProperty("m_ColorGradingLutSize");
-            if (cgLut != null) cgLut.intValue = 32;
-            var msaa = so.FindProperty("m_MSAA");
-            if (msaa != null) msaa.intValue = 4;
-            var addLimit = so.FindProperty("m_AdditionalLightsPerObjectLimit");
-            if (addLimit != null) addLimit.intValue = 8;
-            var addShadows = so.FindProperty("m_AdditionalLightShadowsSupported");
-            if (addShadows != null) addShadows.boolValue = true;
-            var softShadows = so.FindProperty("m_SoftShadowsSupported");
-            if (softShadows != null) softShadows.boolValue = true;
-            var softQuality = so.FindProperty("m_SoftShadowQuality");
-            if (softQuality != null) softQuality.intValue = 3;
-            SetFloatProp(so, "m_ShadowDistance", 70f);
-            var shadowRes = so.FindProperty("m_MainLightShadowmapResolution");
-            if (shadowRes != null) shadowRes.intValue = 4096;
+            SetBoolProp(so, "m_SupportsHDR", true);
+            SetIntProp(so, "m_ColorGradingMode", 1); // High Dynamic Range (true HDR ACES)
+            SetIntProp(so, "m_ColorGradingLutSize", 32);
+            SetIntProp(so, "m_MSAA", 4);
+            SetBoolProp(so, "m_MainLightShadowsSupported", true);
+            SetIntProp(so, "m_MainLightShadowmapResolution", 4096);
+            SetIntProp(so, "m_AdditionalLightsRenderingMode", 1); // PerPixel
+            SetIntProp(so, "m_AdditionalLightsPerObjectLimit", 8);
+            SetBoolProp(so, "m_AdditionalLightShadowsSupported", true);
+            SetIntProp(so, "m_AdditionalLightsShadowmapResolution", 4096);
+            SetIntProp(so, "m_AdditionalLightsShadowResolutionTierLow", 512);
+            SetIntProp(so, "m_AdditionalLightsShadowResolutionTierMedium", 1024);
+            SetIntProp(so, "m_AdditionalLightsShadowResolutionTierHigh", 2048);
+            SetFloatProp(so, "m_ShadowDistance", 50f);
+            SetIntProp(so, "m_ShadowCascadeCount", 4);
+            var c4 = so.FindProperty("m_Cascade4Split");
+            if (c4 != null) c4.vector3Value = new Vector3(0.07f, 0.20f, 0.46f);
+            SetFloatProp(so, "m_CascadeBorder", 0.12f);
+            SetFloatProp(so, "m_ShadowDepthBias", 0.02f);
+            SetFloatProp(so, "m_ShadowNormalBias", 0.12f);
+            SetBoolProp(so, "m_SoftShadowsSupported", true);
+            SetIntProp(so, "m_SoftShadowQuality", 3); // High
+            SetBoolProp(so, "m_MixedLightingSupported", true);
+            SetBoolProp(so, "m_ReflectionProbeBlending", true);
+            SetBoolProp(so, "m_ReflectionProbeBoxProjection", true);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(rpAsset);
 
@@ -1766,6 +1845,12 @@ public static class StudySceneBuilder
                 QualitySettings.renderPipeline = rpa;
             }
         }
+
+        // Sync active QualitySettings with high-density near-field shadows
+        QualitySettings.shadowResolution = UnityEngine.ShadowResolution.VeryHigh;
+        QualitySettings.shadowCascades = 4;
+        QualitySettings.shadowDistance = 50f;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
     }
 
     static VolumeProfile CreateOrUpdatePostProcessProfile()
@@ -1777,45 +1862,59 @@ public static class StudySceneBuilder
             AssetDatabase.CreateAsset(profile, PostProcessPath);
         }
 
+        // URP 17.7 ScreenSpaceAmbientOcclusionVolumeOverride (GTAO High — MUST set m_OverrideState=true via SerializedObject)
+        var ssao = EnsureVolumeComponent<ScreenSpaceAmbientOcclusionVolumeOverride>(profile);
+        var ssaoSo = new SerializedObject(ssao);
+        SetVolInt(ssaoSo, "m_Mode", (int)ScreenSpaceAmbientOcclusionMode.GTAO);
+        SetVolInt(ssaoSo, "m_Quality", (int)ScreenSpaceAmbientOcclusionQuality.High);
+        SetVolFloat(ssaoSo, "m_Intensity", 0.85f);
+        SetVolFloat(ssaoSo, "m_Radius", 0.26f);
+        SetVolFloat(ssaoSo, "m_DirectLightingStrength", 0.38f);
+        SetVolFloat(ssaoSo, "m_FalloffDistance", 60f);
+        SetVolInt(ssaoSo, "m_MinimumRadiusInPixels", 24);
+        SetVolBool(ssaoSo, "m_UseComputeShader", false);
+        ssaoSo.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(ssao);
+
         // Tonemapping (HDR ACES Filmic)
         var tm = EnsureVolumeComponent<Tonemapping>(profile);
         tm.mode.Override(TonemappingMode.ACES);
 
         // Bloom
         var bloom = EnsureVolumeComponent<Bloom>(profile);
-        bloom.threshold.Override(1.10f);
-        bloom.intensity.Override(0.22f);
-        bloom.scatter.Override(0.70f);
+        bloom.threshold.Override(1.05f);
+        bloom.intensity.Override(0.18f);
+        bloom.scatter.Override(0.68f);
         bloom.tint.Override(new Color(1.0f, 0.96f, 0.90f));
         bloom.highQualityFiltering.Override(true);
 
         // ColorAdjustments
         var ca = EnsureVolumeComponent<ColorAdjustments>(profile);
-        ca.postExposure.Override(0.12f);
-        ca.contrast.Override(10f);
-        ca.saturation.Override(2f);
+        ca.postExposure.Override(0.24f);
+        ca.contrast.Override(12f);
+        ca.saturation.Override(4f);
 
         // WhiteBalance
         var wb = EnsureVolumeComponent<WhiteBalance>(profile);
-        wb.temperature.Override(4f);
+        wb.temperature.Override(3f);
         wb.tint.Override(0f);
 
-        // LiftGammaGain
+        // LiftGammaGain (cool subtle shadows, warm sunlit highlights)
         var lgg = EnsureVolumeComponent<LiftGammaGain>(profile);
-        lgg.lift.Override(new Vector4(0.990f, 0.995f, 1.008f, -0.01f));
-        lgg.gamma.Override(new Vector4(1.005f, 1.002f, 0.998f, 0f));
-        lgg.gain.Override(new Vector4(1.025f, 1.010f, 0.985f, 0.012f));
+        lgg.lift.Override(new Vector4(0.985f, 0.992f, 1.012f, -0.012f));
+        lgg.gamma.Override(new Vector4(1.004f, 1.002f, 0.998f, 0f));
+        lgg.gain.Override(new Vector4(1.028f, 1.012f, 0.982f, 0.015f));
 
         // FilmGrain
         var fg = EnsureVolumeComponent<FilmGrain>(profile);
         fg.type.Override(FilmGrainLookup.Thin1);
-        fg.intensity.Override(0.035f);
+        fg.intensity.Override(0.025f);
         fg.response.Override(0.8f);
 
         // Vignette
         var vig = EnsureVolumeComponent<Vignette>(profile);
-        vig.intensity.Override(0.12f);
-        vig.smoothness.Override(0.50f);
+        vig.intensity.Override(0.10f);
+        vig.smoothness.Override(0.55f);
 
         EditorUtility.SetDirty(profile);
         AssetDatabase.SaveAssets();
@@ -2359,13 +2458,13 @@ public static class StudySceneBuilder
 
     static Material GetOrMakeSignMat(string matName, Texture2D signTex)
     {
-        Material mat = GetOrMakeMat(matName, null, Color.white, 0.08f, 0f, Vector2.one, 0f);
+        Material mat = GetOrMakeMat(matName, null, new Color(0.82f, 0.81f, 0.79f), 0.06f, 0f, Vector2.one, 0f);
         if (signTex != null)
         {
             mat.SetTexture("_BaseMap", signTex);
             mat.EnableKeyword("_EMISSION");
             mat.SetTexture("_EmissionMap", signTex);
-            mat.SetColor("_EmissionColor", new Color(0.18f, 0.18f, 0.17f));
+            mat.SetColor("_EmissionColor", new Color(0.16f, 0.16f, 0.15f));
         }
         EditorUtility.SetDirty(mat);
         return mat;
@@ -2455,8 +2554,9 @@ public static class StudySceneBuilder
 
         void AddApron(string name, float x0, float x1, float z0, float z1)
         {
-            CreateSolidBox(name, new Vector3((x0 + x1) * 0.5f, slabCY, (z0 + z1) * 0.5f),
+            var apron = CreateSolidBox(name, new Vector3((x0 + x1) * 0.5f, slabCY, (z0 + z1) * 0.5f),
                 new Vector3(x1 - x0, slabH, z1 - z0), matGravel, apronGroup, false);
+            apron.GetComponent<MeshRenderer>().scaleInLightmap = 0.30f;
         }
 
         void AddCurb(string name, float x0, float x1, float z0, float z1)
@@ -2633,7 +2733,7 @@ public static class StudySceneBuilder
 
         // Subtle volumetric sunbeam shafts aligned to the directional sun
         Transform beamsGroup = NewGroup("FX_Sunbeams", fxRoot);
-        Vector3 sunRayDir = Quaternion.Euler(29f, -38f, 0f) * Vector3.forward;
+        Vector3 sunRayDir = Quaternion.Euler(46f, -36f, 0f) * Vector3.forward;
         for (int i = 0; i < rooms.Length; i++)
         {
             Vector3 skylightOrigin = new Vector3(rooms[i].center.x, WallH + 0.12f, rooms[i].center.z);
@@ -2939,6 +3039,7 @@ public static class StudySceneBuilder
         m.RecalculateNormals();
         m.RecalculateTangents();
         m.RecalculateBounds();
+        Unwrapping.GenerateSecondaryUVSet(m);
         return m;
     }
 
@@ -3067,6 +3168,42 @@ public static class StudySceneBuilder
     {
         var p = so.FindProperty(path);
         if (p != null) p.floatValue = val;
+    }
+
+    static void SetIntProp(SerializedObject so, string path, int val)
+    {
+        var p = so.FindProperty(path);
+        if (p != null) p.intValue = val;
+    }
+
+    static void SetBoolProp(SerializedObject so, string path, bool val)
+    {
+        var p = so.FindProperty(path);
+        if (p != null) p.boolValue = val;
+    }
+
+    static void SetVolFloat(SerializedObject so, string fieldName, float val)
+    {
+        var os = so.FindProperty(fieldName + ".m_OverrideState");
+        var vp = so.FindProperty(fieldName + ".m_Value");
+        if (os != null) os.boolValue = true;
+        if (vp != null) vp.floatValue = val;
+    }
+
+    static void SetVolInt(SerializedObject so, string fieldName, int val)
+    {
+        var os = so.FindProperty(fieldName + ".m_OverrideState");
+        var vp = so.FindProperty(fieldName + ".m_Value");
+        if (os != null) os.boolValue = true;
+        if (vp != null) vp.intValue = val;
+    }
+
+    static void SetVolBool(SerializedObject so, string fieldName, bool val)
+    {
+        var os = so.FindProperty(fieldName + ".m_OverrideState");
+        var vp = so.FindProperty(fieldName + ".m_Value");
+        if (os != null) os.boolValue = true;
+        if (vp != null) vp.boolValue = val;
     }
 
     static void SetObjProp(SerializedObject so, string path, Object val)

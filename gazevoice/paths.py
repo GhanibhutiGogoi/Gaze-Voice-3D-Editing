@@ -50,6 +50,11 @@ class AppPaths:
         return self.state / "face_landmarker.task"
 
     @property
+    def gaze_appearance_model_file(self) -> Path:
+        """GazeFollower's MGazeNet appearance model (MNN), which the Gaze unit downloads."""
+        return self.state / "mgazenet_base.mnn"
+
+    @property
     def gaze_calibration(self) -> Path:
         """The saved gaze calibration. Numbers only: no pictures of your face are ever kept."""
         return self.state / "gaze-calibration.json"

@@ -268,14 +268,17 @@ class GazeTracker:
         """Start or stop the readings of where the head is, which show up in `.place` some ten times a second."""
         self._send({"cmd": "guide", "on": bool(on)})
 
-    def fit(self, timeout: float = 30.0, screen_width_cm: float | None = None) -> dict:
-        """Fit the collected rows. `screen_width_cm` is the width of the part of the screen the dots were on, which
-        the fit allows for the head's turn with, or None to do without. The reply holds `fit` (the model), `check`
-        (median, p90 and radius), `rows`, `check_rows`, `held_out` (whether `check` came from dots the fit had not
-        seen), `model` (the features chosen), `guess` (what always saying the middle would miss), `moved` (how far the
-        head went) and `screen_width_cm` (the width it used, or None). The collected rows are used up. The stream does
-        not change until the model is passed to `load`."""
+    def fit(self, timeout: float = 30.0, screen_width_cm: float | None = None,
+            screen_height_cm: float | None = None) -> dict:
+        """Fit the collected rows. `screen_width_cm` (and optional `screen_height_cm`) are the size of the part of the
+        screen the dots were on, which the fit allows for head turn/nod with, or None to do without. The reply holds
+        `fit` (the model), `check` (median, p90 and radius), `rows`, `check_rows`, `held_out` (whether `check` came
+        from dots the fit had not seen), `model` (the features chosen), `guess` (what always saying the middle would
+        miss), `moved` (how far the head went) and `screen_width_cm` (the width it used, or None). The collected rows
+        are used up. The stream does not change until the model is passed to `load`."""
         request = {"cmd": "fit", "screen_width_cm": screen_width_cm}
+        if screen_height_cm is not None:
+            request["screen_height_cm"] = screen_height_cm
         return self._ask(request, "fit", time.monotonic() + timeout, "the fit")
 
     @staticmethod

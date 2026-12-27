@@ -162,14 +162,16 @@ class CameraCommandTest(unittest.TestCase):
         self.assertEqual(gaze_worker.CAMERA_SIZE, (960, 540))
         self.assertEqual(
             gaze_worker.camera_argv("1", 960, 540),
-            # info, so that it says what the camera really sends; each line tagged with its level, so that only what is
-            # worth an error message is passed on; and no running count of frames
+            # Requests 1280x720 landscape (avoids MacBook Center Stage portrait default) and preserves aspect ratio.
             ["ffmpeg", "-hide_banner", "-loglevel", "level+info", "-nostats", "-f", "avfoundation", "-framerate", "30",
-             "-i", "1:none", "-vf", "scale=960:540", "-fps_mode", "passthrough",
-             "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+             "-video_size", "1280x720", "-i", "1:none",
+             "-vf", "scale=960:540:force_original_aspect_ratio=increase,crop=960:540",
+             "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
         )
         self.assertIn("15", gaze_worker.camera_argv("0", 640, 360, fps=15))
-        self.assertIn("scale=640:360", gaze_worker.camera_argv("0", 640, 360, fps=15))
+        self.assertIn("scale=640:360:force_original_aspect_ratio=increase,crop=640:360",
+                      gaze_worker.camera_argv("0", 640, 360, fps=15))
+        self.assertNotIn("-video_size", gaze_worker.camera_argv("0", 640, 360, video_size=None))
 
     def test_the_aspect_the_face_is_measured_with_matches_the_frames(self):
         width, height = gaze_worker.CAMERA_SIZE
@@ -203,9 +205,11 @@ class CameraCommandTest(unittest.TestCase):
 
 
     def test_a_blink_or_a_lost_face_has_no_confidence(self):
+        self.assertEqual(gaze_worker.BLINK_LIMIT, 0.72)
         self.assertEqual(gaze_worker.blink_confidence(0.0, 0.0), 1.0)
-        self.assertAlmostEqual(gaze_worker.blink_confidence(0.2, 0.1), 0.8)
-        self.assertEqual(gaze_worker.blink_confidence(0.1, 0.5), 0.0)
+        self.assertAlmostEqual(gaze_worker.blink_confidence(0.2, 0.1), 1.0 - 0.5 * (0.2 / 0.72))
+        self.assertGreaterEqual(gaze_worker.blink_confidence(0.55, 0.4), 0.5)  # laptop look-down stays usable
+        self.assertEqual(gaze_worker.blink_confidence(0.1, 0.72), 0.0)
         self.assertEqual(gaze_worker.blink_confidence(0.95, 0.9), 0.0)
 
 
@@ -305,7 +309,7 @@ class WhatMediaPipeSawTest(unittest.TestCase):
         landmarks, transform = face(iris=(0.2, 0.0))
         seen = gaze_worker.observation_from(self.result(landmarks, transform, blinks=(0.1, 0.25)), 16 / 9)
         self.assertEqual(seen.row, gaze_model.features(landmarks, transform, 16 / 9))
-        self.assertAlmostEqual(seen.confidence, 0.75)
+        self.assertAlmostEqual(seen.confidence, 1.0 - 0.5 * (0.25 / gaze_worker.BLINK_LIMIT))
 
     def test_a_blink_keeps_the_row_but_has_no_confidence(self):
         landmarks, transform = face()
@@ -342,7 +346,7 @@ class WhatTheDotsSawTest(unittest.TestCase):
         reply = self.fit()
         self.assertEqual(reply["cmd"], "fit")
         for words in ("Not enough face readings", "4 frames", "no face in 1", "half-read in 1", "shut in 1",
-                      "typical blink score 0.70", "limit 0.5", "errors in 1", "bad frame", "brightness 30 of 255"):
+                      "typical blink score 0.70", "limit 0.72", "errors in 1", "bad frame", "brightness 30 of 255"):
             self.assertIn(words, reply["error"])
 
     def test_frames_with_no_dot_up_are_not_counted(self):
@@ -551,10 +555,13 @@ class WholeRunTest(unittest.TestCase):
         reply = self.whole_run(screen_width_cm=29.05)
         self.assertEqual(reply["screen_width_cm"], 29.05)  # said in the reply, so the card can say whether it was
         self.assertEqual(reply["fit"]["screen_width_cm"], 29.05)
-        choice = gaze_model.choose(self.rows, self.targets, 29.05)
-        honest = gaze_model.fit_choice(self.rows, self.targets, choice, 29.05)
+        inliers = gaze_model.trim_dot_outliers(self.rows, self.targets)
+        tr_rows, tr_tgt = [self.rows[i] for i in inliers], [self.targets[i] for i in inliers]
+        choice = gaze_model.choose(tr_rows, tr_tgt, 29.05)
+        honest = gaze_model.fit_choice(tr_rows, tr_tgt, choice, 29.05)
         self.assertEqual(reply["check"], gaze_model.check(honest, self.check_rows, self.check_targets))
         self.assertEqual(reply["model"], choice.name)
+        self.assertEqual(reply["backend"], "mediapipe")
         gaze_model.validate(reply["fit"])
 
     def test_without_the_screens_width_the_fit_is_as_it_was_and_says_so(self):
@@ -573,17 +580,22 @@ class WholeRunTest(unittest.TestCase):
 
     def test_the_mark_comes_from_before_the_check_dots_were_learned_from(self):
         reply = self.whole_run()
-        choice = gaze_model.choose(self.rows, self.targets)
-        honest = gaze_model.check(gaze_model.fit_choice(self.rows, self.targets, choice), self.check_rows, self.check_targets)
+        inliers = gaze_model.trim_dot_outliers(self.rows, self.targets)
+        tr_rows, tr_tgt = [self.rows[i] for i in inliers], [self.targets[i] for i in inliers]
+        choice = gaze_model.choose(tr_rows, tr_tgt)
+        honest = gaze_model.check(gaze_model.fit_choice(tr_rows, tr_tgt, choice), self.check_rows, self.check_targets)
         self.assertEqual(reply["check"], honest)
         self.assertEqual(reply["model"], choice.name)
         self.assertTrue(reply["held_out"])
 
     def test_the_model_that_is_kept_learned_from_all_twenty_four_places(self):
         reply = self.whole_run()
-        self.assertEqual(reply["fit"]["rows"], 30 * len(DOT_ORDER))  # a second a dot is under KEEP_PER_DOT: all kept
-        choice = gaze_model.choose(self.rows, self.targets)
-        everything = gaze_model.fit_choice(self.rows + self.check_rows, self.targets + self.check_targets, choice)
+        inliers = gaze_model.trim_dot_outliers(self.rows, self.targets)
+        choice = gaze_model.choose([self.rows[i] for i in inliers], [self.targets[i] for i in inliers])
+        all_rows, all_tgt = self.rows + self.check_rows, self.targets + self.check_targets
+        all_inliers = gaze_model.trim_dot_outliers(all_rows, all_tgt)
+        everything = gaze_model.fit_choice([all_rows[i] for i in all_inliers], [all_tgt[i] for i in all_inliers], choice)
+        self.assertEqual(reply["fit"]["rows"], len(all_inliers))
         self.assertEqual(reply["fit"], everything)
         self.assertEqual((reply["rows"], reply["check_rows"]), (len(self.rows), len(self.check_rows)))
         gaze_model.validate(reply["fit"])
@@ -649,9 +661,10 @@ class WholeRunTest(unittest.TestCase):
         self.look(self.rows, self.targets)
         self.session.handle({"cmd": "fit"})
         reply = self.sent[-1]
+        inliers = gaze_model.trim_dot_outliers(self.rows, self.targets)
         self.assertFalse(reply["held_out"])
         self.assertIsNone(reply["guess"])
-        self.assertEqual(reply["fit"]["rows"], len(self.rows))
+        self.assertEqual(reply["fit"]["rows"], len(inliers))
         self.assertEqual(set(reply["moved"]), {"cm", "degrees"})
 
     def test_the_numbers_of_the_run_are_kept(self):
@@ -661,7 +674,7 @@ class WholeRunTest(unittest.TestCase):
         self.assertEqual(set(kept), {"names", "rows", "targets", "held_back", "counts", "when",
                                      "size", "frame_names", "frames", "row_ms", "eye_score_names", "eye_scores",
                                      "transforms", "face_px", "eye_point_landmarks", "eye_points", "boxes",
-                                     "camera"})
+                                     "camera", "backend", "appearance_dim"})
         self.assertEqual(kept["size"], [960, 540])
         self.assertEqual(kept["frame_names"], ["ms", "dot", "seen", "light"])
         self.assertEqual(kept["names"], gaze_model.BASE_NAMES)
@@ -866,7 +879,7 @@ class EachFrameKeptTest(unittest.TestCase):
         self.assertEqual(set(kept), {"names", "rows", "targets", "held_back", "counts", "when",
                                      "size", "frame_names", "frames", "row_ms", "eye_score_names", "eye_scores",
                                      "transforms", "face_px", "eye_point_landmarks", "eye_points", "boxes",
-                                     "camera"})
+                                     "camera", "backend", "appearance_dim"})
 
     def test_frames_with_neither_the_guide_nor_a_dot_up_leave_no_trace(self):
         self.frame(1.0)

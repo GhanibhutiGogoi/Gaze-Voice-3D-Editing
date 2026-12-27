@@ -49,13 +49,19 @@ from .microphone import Microphone, face_cameras, pick_camera
 WORKER = Path(__file__).resolve().parents[1] / "gaze_worker.py"
 VENV_PYTHON = "3.12"
 MEDIAPIPE = "mediapipe==1.2.2"
+MNN_PACKAGE = "MNN==3.6.2"
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/"
              "face_landmarker.task")
 MODEL_SIZE = 3_758_596
 MODEL_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+APPEARANCE_MODEL_URL = (
+    "https://raw.githubusercontent.com/GanchengZhu/GazeFollower/main/gazefollower/res/model_weights/base.mnn"
+)
+APPEARANCE_MODEL_SIZE = 6_245_556
+APPEARANCE_MODEL_SHA256 = "2f96b95275fe6d7b79e98df3237ebb96e15ef5522c96968f08167da7e1954a96"
 INSTALL_CONFIRM = (
-    "Install gaze tracking? This sets up its own Python environment and downloads about 340 MB "
-    "(MediaPipe and its face model). No picture from your camera ever leaves this computer."
+    "Install gaze tracking? This sets up its own Python environment and downloads about 355 MB "
+    "(MediaPipe, MNN, and their face/gaze models). No picture from your camera ever leaves this computer."
 )
 TEST_CONFIRM = "Opens the camera for about 15 seconds. A ring in Blender follows where you look."
 
@@ -314,6 +320,10 @@ class Gaze(Component):
     def model_file(self) -> Path:
         return self.paths.gaze_model_file
 
+    @property
+    def appearance_model_file(self) -> Path:
+        return self.paths.gaze_appearance_model_file
+
     def _model_there(self) -> bool:
         """Cheap enough to do on every refresh: the right size. Installing checks the contents too."""
         try:
@@ -321,12 +331,22 @@ class Gaze(Component):
         except OSError:
             return False
 
-    def _model_checks_out(self, path: Path) -> bool:
+    def _appearance_model_there(self) -> bool:
+        try:
+            return self.appearance_model_file.stat().st_size == APPEARANCE_MODEL_SIZE
+        except OSError:
+            return False
+
+    @staticmethod
+    def _file_checks_out(path: Path, size: int, sha256: str) -> bool:
         try:
             data = path.read_bytes()
         except OSError:
             return False
-        return len(data) == MODEL_SIZE and hashlib.sha256(data).hexdigest() == MODEL_SHA256
+        return len(data) == size and hashlib.sha256(data).hexdigest() == sha256
+
+    def _model_checks_out(self, path: Path) -> bool:
+        return self._file_checks_out(path, MODEL_SIZE, MODEL_SHA256)
 
     def _install_action(self) -> ActionSpec:
         return ActionSpec("install", "Install gaze", confirm=INSTALL_CONFIRM +
@@ -398,6 +418,8 @@ class Gaze(Component):
                                             "Plug in a webcam and pick a camera in Routing.", details)
         auto = not self.settings.camera_device
         details.insert(0, ("Using", f"{picked[1]} (auto)" if auto else picked[1]))
+        details.append(("Engine", "MGazeNet + MediaPipe" if self._appearance_model_there()
+                        else "MediaPipe landmarks (reinstall gaze for MGazeNet)"))
         calibration = load_calibration(self.paths.gaze_calibration)
         if calibration is None:
             if self.paths.gaze_calibration.is_file():
@@ -425,8 +447,8 @@ class Gaze(Component):
                 job.log("The Python environment from before has no working Python, so it's being made again.")
             steps.append(("Creating a Python 3.12 environment…",
                           [uv, "venv", "--clear", "--python", VENV_PYTHON, str(self.venv)], 3600))
-        steps.append((f"Installing {MEDIAPIPE}…",
-                      [uv, "pip", "install", "--python", str(self.python), MEDIAPIPE], 3600))
+        steps.append((f"Installing {MEDIAPIPE} and {MNN_PACKAGE}…",
+                      [uv, "pip", "install", "--python", str(self.python), MEDIAPIPE, MNN_PACKAGE], 3600))
         for message, argv, timeout in steps:
             job.log(message)
             code = self.runner.stream(argv, job.log, timeout=timeout)
@@ -437,24 +459,36 @@ class Gaze(Component):
         else:
             self.model_file.unlink(missing_ok=True)  # whatever is there is wrong or half-finished, and is not kept
             self._download_model(job)
+        if self._file_checks_out(self.appearance_model_file, APPEARANCE_MODEL_SIZE, APPEARANCE_MODEL_SHA256):
+            job.log("The MGazeNet gaze model is already downloaded.")
+        else:
+            self.appearance_model_file.unlink(missing_ok=True)
+            self._download_pinned(
+                job, self.appearance_model_file, APPEARANCE_MODEL_URL,
+                APPEARANCE_MODEL_SIZE, APPEARANCE_MODEL_SHA256, "MGazeNet gaze model",
+            )
         return {"installed": True}
+
+    def _download_pinned(self, job: Job, target: Path, url: str, size: int, sha256: str, label: str) -> None:
+        """Fetch a pinned model file beside its final place and move it in only once size and SHA-256 match."""
+        fetched = target.with_name(target.name + ".download")
+        try:
+            download(url, fetched, job, opener=self.opener)
+            data = fetched.read_bytes()
+            if len(data) != size:
+                raise JobError(f"The {label} came down with the wrong size ({len(data)} bytes, not {size}), "
+                               "so it was deleted. Try Install again.")
+            if hashlib.sha256(data).hexdigest() != sha256:
+                raise JobError(f"The {label} didn't match its checksum, so it was deleted and not used. "
+                               "Try Install again.")
+            fetched.replace(target)
+        finally:
+            fetched.unlink(missing_ok=True)
+        job.log(f"The {label} checks out.")
 
     def _download_model(self, job: Job) -> None:
         """Fetch the face model beside its final place and move it in only once its size and SHA-256 are right."""
-        fetched = self.model_file.with_name(self.model_file.name + ".download")
-        try:
-            download(MODEL_URL, fetched, job, opener=self.opener)
-            data = fetched.read_bytes()
-            if len(data) != MODEL_SIZE:
-                raise JobError(f"The face model came down with the wrong size ({len(data)} bytes, not {MODEL_SIZE}), "
-                               "so it was deleted. Try Install again.")
-            if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
-                raise JobError("The face model didn't match its checksum, so it was deleted and not used. "
-                               "Try Install again.")
-            fetched.replace(self.model_file)
-        finally:
-            fetched.unlink(missing_ok=True)
-        job.log("The face model checks out.")
+        self._download_pinned(job, self.model_file, MODEL_URL, MODEL_SIZE, MODEL_SHA256, "face model")
 
     def action_check_pictures(self, job: Job) -> dict:
         """Send a random picture through the describer and search this computer for a copy. A pass turns pictures on."""
@@ -567,7 +601,10 @@ class Gaze(Component):
                         job.log("Line your head up with the outline on the screen.")
                         self._line_up_the_head(job, tracker)
                         job.log("Look at each dot as it appears, and keep looking until it moves.")
-                        reply = self._look_at_the_dots(job, tracker, self._screen_width_cm(screen))
+                        width_cm = self._screen_width_cm(screen)
+                        height_cm = (None if width_cm is None or screen.width <= 0
+                                     else width_cm * screen.height / screen.width)
+                        reply = self._look_at_the_dots(job, tracker, width_cm, height_cm)
                     except GazeError as exc:
                         raise JobError(str(exc)) from exc
                     self._report(job, reply)
@@ -631,7 +668,8 @@ class Gaze(Component):
         turning the head, as before."""
         return self.page_width_cm(screen.left, screen.top, screen.width, screen.height)
 
-    def _look_at_the_dots(self, job: Job, tracker, screen_width_cm: float | None) -> dict:
+    def _look_at_the_dots(self, job: Job, tracker, screen_width_cm: float | None,
+                          screen_height_cm: float | None = None) -> dict:
         for number, (dot, check) in enumerate(DOT_ORDER, 1):
             job.log(f"Dot {number} of {len(DOT_ORDER)}")
             self.page.show(job, dot, number, len(DOT_ORDER))
@@ -640,6 +678,8 @@ class Gaze(Component):
             self.sleep(DOT_SECONDS)
             tracker.stop_collect()
             self.page.check()
+        if screen_height_cm is not None:
+            return tracker.fit(screen_width_cm=screen_width_cm, screen_height_cm=screen_height_cm)
         return tracker.fit(screen_width_cm=screen_width_cm)
 
     @staticmethod

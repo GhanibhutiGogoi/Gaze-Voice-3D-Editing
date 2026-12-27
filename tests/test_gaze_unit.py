@@ -14,6 +14,9 @@ from unittest.mock import patch
 from gazevoice.components import build_components
 from gazevoice.components.base import ComponentState, Health
 from gazevoice.components.gaze import (
+    APPEARANCE_MODEL_SHA256,
+    APPEARANCE_MODEL_SIZE,
+    APPEARANCE_MODEL_URL,
     CALIBRATION_DOTS,
     CHECK_DOTS,
     DOT_ORDER,
@@ -30,6 +33,7 @@ from gazevoice.components.gaze import (
     INSTALL_CONFIRM,
     MAX_MEDIAN_MISS,
     MEDIAPIPE,
+    MNN_PACKAGE,
     MODEL_SHA256,
     MODEL_SIZE,
     MODEL_URL,
@@ -226,9 +230,10 @@ class FakeTracker:
     def stop_collect(self):
         self.events.append(("stop_collect",))
 
-    def fit(self, timeout=30.0, screen_width_cm=None):
+    def fit(self, timeout=30.0, screen_width_cm=None, screen_height_cm=None):
         self.events.append(("fit",))
         self.fit_width = screen_width_cm
+        self.fit_height = screen_height_cm
         self._go("fit")
         return self.fit_reply
 
@@ -349,7 +354,7 @@ class GazeUnitTest(GazeCase):
         state = self.gaze.check()
         self.assertEqual(state.health, Health.MISSING)
         install = next(a for a in state.actions if a.id == "install")
-        self.assertIn("340 MB", install.confirm)
+        self.assertIn("355 MB", install.confirm)
 
     def make_broken_venv(self):
         """The folder is there, but its python links to a Python that was removed (an uninstalled Anaconda, say)."""
@@ -363,7 +368,7 @@ class GazeUnitTest(GazeCase):
         self.assertEqual(state.health, Health.MISSING)
         self.assertEqual(state.summary, "Gaze tracking's Python environment doesn't work any more, usually because the "
                                         "Python it was made from was removed. Press Install to set it up again.")
-        self.assertIn("340 MB", next(a for a in state.actions if a.id == "install").confirm)
+        self.assertIn("355 MB", next(a for a in state.actions if a.id == "install").confirm)
 
     def test_with_no_environment_folder_it_is_not_installed_as_before(self):
         state = self.gaze.check()
@@ -583,9 +588,13 @@ class GazeUnitTest(GazeCase):
         return open_it
 
     def fake_model(self, data=b"face model " * 1000):
-        """Make `data` the file the download should deliver."""
-        patches = [patch("gazevoice.components.gaze.MODEL_SIZE", len(data)),
-                   patch("gazevoice.components.gaze.MODEL_SHA256", hashlib.sha256(data).hexdigest())]
+        """Make `data` the file the download should deliver for both pinned models."""
+        patches = [
+            patch("gazevoice.components.gaze.MODEL_SIZE", len(data)),
+            patch("gazevoice.components.gaze.MODEL_SHA256", hashlib.sha256(data).hexdigest()),
+            patch("gazevoice.components.gaze.APPEARANCE_MODEL_SIZE", len(data)),
+            patch("gazevoice.components.gaze.APPEARANCE_MODEL_SHA256", hashlib.sha256(data).hexdigest()),
+        ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -594,7 +603,7 @@ class GazeUnitTest(GazeCase):
     def steps(self):
         return [
             ["uv", "venv", "--clear", "--python", "3.12", str(self.venv)],
-            ["uv", "pip", "install", "--python", str(self.py), "mediapipe==1.2.2"],
+            ["uv", "pip", "install", "--python", str(self.py), "mediapipe==1.2.2", "MNN==3.6.2"],
         ]
 
     def test_install_uses_its_own_venv_and_checks_the_download(self):
@@ -606,10 +615,15 @@ class GazeUnitTest(GazeCase):
         result = self.gaze.run_action("install", make_job("gaze", "install"))
         self.assertEqual(result, {"installed": True})
         self.assertEqual(MEDIAPIPE, "mediapipe==1.2.2")
+        self.assertEqual(MNN_PACKAGE, "MNN==3.6.2")
         self.assertEqual(self.t.runner.calls, [tuple(s) for s in self.steps()])
-        self.assertEqual(urls, [MODEL_URL])
+        self.assertEqual(urls, [MODEL_URL, APPEARANCE_MODEL_URL])
         self.assertEqual(self.t.paths.gaze_model_file.read_bytes(), data)
-        self.assertEqual([p.name for p in self.t.paths.gaze_model_file.parent.iterdir()], [self.t.paths.gaze_model_file.name])
+        self.assertEqual(self.t.paths.gaze_appearance_model_file.read_bytes(), data)
+        self.assertEqual(
+            sorted(p.name for p in self.t.paths.gaze_model_file.parent.iterdir()),
+            sorted([self.t.paths.gaze_model_file.name, self.t.paths.gaze_appearance_model_file.name]),
+        )
 
     def test_install_makes_an_environment_with_no_working_python_again(self):
         self.gaze.opener = self.opener(self.fake_model())
@@ -661,12 +675,14 @@ class GazeUnitTest(GazeCase):
         self.install(model=False)
         self.t.paths.gaze_model_file.parent.mkdir(parents=True, exist_ok=True)
         self.t.paths.gaze_model_file.write_bytes(data)
+        self.t.paths.gaze_appearance_model_file.write_bytes(data)
         self.gaze.opener = self.opener(b"not fetched")
         pip = self.steps()[1]
         self.t.runner.add(pip)
         self.gaze.run_action("install", make_job("gaze", "install"))
         self.assertEqual(self.t.runner.calls, [tuple(pip)])  # no new venv
         self.assertEqual(self.t.paths.gaze_model_file.read_bytes(), data)  # and no new download
+        self.assertEqual(self.t.paths.gaze_appearance_model_file.read_bytes(), data)
 
     def test_a_failed_pip_install_stops_before_the_download(self):
         self.fake_model()
@@ -721,6 +737,9 @@ class GazeUnitTest(GazeCase):
         self.assertEqual(MODEL_SHA256, "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff")
         self.assertEqual(MODEL_URL, "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
                                     "float16/1/face_landmarker.task")
+        self.assertEqual(APPEARANCE_MODEL_SIZE, 6_245_556)
+        self.assertEqual(APPEARANCE_MODEL_SHA256, "2f96b95275fe6d7b79e98df3237ebb96e15ef5522c96968f08167da7e1954a96")
+        self.assertIn("base.mnn", APPEARANCE_MODEL_URL)
 
 
 class SavedCalibrationTest(unittest.TestCase):

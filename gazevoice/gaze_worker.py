@@ -63,9 +63,11 @@ def is_windows():
 
 try:
     from . import gaze_model
+    from .gaze_appearance import MGazeExtractor, OneEuroFilter
     from .platforms import command_argv
 except ImportError:  # started as a script by the gaze venv's Python
     import gaze_model
+    from gaze_appearance import MGazeExtractor, OneEuroFilter
     from platforms import command_argv
 
 # 16:9, as gaze_model.CAMERA_ASPECT says. Not bigger, on purpose. MediaPipe follows a face it has already found, but
@@ -74,8 +76,15 @@ except ImportError:  # started as a script by the gaze venv's Python
 # the face isn't found again. On noisy frames, like a camera's in dim light, its middle score was 0.76 from 960 by
 # 540 and 0.23 from 1280 by 720. tests/test_face_refind.py checks this against the real thing.
 CAMERA_SIZE = (960, 540)
+# Preferred landscape sensor mode. Modern MacBook Center Stage cameras list 1080x1920 portrait last and ffmpeg picks
+# that by default when -video_size is omitted, squashing the face horizontally into 960x540 landscape.
+CAMERA_VIDEO_SIZE = "1280x720"
+APPEARANCE_MODEL_NAME = "mgazenet_base.mnn"
 FPS = 30
-BLINK_LIMIT = 0.5  # MediaPipe's eyeBlink score at which an eye counts as shut
+# Laptop webcams sit above the screen, so looking at the bottom half naturally lowers the upper lid and pushes
+# MediaPipe's eyeBlink score to 0.45-0.65 while eyes are open. 0.72 drops true blinks without throwing away bottom dots.
+BLINK_LIMIT = 0.72
+APPEARANCE_MIN_SHARE = 0.8  # require at least 80% of rows to carry MGazeNet vectors before choosing appearance model
 # Fewer usable readings than this and the dots weren't seen: about one dot's worth, of 24. A run with a few more
 # still has to pass its check dots to be saved.
 MIN_FIT_ROWS = 30
@@ -113,19 +122,26 @@ class ModelError(Exception):
     """The face model, or MediaPipe, couldn't be loaded."""
 
 
-def camera_argv(index: str, width: int, height: int, fps: int = 30) -> list[str]:
-    """ffmpeg's command for camera `index` (from the AVFoundation list): raw RGB frames of one fixed size on stdout.
+def camera_argv(
+    index: str, width: int, height: int, fps: int = 30, video_size: str | None = CAMERA_VIDEO_SIZE
+) -> list[str]:
+    """ffmpeg's command for camera `index`: aspect-preserving raw RGB frames of one fixed size on stdout.
 
-    It says what it is doing at the info level, each line tagged with its level, so that the camera's real size and rate
-    can be read from it and only trouble passed on (see CameraLog). With no running count of frames, it says little after
-    the camera opens.
+    Requests a landscape 16:9 mode (`video_size`) when available so Center Stage MacBook cameras don't default to
+    1080x1920 portrait, and uses `force_original_aspect_ratio=increase,crop=...` so pixels always stay square.
     """
+    size_args = ["-video_size", video_size] if video_size else []
+    input_args = (
+        ["-f", "dshow", *size_args, "-i", f"video={index}"]
+        if is_windows()
+        else ["-f", "avfoundation", "-framerate", str(fps), *size_args, "-i", f"{index}:none"]
+    )
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "level+info", "-nostats",
-        *(["-f", "dshow", "-i", f"video={index}"] if is_windows() else
-          ["-f", "avfoundation", "-framerate", str(fps), "-i", f"{index}:none"]),
+        *input_args,
         # Passthrough, because raw video otherwise holds to a steady frame rate by sending some frames twice.
-        "-vf", f"scale={width}:{height}", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}",
+        "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
     ]
 
 
@@ -186,9 +202,11 @@ class CameraLog:
 
 
 def blink_confidence(left: float, right: float) -> float:
-    """1 for open eyes, falling as they close, and 0 once either is shut (from MediaPipe's eyeBlink scores)."""
+    """1 for open eyes, >= 0.5 through laptop look-down angles, and 0 once either eye reaches BLINK_LIMIT."""
     blink = max(left, right)
-    return 0.0 if blink >= BLINK_LIMIT else 1.0 - blink
+    if blink >= BLINK_LIMIT:
+        return 0.0
+    return 1.0 - 0.5 * (blink / BLINK_LIMIT)
 
 
 def brightness(frame: bytes) -> float | None:
@@ -230,6 +248,7 @@ class Observation(NamedTuple):
     # partly out of the picture reaches past 0 or 1, because MediaPipe places what it can't see where it would be.
     box: tuple[float, float, float, float] | None = None
     detail: Detail | None = None  # only from MediaPipe: the fake face has none
+    appearance: list[float] | None = None  # MGazeNet deep appearance vector when enabled
 
 
 def observation_from(found, aspect: float, width: int = CAMERA_SIZE[0]) -> Observation:
@@ -437,9 +456,10 @@ class FakeDetector:
 
 
 class FaceDetector:
-    """MediaPipe's Face Landmarker on one RGB frame at a time."""
+    """MediaPipe's Face Landmarker plus optional MGazeNet appearance extractor on one RGB frame at a time."""
 
-    def __init__(self, model_file: Path, size: tuple[int, int] = CAMERA_SIZE):
+    def __init__(self, model_file: Path, size: tuple[int, int] = CAMERA_SIZE,
+                 appearance_model_file: Path | None = None):
         if not model_file.is_file():
             raise ModelError(f"The face model file {model_file.name} wasn't found at {model_file}.")
         try:
@@ -464,13 +484,37 @@ class FaceDetector:
             raise ModelError(f"MediaPipe couldn't load {model_file.name}: {exc}") from exc
         self._began = time.monotonic()
         self._last_ms = -1
+        self._appearance = None
+        cand = appearance_model_file if appearance_model_file is not None else model_file.with_name(APPEARANCE_MODEL_NAME)
+        if cand is not None and cand.is_file():
+            try:
+                self._appearance = MGazeExtractor(cand)
+            except Exception as exc:  # noqa: BLE001 - degrade gracefully to MediaPipe landmarks if MNN unavailable
+                print(f"MGazeNet unavailable, falling back to MediaPipe landmarks ({type(exc).__name__}: {exc})",
+                      file=sys.stderr, flush=True)
+
+    @property
+    def has_appearance(self) -> bool:
+        return self._appearance is not None
 
     def look(self, frame: bytes) -> Observation:
         picture = self.numpy.frombuffer(frame, dtype=self.numpy.uint8).reshape(self.height, self.width, 3)
         image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=picture)  # RGB, which is what ffmpeg sends
         self._last_ms = max(self._last_ms + 1, int((time.monotonic() - self._began) * 1000))  # must only go up
-        return observation_from(self.landmarker.detect_for_video(image, self._last_ms), self.width / self.height,
-                                self.width)
+        found = self.landmarker.detect_for_video(image, self._last_ms)
+        obs = observation_from(found, self.width / self.height, self.width)
+        if self._appearance is None:
+            return obs
+        if obs.row is None or obs.confidence <= 0:
+            self._appearance.reset()
+            return obs
+        landmarks = [(p.x, p.y, p.z) for p in found.face_landmarks[0]]
+        try:
+            app_vec = self._appearance.extract(picture, landmarks, self._last_ms / 1000.0)
+        except Exception as exc:  # noqa: BLE001 - keep landmark tracking alive on rare crop/runtime error
+            print(f"MGazeNet extraction error: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            app_vec = None
+        return obs._replace(appearance=app_vec) if app_vec is not None else obs
 
 
 def _write_whole(path: Path, data: dict) -> None:
@@ -495,14 +539,20 @@ class Kept(NamedTuple):
     ms: int  # when it came, on the frames' clock
     detail: Detail | None
     box: tuple[float, float, float, float] | None  # the face's box, as the guide reads it
+    appearance: list[float] | None = None
+    eye_extras: list[float] | None = None
 
 
 class Session:
     """The calibration being collected or used. Commands arrive on one thread and frames on another."""
 
-    def __init__(self, emit, readings_file: Path | None = None) -> None:
+    def __init__(self, emit, readings_file: Path | None = None, *, has_appearance: bool = False,
+                 smooth: bool = True) -> None:
         self.emit = emit
         self._readings_file = readings_file
+        self._has_appearance = has_appearance
+        self._smooth = smooth
+        self._filter = OneEuroFilter(min_cutoff=1.2, beta=0.05, d_cutoff=1.0)
         self._lock = threading.Lock()
         self._model: dict | None = None
         self._collecting: tuple[float, float, bool] | None = None  # the dot being looked at, and whether it's a check dot
@@ -530,6 +580,10 @@ class Session:
     def see(self, t: float, seen: Observation, light: float | None = None) -> None:
         """Keep the frame's row if a dot is being collected, report where the head is if the guide is on, and report
         where the face is looking."""
+        eye_extras = (
+            gaze_model.eye_context(seen.row, seen.detail.eye_scores if seen.detail is not None else None)
+            if seen.row is not None else None
+        )
         with self._lock:
             model, collecting = self._model, self._collecting
             guiding = self._guide and t - self._guide_at >= 1 / GUIDE_RATE
@@ -540,19 +594,35 @@ class Session:
             if collecting or self._guide:
                 self._frames.add(t, self._dot if collecting else 0, seen, light)
             if collecting and seen.row is not None and seen.confidence > 0:
-                self._kept.append(Kept(seen.row, collecting[:2], collecting[2], self._frames.ms(t), seen.detail, seen.box))
+                self._kept.append(Kept(seen.row, collecting[:2], collecting[2], self._frames.ms(t), seen.detail,
+                                       seen.box, seen.appearance, eye_extras))
         if guiding:
             self.emit({"guide": self._where(seen)})
         if model is None:
             return
+        confidence = seen.confidence
         if seen.uv is not None:
             uv = seen.uv
         elif seen.row is not None:
-            uv = gaze_model.predict(model, seen.row)
+            if model.get("kind") == "appearance":
+                if seen.appearance is not None and len(seen.appearance) == model.get("app_dim"):
+                    uv = gaze_model.predict(model, seen.row, appearance=seen.appearance, eye_row=eye_extras)
+                else:
+                    uv = self._last_uv
+                    confidence = 0.0
+            else:
+                uv = gaze_model.predict(model, seen.row)
+            if self._smooth:
+                if confidence > 0:
+                    fu, fv = self._filter.filter(uv, t)
+                    uv = (fu, fv)
+                else:
+                    self._filter.reset()
         else:
             uv = self._last_uv  # no face: nothing to say where, and confidence 0 says so
+            self._filter.reset()
         self._last_uv = uv
-        self.emit({"t": round(t, 3), "uv": [round(uv[0], 4), round(uv[1], 4)], "confidence": round(seen.confidence, 2)})
+        self.emit({"t": round(t, 3), "uv": [round(uv[0], 4), round(uv[1], 4)], "confidence": round(confidence, 2)})
 
     @staticmethod
     def _where(seen: Observation) -> dict:
@@ -577,7 +647,7 @@ class Session:
             with self._lock:
                 self._collecting = None
         elif command == "fit":
-            self._fit(self._width(request.get("screen_width_cm")))
+            self._fit(self._width(request.get("screen_width_cm")), self._width(request.get("screen_height_cm")))
         else:
             print(f"Unknown command: {command!r}", file=sys.stderr, flush=True)
 
@@ -587,8 +657,13 @@ class Session:
         except ValueError as exc:
             self.emit({"error": str(exc), "cmd": "load"})
             return
+        if model.get("kind") == "appearance" and not self._has_appearance:
+            self.emit({"error": "This calibration uses MGazeNet, which isn't installed right now. Reinstall or "
+                                "recalibrate gaze.", "cmd": "load"})
+            return
         with self._lock:
             self._model = model
+            self._filter.reset()
         self.emit({"loaded": True})
 
     def _collect(self, uv: object, check: bool) -> None:
@@ -615,7 +690,7 @@ class Session:
               flush=True)
         return None
 
-    def _fit(self, screen_width_cm: float | None = None) -> None:
+    def _fit(self, screen_width_cm: float | None = None, screen_height_cm: float | None = None) -> None:
         with self._lock:
             self._collecting = None
             kept, self._kept = self._kept, []
@@ -623,31 +698,95 @@ class Session:
             frames, self._frames, self._dot = self._frames, FrameLog(), 0
             camera = self._camera
         self._keep_readings(kept, dots, frames, camera)
-        rows = [k.row for k in kept if not k.check]
-        targets = [k.target for k in kept if not k.check]
-        check_rows = [k.row for k in kept if k.check]
-        check_targets = [k.target for k in kept if k.check]
+        train_kept = [k for k in kept if not k.check]
+        check_kept = [k for k in kept if k.check]
         seen = dots.line()
-        if len(rows) < MIN_FIT_ROWS:
-            self.emit({"error": f"Not enough face readings to calibrate: {len(rows)}, and {MIN_FIT_ROWS} are needed. "
+        if len(train_kept) < MIN_FIT_ROWS:
+            self.emit({"error": f"Not enough face readings to calibrate: {len(train_kept)}, and {MIN_FIT_ROWS} are needed. "
                                 f"Check that your face is lit and in view of the camera. {seen}", "cmd": "fit"})
             return
-        every_row, every_target = [k.row for k in kept], [k.target for k in kept]  # in the order they came
+        every_row, every_target = [k.row for k in kept], [k.target for k in kept]
+        check_rows = [k.row for k in check_kept]
+        check_targets = [k.target for k in check_kept]
+        held_out = bool(check_kept)
+        # Check if enough rows carry MGazeNet appearance vectors (train and check when held_out).
+        train_with_app = [k for k in train_kept if k.appearance is not None]
+        check_with_app = [k for k in check_kept if k.appearance is not None]
+        use_appearance = (
+            len(train_with_app) >= APPEARANCE_MIN_SHARE * len(train_kept)
+            and (not held_out or len(check_with_app) >= APPEARANCE_MIN_SHARE * len(check_kept))
+        )
         try:
-            choice = gaze_model.choose(rows, targets, screen_width_cm)
-            model = gaze_model.fit_choice(rows, targets, choice, screen_width_cm)
-            held_out = bool(check_rows)
-            # With no check dots, the fit is marked against its own dots, which flatters it; "held_out" says so.
-            marks = gaze_model.check(model, check_rows, check_targets) if held_out else gaze_model.check(model, rows, targets)
-            guess = gaze_model.middle_miss(targets, check_targets) if held_out else None
-            if held_out:  # 24 places teach more than 16. The mark stays the one from before, the only honest one.
-                model = gaze_model.fit_choice(every_row, every_target, choice, screen_width_cm)
+            if use_appearance:
+                tr_app = [k.appearance for k in train_with_app]  # type: ignore[misc]
+                tr_rows_a = [k.row for k in train_with_app]
+                tr_tgt_a = [k.target for k in train_with_app]
+                tr_eyes_a = [k.eye_extras or gaze_model.eye_context(k.row) for k in train_with_app]
+                inliers = gaze_model.trim_dot_outliers(tr_rows_a, tr_tgt_a, extras=tr_app)
+                tr_rows_t = [tr_rows_a[i] for i in inliers]
+                tr_app_t = [tr_app[i] for i in inliers]
+                tr_tgt_t = [tr_tgt_a[i] for i in inliers]
+                tr_eyes_t = [tr_eyes_a[i] for i in inliers]
+                choice = gaze_model.choose_appearance(
+                    tr_rows_t, tr_app_t, tr_tgt_t, eye_rows=tr_eyes_t,
+                    screen_width_cm=screen_width_cm, screen_height_cm=screen_height_cm,
+                )
+                model = gaze_model.fit_appearance_choice(
+                    tr_rows_t, tr_app_t, tr_tgt_t, choice, eye_rows=tr_eyes_t,
+                    screen_width_cm=screen_width_cm, screen_height_cm=screen_height_cm,
+                )
+                if held_out:
+                    ck_app = [k.appearance for k in check_with_app]  # type: ignore[misc]
+                    ck_rows = [k.row for k in check_with_app]
+                    ck_tgt = [k.target for k in check_with_app]
+                    ck_eyes = [k.eye_extras or gaze_model.eye_context(k.row) for k in check_with_app]
+                    marks = gaze_model.check(model, ck_rows, ck_tgt, appearances=ck_app, eye_rows=ck_eyes)
+                    guess = gaze_model.middle_miss(tr_tgt_a, ck_tgt)
+                    all_with_app = [k for k in kept if k.appearance is not None]
+                    all_app = [k.appearance for k in all_with_app]  # type: ignore[misc]
+                    all_rows_a = [k.row for k in all_with_app]
+                    all_tgt_a = [k.target for k in all_with_app]
+                    all_eyes_a = [k.eye_extras or gaze_model.eye_context(k.row) for k in all_with_app]
+                    all_inliers = gaze_model.trim_dot_outliers(all_rows_a, all_tgt_a, extras=all_app)
+                    model = gaze_model.fit_appearance_choice(
+                        [all_rows_a[i] for i in all_inliers], [all_app[i] for i in all_inliers],
+                        [all_tgt_a[i] for i in all_inliers], choice,
+                        eye_rows=[all_eyes_a[i] for i in all_inliers],
+                        screen_width_cm=screen_width_cm, screen_height_cm=screen_height_cm,
+                    )
+                else:
+                    marks = gaze_model.check(model, tr_rows_a, tr_tgt_a, appearances=tr_app, eye_rows=tr_eyes_a)
+                    guess = None
+                backend = "mgazenet" if model.get("kind") == "appearance" else "mediapipe"
+                model_label = choice.name
+            else:
+                rows = [k.row for k in train_kept]
+                targets = [k.target for k in train_kept]
+                inliers = gaze_model.trim_dot_outliers(rows, targets)
+                rows_t = [rows[i] for i in inliers]
+                targets_t = [targets[i] for i in inliers]
+                choice_lm = gaze_model.choose(rows_t, targets_t, screen_width_cm, screen_height_cm)
+                model = gaze_model.fit_choice(rows_t, targets_t, choice_lm, screen_width_cm, screen_height_cm)
+                marks = (gaze_model.check(model, check_rows, check_targets) if held_out
+                         else gaze_model.check(model, rows, targets))
+                guess = gaze_model.middle_miss(targets, check_targets) if held_out else None
+                if held_out:
+                    all_inliers = gaze_model.trim_dot_outliers(every_row, every_target)
+                    model = gaze_model.fit_choice(
+                        [every_row[i] for i in all_inliers], [every_target[i] for i in all_inliers],
+                        choice_lm, screen_width_cm, screen_height_cm,
+                    )
+                backend = "mediapipe"
+                model_label = choice_lm.name
             moved = gaze_model.head_moved(every_row, every_target)
         except ValueError as exc:
             self.emit({"error": f"{exc} {seen}", "cmd": "fit"})
             return
-        self.emit({"fit": model, "check": marks, "rows": len(rows), "check_rows": len(check_rows), "held_out": held_out,
-                   "seen": seen, "model": choice.name, "guess": guess, "moved": moved, "screen_width_cm": screen_width_cm})
+        self.emit({
+            "fit": model, "check": marks, "rows": len(train_kept), "check_rows": len(check_kept),
+            "held_out": held_out, "seen": seen, "model": model_label, "backend": backend,
+            "guess": guess, "moved": moved, "screen_width_cm": screen_width_cm,
+        })
 
     def _keep_readings(self, kept: list[Kept], dots: DotsSeen, frames: FrameLog, camera: dict | None) -> None:
         """Keep the run's numbers, if asked to and there are any, so a failed run can be studied. Never stops the fit.
@@ -679,6 +818,8 @@ class Session:
             "eye_points": each(lambda d: rounded(d.eye_points, 5)),
             # left, top, right and bottom, as shares of the picture, as the guide reads them
             "boxes": [None if k.box is None else rounded(k.box, 4) for k in kept],
+            "backend": "mgazenet" if any(k.appearance is not None for k in kept) else "mediapipe",
+            "appearance_dim": next((len(k.appearance) for k in kept if k.appearance is not None), 0),
             "camera": camera,  # the size and rate the camera really sends, before ffmpeg scales it to "size"
             "counts": dots.counts(),
             "size": list(CAMERA_SIZE),  # the frames' width and height
@@ -791,22 +932,50 @@ def serve(args: argparse.Namespace) -> int:
 
     # Listening comes first, so a stop that arrives while the model is still loading is heard before the camera opens.
     threading.Thread(target=read_commands, daemon=True, name="gaze-commands").start()
+    first_frame = None
     try:
         # The model next: a missing file or library is found before the camera is ever opened.
-        detector = _detector = FakeDetector() if args.fake else FaceDetector(Path(args.model_file or ""))
-        argv = json.loads(args.source_argv) if args.source_argv else camera_argv(args.camera, *CAMERA_SIZE)
-        with opening:
-            if stop.is_set():
-                return 0  # stopped while loading
-            source = (FakeFrameSource(stop) if args.fake and not args.source_argv
-                      else FrameSource(argv, *CAMERA_SIZE, session.saw_camera))
+        app_path = Path(args.appearance_model_file) if args.appearance_model_file else None
+        detector = _detector = (FakeDetector() if args.fake
+                                else FaceDetector(Path(args.model_file or ""), appearance_model_file=app_path))
+        session._has_appearance = bool(getattr(detector, "has_appearance", False)) or args.fake
+        if args.fake and not args.source_argv:
+            with opening:
+                if stop.is_set():
+                    return 0
+                source = FakeFrameSource(stop)
+        elif args.source_argv:
+            argv = json.loads(args.source_argv)
+            with opening:
+                if stop.is_set():
+                    return 0
+                source = FrameSource(argv, *CAMERA_SIZE, session.saw_camera)
+        else:
+            # Prefer a landscape 16:9 HD mode (avoids MacBook Center Stage portrait default); fall back once if refused.
+            for idx, req_size in enumerate((CAMERA_VIDEO_SIZE, None)):
+                argv = camera_argv(args.camera, *CAMERA_SIZE, video_size=req_size)
+                with opening:
+                    if stop.is_set():
+                        return 0
+                    candidate = FrameSource(argv, *CAMERA_SIZE, session.saw_camera)
+                    source = candidate
+                first_frame = candidate.read()
+                if first_frame is not None or stop.is_set() or idx == 1:
+                    break
+                candidate.close()
+                source = None
     except (ModelError, CameraError, ValueError) as exc:
         return say(str(exc))
+    if source is None:
+        return say("The camera never sent a picture.")
     ready = False
     complained = ""
     try:
         while not stop.is_set():
-            frame = source.read()
+            if first_frame is not None:
+                frame, first_frame = first_frame, None
+            else:
+                frame = source.read()
             if frame is None:
                 break
             t = time.time()
@@ -839,6 +1008,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--serve", action="store_true", required=True)
     parser.add_argument("--camera", default="0", help="the camera's number in ffmpeg's AVFoundation list")
     parser.add_argument("--model-file", help="MediaPipe's face_landmarker.task")
+    parser.add_argument("--appearance-model-file", help="MGazeNet base.mnn (auto-detected beside --model-file)")
     parser.add_argument("--fake", action="store_true", help="no camera, no ffmpeg, no mediapipe (tests)")
     parser.add_argument("--source-argv", help="a JSON list: read frames from this command, not from ffmpeg (checks)")
     parser.add_argument("--readings-file", help="keep the numbers of each fit here: no picture, and each replaces the last")

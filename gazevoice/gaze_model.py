@@ -82,12 +82,19 @@ FEATURE_SETS = {
 }
 ALLOWED_COLUMNS = frozenset(column for columns in FEATURE_SETS.values() for column in columns)
 _YAW = BASE_NAMES.index("head yaw")
+_PITCH = BASE_NAMES.index("head pitch")
 _DISTANCE = BASE_NAMES.index("head distance")
 ALPHA_SHARES = (0.001, 0.01, 0.1, 1.0)  # alpha is this share of the rows being fitted
 # Evenly spaced rows per dot, because the rest are near copies, and so a dot that gave more frames doesn't count for
 # more. A dot of one second at 30 frames a second is under it and kept whole; it steps in for a faster camera.
 KEEP_PER_DOT = 40
 CLOSE_ENOUGH = 0.005  # candidates this near the best score count as level with it, and the simpler one is taken
+EYE_CONTEXT_DIM = 10  # 6 pure-eye geometry scalars + 4 blendshape look diffs (never head x/y/distance)
+APPEARANCE_MODES = ("rbf", "ridge")
+RBF_GAMMA_MULTS = (0.05, 0.2, 0.5, 1.0, 2.0)
+RBF_ALPHAS = (0.003, 0.02, 0.1, 0.5)
+DEFAULT_EYE_WEIGHT = 0.35
+DEFAULT_MAX_CENTERS_PER_DOT = 8
 
 
 def _eye(landmarks, eye: tuple[int, ...], aspect: float) -> tuple[float, float, float]:
@@ -184,6 +191,24 @@ def _solve(matrix: list[list[float]], rhs: list[tuple[float, float]]) -> list[tu
     return solution
 
 
+try:
+    import numpy as _np  # optional speedup; pure-stdlib fallback keeps host tests dependency-free
+except ImportError:  # pragma: no cover - exercised on stdlib-only Python
+    _np = None
+
+
+def _solve_fast(matrix: list[list[float]], rhs: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    if _np is None:
+        return _solve(matrix, rhs)
+    try:
+        sol = _np.linalg.solve(_np.asarray(matrix, dtype=_np.float64), _np.asarray(rhs, dtype=_np.float64))
+    except _np.linalg.LinAlgError as exc:
+        raise ValueError("these readings don't settle on one fit; look at more places") from exc
+    if not _np.all(_np.isfinite(sol)):
+        raise ValueError("these readings don't settle on one fit; look at more places")
+    return [(float(r[0]), float(r[1])) for r in sol]
+
+
 def _good_width(width: object) -> bool:
     return type(width) in (int, float) and math.isfinite(width) and width > 0
 
@@ -202,9 +227,20 @@ def turn_shift(row: list[float], screen_width_cm: float | None) -> float:
     return -row[_DISTANCE] / screen_width_cm * row[_YAW]
 
 
+def pitch_shift(row: list[float], screen_height_cm: float | None) -> float:
+    """How far nodding the head moves where the eyes point down the screen, as a share of its height.
+
+    Positive head pitch tilts the face down toward v = 1 (verified on the MacBook calibration run of 2026-11-13:
+    r(v) = +0.469). With no screen height there is nothing to allow for.
+    """
+    if screen_height_cm is None:
+        return 0.0
+    return row[_DISTANCE] / screen_height_cm * row[_PITCH]
+
+
 def fit(
     rows: list[list[float]], targets: list[tuple[float, float]], alpha: float = 1.0, columns: list[int] | None = None,
-    screen_width_cm: float | None = None,
+    screen_width_cm: float | None = None, screen_height_cm: float | None = None,
 ) -> dict:
     """Ridge regression from feature rows to (u, v), as a plain dict that survives JSON.
 
@@ -214,9 +250,9 @@ def fit(
     zero, which steadies a fit from few or noisy readings. A column that never changes is left out of the sum.
 
     With `screen_width_cm` (the width of the part of the screen the dots were on), the eyes learn where they point
-    before the head's turn moves it, u minus `turn_shift`, and `predict` adds the shift back. Its rows must be whole,
-    because the turn and the distance are read from them. Without it the fit is as it was before the turn was allowed
-    for. Raises ValueError when there is nothing to learn from.
+    before the head's turn moves it, u minus `turn_shift`, and `predict` adds the shift back. With `screen_height_cm`,
+    head pitch is likewise allowed for along v via `pitch_shift`. Its rows must be whole, because the turn and the
+    distance are read from them. Raises ValueError when there is nothing to learn from.
     """
     count = len(rows)
     if count == 0 or count != len(targets):
@@ -232,7 +268,14 @@ def fit(
             raise ValueError(f"a screen's width has to be a number of centimetres, not {screen_width_cm!r}")
         if length != FEATURE_COUNT:
             raise ValueError("a turn of the head can only be allowed for from a whole row of features")
-        targets = [(u - turn_shift(row, screen_width_cm), v) for row, (u, v) in zip(rows, targets)]
+    if screen_height_cm is not None:
+        if not _good_width(screen_height_cm):
+            raise ValueError(f"a screen's height has to be a number of centimetres, not {screen_height_cm!r}")
+        if length != FEATURE_COUNT:
+            raise ValueError("a nod of the head can only be allowed for from a whole row of features")
+    if screen_width_cm is not None or screen_height_cm is not None:
+        targets = [(u - turn_shift(row, screen_width_cm), v - pitch_shift(row, screen_height_cm))
+                   for row, (u, v) in zip(rows, targets)]
     size = len(columns)
     whole = list(zip(*rows))
     picked = [whole[at] for at in columns]
@@ -247,7 +290,7 @@ def fit(
             gram[i][j] = gram[j][i] = math.sumprod(z[i], z[j])
         gram[i][i] += alpha
     weights = _solve(gram, [(math.sumprod(z[i], centred[0]), math.sumprod(z[i], centred[1])) for i in range(size)])
-    return {
+    model = {
         "kind": "ridge",
         "features": length,
         "columns": columns,
@@ -259,11 +302,101 @@ def fit(
         "rows": count,
         "screen_width_cm": screen_width_cm,  # what the turn is allowed for with, or None for not at all
     }
+    if screen_height_cm is not None:
+        model["screen_height_cm"] = screen_height_cm
+    return model
+
+
+def eye_context(row: list[float], eye_scores: list[float | None] | None = None) -> list[float]:
+    """10 pure-eye features: 6 iris/lid scalars plus 4 blendshape look diffs (never raw head x, y, or distance)."""
+    geom = [float(v) for v in row[:6]]
+    if eye_scores is None or len(eye_scores) < 8:
+        return geom + [0.0, 0.0, 0.0, 0.0]
+
+    def val(idx: int) -> float:
+        v = eye_scores[idx]
+        return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
+
+    # EYE_SCORES order: 0 UpL, 1 UpR, 2 DownL, 3 DownR, 4 InL, 5 InR, 6 OutL, 7 OutR
+    return geom + [val(4) - val(6), val(7) - val(5), val(2) - val(0), val(3) - val(1)]
+
+
+def _finite_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _appearance_design_row(z: list[float], poly2: bool) -> list[float]:
+    if not poly2 or len(z) < 2:
+        return z
+    return z + [z[0] * z[0], z[0] * z[1], z[1] * z[1]]
+
+
+def _combine_appearance(appearance: list[float], eye_row: list[float] | None, eye_dim: int) -> list[float]:
+    if eye_dim <= 0:
+        return list(appearance)
+    if eye_row is None or len(eye_row) != eye_dim:
+        raise ValueError(f"expected {eye_dim} eye context features")
+    return list(appearance) + list(eye_row)
+
+
+def _validate_appearance(model: dict) -> None:
+    try:
+        mode = model["mode"]
+        app_dim = model["app_dim"]
+        eye_dim = model.get("eye_dim", 0)
+        eye_weight = model.get("eye_weight", 1.0)
+        mean, scale, bias = model["mean"], model["scale"], model["bias"]
+        alpha = model["alpha"]
+    except KeyError as exc:
+        raise ValueError("this gaze calibration is damaged") from exc
+    if mode not in APPEARANCE_MODES:
+        raise ValueError("this gaze calibration is damaged")
+    if type(app_dim) is not int or app_dim <= 0 or type(eye_dim) is not int or eye_dim < 0:
+        raise ValueError("this gaze calibration is damaged")
+    total_dim = app_dim + eye_dim
+    if (
+        not _finite_number(eye_weight) or eye_weight < 0
+        or not _finite_number(alpha) or alpha <= 0
+        or not isinstance(mean, list) or len(mean) != total_dim
+        or not isinstance(scale, list) or len(scale) != total_dim
+        or not isinstance(bias, list) or len(bias) != 2
+        or not all(_finite_number(v) for v in [*mean, *scale, *bias])
+        or not all(s != 0 for s in scale)
+    ):
+        raise ValueError("this gaze calibration is damaged")
+    if mode == "ridge":
+        poly2 = bool(model.get("poly2", False))
+        expected = total_dim + (3 if poly2 and total_dim >= 2 else 0)
+        weights = model.get("weights")
+        sound = (
+            isinstance(weights, list) and len(weights) == 2
+            and all(isinstance(w, list) and len(w) == expected and all(_finite_number(v) for v in w) for w in weights)
+        )
+        if not sound:
+            raise ValueError("this gaze calibration is damaged")
+    else:
+        gamma = model.get("gamma")
+        centers = model.get("centers")
+        dual = model.get("dual_weights")
+        sound = (
+            _finite_number(gamma) and gamma > 0
+            and isinstance(centers, list) and bool(centers)
+            and all(isinstance(c, list) and len(c) == total_dim and all(_finite_number(v) for v in c) for c in centers)
+            and isinstance(dual, list) and len(dual) == 2
+            and all(isinstance(w, list) and len(w) == len(centers) and all(_finite_number(v) for v in w) for w in dual)
+        )
+        if not sound:
+            raise ValueError("this gaze calibration is damaged")
 
 
 def validate(model: object) -> None:
     """Raise ValueError unless `model` is a fit made for the current feature list."""
-    if not isinstance(model, dict) or model.get("kind") != "ridge":
+    if not isinstance(model, dict):
+        raise ValueError("this isn't a gaze calibration")
+    if model.get("kind") == "appearance":
+        _validate_appearance(model)
+        return
+    if model.get("kind") != "ridge":
         raise ValueError("this isn't a gaze calibration")
     if model.get("features") != FEATURE_COUNT:
         raise ValueError(
@@ -274,6 +407,7 @@ def validate(model: object) -> None:
     try:
         columns, mean, scale, weights, bias = (model[k] for k in ("columns", "mean", "scale", "weights", "bias"))
         width = model["screen_width_cm"]
+        height = model.get("screen_height_cm")
         sound = (
             _good_columns(columns, FEATURE_COUNT)
             and len(mean) == len(scale) == len(columns) and len(weights) == 2 and len(bias) == 2
@@ -281,6 +415,7 @@ def validate(model: object) -> None:
             and all(math.isfinite(v) for v in [*mean, *scale, *bias, *weights[0], *weights[1]])
             and all(s != 0 for s in scale)
             and (width is None or _good_width(width))
+            and (height is None or _good_width(height))
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("this gaze calibration is damaged") from exc
@@ -292,14 +427,52 @@ def validate(model: object) -> None:
         )
 
 
-def predict(model: dict, row: list[float]) -> tuple[float, float]:
+def _standardize_vector(raw: list[float], mean: list[float], scale: list[float], app_dim: int, eye_weight: float) -> list[float]:
+    return [
+        ((v - m) / s) * (1.0 if idx < app_dim else eye_weight)
+        for idx, (v, m, s) in enumerate(zip(raw, mean, scale))
+    ]
+
+
+def _predict_appearance(model: dict, appearance: list[float] | None, eye_row: list[float] | None = None) -> tuple[float, float]:
+    app_dim = model["app_dim"]
+    eye_dim = model.get("eye_dim", 0)
+    if appearance is None or len(appearance) != app_dim:
+        raise ValueError(f"the appearance model takes {app_dim} features")
+    raw = _combine_appearance(appearance, eye_row, eye_dim)
+    z = _standardize_vector(raw, model["mean"], model["scale"], app_dim, model.get("eye_weight", 1.0))
+    if model["mode"] == "ridge":
+        feats = _appearance_design_row(z, bool(model.get("poly2", False)))
+        return (
+            model["bias"][0] + math.sumprod(model["weights"][0], feats),
+            model["bias"][1] + math.sumprod(model["weights"][1], feats),
+        )
+    gamma = model["gamma"]
+    centers = model["centers"]
+    if _np is not None and len(centers) >= 16:
+        diff = _np.asarray(centers, dtype=_np.float64) - _np.asarray(z, dtype=_np.float64)
+        k_vec = _np.exp(-gamma * _np.sum(diff * diff, axis=1))
+        w = _np.asarray(model["dual_weights"], dtype=_np.float64)
+        return (model["bias"][0] + float(k_vec @ w[0]), model["bias"][1] + float(k_vec @ w[1]))
+    k_list = [math.exp(-gamma * math.fsum((zi - ci) ** 2 for zi, ci in zip(z, c))) for c in centers]
+    return (
+        model["bias"][0] + math.sumprod(model["dual_weights"][0], k_list),
+        model["bias"][1] + math.sumprod(model["dual_weights"][1], k_list),
+    )
+
+
+def predict(
+    model: dict, row: list[float], appearance: list[float] | None = None, eye_row: list[float] | None = None
+) -> tuple[float, float]:
     """Where the face in `row` is looking: (u, v), 0 to 1 across the viewport. Not clamped, so it can fall outside."""
+    if model.get("kind") == "appearance":
+        return _predict_appearance(model, appearance, eye_row)
     if len(row) != model["features"]:
         raise ValueError(f"the model takes {model['features']} features, not {len(row)}")
     z = [(row[c] - m) / s for c, m, s in zip(model["columns"], model["mean"], model["scale"])]
     return (
         model["bias"][0] + math.sumprod(model["weights"][0], z) + turn_shift(row, model.get("screen_width_cm")),
-        model["bias"][1] + math.sumprod(model["weights"][1], z),
+        model["bias"][1] + math.sumprod(model["weights"][1], z) + pitch_shift(row, model.get("screen_height_cm")),
     )
 
 
@@ -312,7 +485,10 @@ def _percentile(values: list[float], share: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (place - low)
 
 
-def check(model: dict, rows: list[list[float]], targets: list[tuple[float, float]]) -> dict:
+def check(
+    model: dict, rows: list[list[float]], targets: list[tuple[float, float]],
+    appearances: list[list[float]] | None = None, eye_rows: list[list[float]] | None = None,
+) -> dict:
     """How far off `model` is on dots it was not fitted to.
 
     `median` and `p90` are the distance from the dot, in shares of the viewport. `radius` is [ru, rv]: the
@@ -321,9 +497,16 @@ def check(model: dict, rows: list[list[float]], targets: list[tuple[float, float
     """
     if not rows or len(rows) != len(targets):
         raise ValueError("check needs one target for each row, and at least one row")
+    if model.get("kind") == "appearance":
+        if appearances is None or len(appearances) != len(targets):
+            raise ValueError("check needs one appearance vector for each row")
+        if eye_rows is not None and len(eye_rows) != len(targets):
+            raise ValueError("check needs one eye context vector for each row")
     across, down = [], []
-    for row, (tu, tv) in zip(rows, targets):
-        u, v = predict(model, row)
+    for idx, (row, (tu, tv)) in enumerate(zip(rows, targets)):
+        app = appearances[idx] if appearances is not None else None
+        eye = eye_rows[idx] if eye_rows is not None else None
+        u, v = predict(model, row, appearance=app, eye_row=eye)
         across.append(abs(u - tu))
         down.append(abs(v - tv))
     misses = [math.hypot(a, d) for a, d in zip(across, down)]
@@ -343,6 +526,20 @@ class Choice(NamedTuple):
     score: float
 
 
+class AppearanceChoice(NamedTuple):
+    """What `choose_appearance` settled on (either a deep appearance fit or a fallback landmark Choice)."""
+
+    name: str
+    kind: str  # "appearance" or "ridge"
+    mode: str  # "rbf", "ridge", or landmark set name
+    alpha: float
+    gamma: float | None
+    poly2: bool
+    use_eyes: bool
+    score: float
+    landmark_choice: Choice | None = None
+
+
 def _by_dot(targets: list[tuple[float, float]]) -> dict[tuple[float, float], list[int]]:
     """Where each dot's rows are, in the order the dots came. Each dot is one target."""
     dots: dict[tuple[float, float], list[int]] = {}
@@ -351,10 +548,10 @@ def _by_dot(targets: list[tuple[float, float]]) -> dict[tuple[float, float], lis
     return dots
 
 
-def _evenly(places: list[int]) -> list[int]:
-    if len(places) <= KEEP_PER_DOT:
+def _evenly(places: list[int], limit: int = KEEP_PER_DOT) -> list[int]:
+    if len(places) <= limit:
         return places
-    return [places[i * len(places) // KEEP_PER_DOT] for i in range(KEEP_PER_DOT)]
+    return [places[i * len(places) // limit] for i in range(limit)]
 
 
 def thin(rows: list[list[float]], targets: list[tuple[float, float]]) -> tuple[list[list[float]], list[tuple[float, float]]]:
@@ -363,8 +560,389 @@ def thin(rows: list[list[float]], targets: list[tuple[float, float]]) -> tuple[l
     return [rows[at] for at in kept], [targets[at] for at in kept]
 
 
+def trim_dot_outliers(
+    rows: list[list[float]], targets: list[tuple[float, float]],
+    extras: list[list[float]] | None = None, mad_scale: float = 2.5, min_keep_share: float = 0.5,
+) -> list[int]:
+    """Return sorted indices after dropping saccade/glance outliers within each calibration dot.
+
+    Uses robust MAD filtering around each dot's component-wise median in `extras` (or the 6 eye base features of
+    `rows` when `extras` is None). Always keeps at least `ceil(n * min_keep_share)` closest frames per dot and leaves
+    dots with fewer than 6 frames untouched.
+    """
+    source = extras if extras is not None else [r[:6] for r in rows]
+    kept: list[int] = []
+    for places in _by_dot(targets).values():
+        if len(places) < 6:
+            kept.extend(places)
+            continue
+        dim = len(source[places[0]])
+        med = [statistics.median(source[i][d] for i in places) for d in range(dim)]
+        dists = [(i, math.sqrt(math.fsum((source[i][d] - med[d]) ** 2 for d in range(dim)))) for i in places]
+        med_dist = statistics.median(dist for _, dist in dists)
+        mad = statistics.median(abs(dist - med_dist) for _, dist in dists)
+        cutoff = med_dist + mad_scale * max(1.4826 * mad, 1e-6)
+        inliers = [i for i, dist in dists if dist <= cutoff]
+        min_keep = math.ceil(len(places) * min_keep_share)
+        if len(inliers) < min_keep:
+            inliers = [i for i, _ in sorted(dists, key=lambda pair: pair[1])[:min_keep]]
+        kept.extend(inliers)
+    return sorted(kept)
+
+
+def _standardize_matrix(raw_rows: list[list[float]], eye_dim: int, eye_weight: float):
+    count = len(raw_rows)
+    dim = len(raw_rows[0])
+    app_dim = dim - eye_dim
+    if _np is not None:
+        arr = _np.asarray(raw_rows, dtype=_np.float64)
+        mean_arr = arr.mean(axis=0)
+        std_arr = arr.std(axis=0)
+        scale_arr = _np.where(std_arr > 1e-9, std_arr, 1.0)
+        z = (arr - mean_arr) / scale_arr
+        if eye_dim > 0:
+            z[:, app_dim:] *= eye_weight
+        return [float(v) for v in mean_arr], [float(v) for v in scale_arr], z
+    whole = list(zip(*raw_rows))
+    mean = [math.fsum(col) / count for col in whole]
+    scale = [s if s > 1e-9 else 1.0 for s in map(_spread, whole)]
+    z_rows = [
+        [((v - m) / s) * (1.0 if idx < app_dim else eye_weight) for idx, (v, m, s) in enumerate(zip(row, mean, scale))]
+        for row in raw_rows
+    ]
+    return mean, scale, z_rows
+
+
+def _rbf_kernel(z_a, z_b, gamma: float):
+    if _np is not None:
+        a2 = _np.sum(z_a * z_a, axis=1, keepdims=True)
+        b2 = _np.sum(z_b * z_b, axis=1, keepdims=True).T
+        dist2 = _np.maximum(0.0, a2 + b2 - 2.0 * (z_a @ z_b.T))
+        return _np.exp(-gamma * dist2)
+    return [[math.exp(-gamma * math.fsum((xi - yj) ** 2 for xi, yj in zip(a, b))) for b in z_b] for a in z_a]
+
+
+def fit_appearance(
+    appearances: list[list[float]], targets: list[tuple[float, float]], *,
+    mode: str = "rbf", alpha: float = 0.05, gamma: float | None = None, poly2: bool = False,
+    eye_rows: list[list[float]] | None = None, eye_weight: float = DEFAULT_EYE_WEIGHT,
+    max_centers_per_dot: int = DEFAULT_MAX_CENTERS_PER_DOT, backend: str = "mgazenet",
+) -> dict:
+    """Fit a deep appearance gaze calibration (`mode="rbf"` kernel ridge or `mode="ridge"` linear/poly2)."""
+    count = len(appearances)
+    if count == 0 or count != len(targets):
+        raise ValueError("fit_appearance needs one target for each appearance vector, and at least one row")
+    if mode not in APPEARANCE_MODES:
+        raise ValueError(f"unknown appearance mode: {mode!r}")
+    app_dim = len(appearances[0])
+    if app_dim <= 0 or any(len(a) != app_dim for a in appearances):
+        raise ValueError("every appearance vector must have the same non-zero length")
+    eye_dim = 0
+    if eye_rows is not None:
+        if len(eye_rows) != count:
+            raise ValueError("eye_rows must have the same length as appearances")
+        eye_dim = len(eye_rows[0])
+        if eye_dim <= 0 or any(len(e) != eye_dim for e in eye_rows):
+            raise ValueError("every eye context row must have the same non-zero length")
+    if not _finite_number(alpha) or alpha <= 0:
+        raise ValueError(f"alpha must be positive and finite, got {alpha!r}")
+
+    raw_rows = [_combine_appearance(a, eye_rows[i] if eye_rows is not None else None, eye_dim)
+                for i, a in enumerate(appearances)]
+    total_dim = app_dim + eye_dim
+    mean, scale, z = _standardize_matrix(raw_rows, eye_dim, eye_weight)
+    bias = [math.fsum(t[k] for t in targets) / count for k in (0, 1)]
+
+    if mode == "ridge":
+        if _np is not None:
+            if poly2 and total_dim >= 2:
+                extra = _np.column_stack([z[:, 0] * z[:, 0], z[:, 0] * z[:, 1], z[:, 1] * z[:, 1]])
+                design = _np.hstack([z, extra])
+            else:
+                design = z
+            y_arr = _np.asarray([[t[0] - bias[0], t[1] - bias[1]] for t in targets], dtype=_np.float64)
+            gram = design.T @ design
+            gram[_np.diag_indices_from(gram)] += alpha
+            rhs = design.T @ y_arr
+            sol = _np.linalg.solve(gram, rhs)
+            weights = [[float(v) for v in sol[:, 0]], [float(v) for v in sol[:, 1]]]
+        else:
+            design = [_appearance_design_row(row, poly2) for row in z]
+            cols = list(zip(*design))
+            d_size = len(cols)
+            centred = [[t[k] - bias[k] for t in targets] for k in (0, 1)]
+            gram = [[0.0] * d_size for _ in range(d_size)]
+            for i in range(d_size):
+                for j in range(i, d_size):
+                    gram[i][j] = gram[j][i] = math.sumprod(cols[i], cols[j])
+                gram[i][i] += alpha
+            sol = _solve(gram, [(math.sumprod(cols[i], centred[0]), math.sumprod(cols[i], centred[1]))
+                                for i in range(d_size)])
+            weights = [[w[0] for w in sol], [w[1] for w in sol]]
+        return {
+            "kind": "appearance",
+            "backend": backend,
+            "mode": "ridge",
+            "app_dim": app_dim,
+            "eye_dim": eye_dim,
+            "eye_weight": float(eye_weight),
+            "poly2": bool(poly2),
+            "mean": mean,
+            "scale": scale,
+            "weights": weights,
+            "bias": bias,
+            "alpha": float(alpha),
+            "rows": count,
+        }
+
+    # mode == "rbf": exact closed-form RBF Kernel Ridge Regression on thinned representative centers per dot.
+    center_idx = sorted(
+        at for places in _by_dot(targets).values() for at in _evenly(places, max_centers_per_dot)
+    )
+    eff_gamma = float(gamma) if gamma is not None else 1.0 / max(1, total_dim)
+    if not _finite_number(eff_gamma) or eff_gamma <= 0:
+        raise ValueError(f"gamma must be positive and finite, got {gamma!r}")
+
+    if _np is not None:
+        z_c = z[center_idx]
+        centers_out = [[float(v) for v in row] for row in z_c]
+        y_arr = _np.asarray([[t[0] - bias[0], t[1] - bias[1]] for t in targets], dtype=_np.float64)
+        if len(center_idx) == count:
+            k_mat = _rbf_kernel(z_c, z_c, eff_gamma)
+            k_mat[_np.diag_indices_from(k_mat)] += alpha
+            sol = _np.linalg.solve(k_mat, y_arr)
+        else:
+            k_nm = _rbf_kernel(z, z_c, eff_gamma)
+            gram = k_nm.T @ k_nm
+            gram[_np.diag_indices_from(gram)] += alpha
+            sol = _np.linalg.solve(gram, k_nm.T @ y_arr)
+        dual = [[float(v) for v in sol[:, 0]], [float(v) for v in sol[:, 1]]]
+    else:
+        z_c = [z[i] for i in center_idx]
+        centers_out = [row[:] for row in z_c]
+        m = len(z_c)
+        centred = [[t[k] - bias[k] for t in targets] for k in (0, 1)]
+        if m == count:
+            k_mat = _rbf_kernel(z_c, z_c, eff_gamma)
+            for i in range(m):
+                k_mat[i][i] += alpha
+            sol = _solve(k_mat, [(centred[0][i], centred[1][i]) for i in range(m)])
+        else:
+            k_nm = _rbf_kernel(z, z_c, eff_gamma)
+            cols = list(zip(*k_nm))
+            gram = [[0.0] * m for _ in range(m)]
+            for i in range(m):
+                for j in range(i, m):
+                    gram[i][j] = gram[j][i] = math.sumprod(cols[i], cols[j])
+                gram[i][i] += alpha
+            sol = _solve(gram, [(math.sumprod(cols[i], centred[0]), math.sumprod(cols[i], centred[1]))
+                                for i in range(m)])
+        dual = [[w[0] for w in sol], [w[1] for w in sol]]
+
+    return {
+        "kind": "appearance",
+        "backend": backend,
+        "mode": "rbf",
+        "app_dim": app_dim,
+        "eye_dim": eye_dim,
+        "eye_weight": float(eye_weight),
+        "gamma": eff_gamma,
+        "centers": centers_out,
+        "dual_weights": dual,
+        "mean": mean,
+        "scale": scale,
+        "bias": bias,
+        "alpha": float(alpha),
+        "rows": count,
+    }
+
+
+def _eval_rbf_fold(train_z, train_y, val_z, val_y, gamma: float, alpha: float) -> float:
+    n = len(train_y)
+    if _np is not None:
+        k_tt = _rbf_kernel(train_z, train_z, gamma)
+        k_tt[_np.diag_indices_from(k_tt)] += alpha
+        bias = train_y.mean(axis=0)
+        dual = _np.linalg.solve(k_tt, train_y - bias)
+        k_vt = _rbf_kernel(val_z, train_z, gamma)
+        pred = k_vt @ dual + bias
+        diff = pred - val_y
+        dists = _np.hypot(diff[:, 0], diff[:, 1])
+        return float(_np.median(dists))
+    bias = [math.fsum(t[k] for t in train_y) / n for k in (0, 1)]
+    k_tt = _rbf_kernel(train_z, train_z, gamma)
+    for i in range(n):
+        k_tt[i][i] += alpha
+    dual = _solve(k_tt, [(t[0] - bias[0], t[1] - bias[1]) for t in train_y])
+    du, dv = [w[0] for w in dual], [w[1] for w in dual]
+    k_vt = _rbf_kernel(val_z, train_z, gamma)
+    errs = [
+        math.hypot(bias[0] + math.sumprod(row, du) - t[0], bias[1] + math.sumprod(row, dv) - t[1])
+        for row, t in zip(k_vt, val_y)
+    ]
+    return statistics.median(errs)
+
+
+def _eval_ridge_fold(train_z, train_y, val_z, val_y, alpha: float, poly2: bool) -> float:
+    if _np is not None:
+        def expand_m(mat):
+            if not poly2 or mat.shape[1] < 2:
+                return mat
+            return _np.hstack([mat, _np.column_stack([mat[:, 0] ** 2, mat[:, 0] * mat[:, 1], mat[:, 1] ** 2])])
+        tr_d, va_d = expand_m(train_z), expand_m(val_z)
+        bias = train_y.mean(axis=0)
+        gram = tr_d.T @ tr_d
+        gram[_np.diag_indices_from(gram)] += alpha
+        w = _np.linalg.solve(gram, tr_d.T @ (train_y - bias))
+        diff = va_d @ w + bias - val_y
+        return float(_np.median(_np.hypot(diff[:, 0], diff[:, 1])))
+    tr_d = [_appearance_design_row(row, poly2) for row in train_z]
+    va_d = [_appearance_design_row(row, poly2) for row in val_z]
+    cols = list(zip(*tr_d))
+    d = len(cols)
+    n = len(train_y)
+    bias = [math.fsum(t[k] for t in train_y) / n for k in (0, 1)]
+    c0 = [t[0] - bias[0] for t in train_y]
+    c1 = [t[1] - bias[1] for t in train_y]
+    gram = [[0.0] * d for _ in range(d)]
+    for i in range(d):
+        for j in range(i, d):
+            gram[i][j] = gram[j][i] = math.sumprod(cols[i], cols[j])
+        gram[i][i] += alpha
+    sol = _solve(gram, [(math.sumprod(cols[i], c0), math.sumprod(cols[i], c1)) for i in range(d)])
+    wu, wv = [w[0] for w in sol], [w[1] for w in sol]
+    errs = [
+        math.hypot(bias[0] + math.sumprod(row, wu) - t[0], bias[1] + math.sumprod(row, wv) - t[1])
+        for row, t in zip(va_d, val_y)
+    ]
+    return statistics.median(errs)
+
+
+def choose_appearance(
+    rows: list[list[float]], appearances: list[list[float]], targets: list[tuple[float, float]], *,
+    eye_rows: list[list[float]] | None = None,
+    screen_width_cm: float | None = None, screen_height_cm: float | None = None,
+    eye_weight: float = DEFAULT_EYE_WEIGHT,
+    max_centers_per_dot: int = DEFAULT_MAX_CENTERS_PER_DOT,
+) -> AppearanceChoice:
+    """Select the best model (MGazeNet linear/poly2/RBF, MGazeNet+eyes RBF, or landmark ridge) by leave-one-dot-out CV."""
+    dots = _by_dot(targets)
+    landmark = choose(rows, targets, screen_width_cm, screen_height_cm)
+    candidates: list[AppearanceChoice] = [
+        AppearanceChoice(
+            f"landmarks: {landmark.name}", "ridge", landmark.name,
+            landmark.alpha_share, None, False, False, landmark.score, landmark,
+        )
+    ]
+    if len(dots) < 2 or not appearances:
+        return candidates[0]
+
+    # Build thinned per-dot index list for fast, leak-free LODO-CV.
+    dot_items = list(dots.items())
+    cv_idx: list[int] = []
+    dot_spans: list[tuple[int, int]] = []
+    for _, places in dot_items:
+        picked = _evenly(places, max_centers_per_dot)
+        start = len(cv_idx)
+        cv_idx.extend(picked)
+        dot_spans.append((start, len(cv_idx)))
+
+    def eval_variant(use_eyes: bool) -> None:
+        raw = [
+            _combine_appearance(appearances[i], eye_rows[i] if use_eyes and eye_rows is not None else None,
+                                len(eye_rows[0]) if use_eyes and eye_rows is not None else 0)
+            for i in cv_idx
+        ]
+        dim = len(raw[0])
+        eye_dim = len(eye_rows[0]) if use_eyes and eye_rows is not None else 0
+        app_dim = dim - eye_dim
+        mean_all, scale_all, z_all = _standardize_matrix(raw, eye_dim, eye_weight)
+        y_all = _np.asarray([targets[i] for i in cv_idx], dtype=_np.float64) if _np is not None else [targets[i] for i in cv_idx]
+
+        # Precompute fold splits
+        folds = []
+        n_total = len(cv_idx)
+        for s, e in dot_spans:
+            val_pos = list(range(s, e))
+            tr_pos = [p for p in range(n_total) if p < s or p >= e]
+            if not tr_pos or not val_pos:
+                continue
+            if _np is not None:
+                folds.append((z_all[tr_pos], y_all[tr_pos], z_all[val_pos], y_all[val_pos]))
+            else:
+                folds.append(([z_all[p] for p in tr_pos], [y_all[p] for p in tr_pos],
+                              [z_all[p] for p in val_pos], [y_all[p] for p in val_pos]))
+
+        if not use_eyes:
+            for poly2 in (False, True):
+                label = "mgaze poly2" if poly2 else "mgaze linear"
+                for share in ALPHA_SHARES:
+                    # Ridge solves cleanly per fold using mean train size
+                    alpha = share * max(1, len(folds[0][1]))
+                    try:
+                        misses = [_eval_ridge_fold(tr_z, tr_y, va_z, va_y, alpha, poly2) for tr_z, tr_y, va_z, va_y in folds]
+                        score = statistics.median(misses)
+                    except ValueError:
+                        continue
+                    candidates.append(AppearanceChoice(label, "appearance", "ridge", alpha, None, poly2, False, score))
+
+        rbf_label = "mgaze + eyes rbf" if use_eyes else "mgaze rbf"
+        base_gamma = 1.0 / max(1, app_dim + (eye_dim if use_eyes else 0))
+        for g_mult in RBF_GAMMA_MULTS:
+            gamma = base_gamma * g_mult
+            for alpha in RBF_ALPHAS:
+                try:
+                    misses = [_eval_rbf_fold(tr_z, tr_y, va_z, va_y, gamma, alpha) for tr_z, tr_y, va_z, va_y in folds]
+                    score = statistics.median(misses)
+                except ValueError:
+                    continue
+                candidates.append(AppearanceChoice(rbf_label, "appearance", "rbf", alpha, gamma, False, use_eyes, score))
+
+    eval_variant(use_eyes=False)
+    if eye_rows is not None and len(eye_rows) == len(appearances) and eye_rows[0]:
+        eval_variant(use_eyes=True)
+
+    best = min(c.score for c in candidates)
+    close = [c for c in candidates if c.score <= best + CLOSE_ENOUGH]
+
+    def simplicity(c: AppearanceChoice) -> tuple[int, int, float]:
+        # Prefer simpler models when within CLOSE_ENOUGH: linear < poly2 < rbf < rbf+eyes < landmarks last only if simpler
+        if c.kind == "appearance" and c.mode == "ridge":
+            rank = 1 if c.poly2 else 0
+        elif c.kind == "appearance" and c.mode == "rbf":
+            rank = 3 if c.use_eyes else 2
+        else:
+            rank = 0
+        return (rank, 1 if c.use_eyes else 0, -c.alpha)
+
+    return min(close, key=simplicity)
+
+
+def fit_appearance_choice(
+    rows: list[list[float]], appearances: list[list[float]], targets: list[tuple[float, float]],
+    choice: AppearanceChoice, *,
+    eye_rows: list[list[float]] | None = None,
+    screen_width_cm: float | None = None, screen_height_cm: float | None = None,
+    eye_weight: float = DEFAULT_EYE_WEIGHT,
+    max_centers_per_dot: int = DEFAULT_MAX_CENTERS_PER_DOT,
+) -> dict:
+    """Fit what `choose_appearance` selected."""
+    if choice.kind == "ridge" and choice.landmark_choice is not None:
+        return fit_choice(rows, targets, choice.landmark_choice, screen_width_cm, screen_height_cm)
+    kept_idx = sorted(at for places in _by_dot(targets).values() for at in _evenly(places))
+    app_kept = [appearances[i] for i in kept_idx]
+    tgt_kept = [targets[i] for i in kept_idx]
+    eye_kept = [eye_rows[i] for i in kept_idx] if choice.use_eyes and eye_rows is not None else None
+    return fit_appearance(
+        app_kept, tgt_kept, mode=choice.mode, alpha=choice.alpha, gamma=choice.gamma,
+        poly2=choice.poly2, eye_rows=eye_kept, eye_weight=eye_weight,
+        max_centers_per_dot=max_centers_per_dot,
+    )
+
+
 def choose(
-    rows: list[list[float]], targets: list[tuple[float, float]], screen_width_cm: float | None = None
+    rows: list[list[float]], targets: list[tuple[float, float]],
+    screen_width_cm: float | None = None, screen_height_cm: float | None = None,
 ) -> Choice:
     """The set of features and the share of alpha that do best on a dot they were not fitted to.
 
@@ -372,7 +950,8 @@ def choose(
     So each dot is left out whole in turn: a candidate fits the thinned rows of the other dots, then is marked on that
     dot's rows, and its score is the median over the dots. The lowest wins. Near enough to it, the fewest columns win,
     then the larger share. With only one dot there is nothing to leave out, so the simplest candidate stands. Every
-    candidate allows for the head's turn with `screen_width_cm`, as the fit it stands for will (see `fit`).
+    candidate allows for the head's turn with `screen_width_cm` (and nod with `screen_height_cm`), as the fit it
+    stands for will (see `fit`).
     """
     dots = _by_dot(targets)
     turns = []
@@ -385,7 +964,8 @@ def choose(
     for name, columns in FEATURE_SETS.items():
         for share in ALPHA_SHARES:
             misses = [
-                check(fit(kept, kept_at, share * len(kept), columns, screen_width_cm), seen, seen_at)["median"]
+                check(fit(kept, kept_at, share * len(kept), columns, screen_width_cm, screen_height_cm),
+                      seen, seen_at)["median"]
                 for kept, kept_at, seen, seen_at in turns
             ]
             candidates.append(Choice(name, columns, share, statistics.median(misses) if misses else math.inf))
@@ -395,11 +975,12 @@ def choose(
 
 
 def fit_choice(
-    rows: list[list[float]], targets: list[tuple[float, float]], choice: Choice, screen_width_cm: float | None = None
+    rows: list[list[float]], targets: list[tuple[float, float]], choice: Choice,
+    screen_width_cm: float | None = None, screen_height_cm: float | None = None,
 ) -> dict:
-    """Fit what `choose` picked: on thinned rows, the way it was scored, with the same screen width."""
+    """Fit what `choose` picked: on thinned rows, the way it was scored, with the same screen width and height."""
     kept, kept_at = thin(rows, targets)
-    return fit(kept, kept_at, choice.alpha_share * len(kept), choice.columns, screen_width_cm)
+    return fit(kept, kept_at, choice.alpha_share * len(kept), choice.columns, screen_width_cm, screen_height_cm)
 
 
 def middle_miss(targets: list[tuple[float, float]], check_targets: list[tuple[float, float]]) -> float:
