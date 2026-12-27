@@ -19,6 +19,17 @@ internal sealed class GazeVoiceWindow : EditorWindow
         EditorGUILayout.LabelField("GazeVoice", EditorStyles.boldLabel);
         EditorGUILayout.LabelField(GazeVoiceBridge.Status, EditorStyles.wordWrappedLabel);
         var rect = GUILayoutUtility.GetRect(0, 44, GUILayout.ExpandWidth(true));
+        if (GazeVoiceBridge.VoiceHandsFree)
+        {
+            if (talking) { talking = false; }
+            GUI.Box(rect, GazeVoiceBridge.VoiceListening
+                ? "\u25cf Listening\u2026"
+                : "Hands-free active \u00b7 just speak naturally", EditorStyles.helpBox);
+            var ev = Event.current;
+            if (GazeVoiceGaze.TryChoose(ev)) return;
+            if (ev.type == EventType.Repaint) Repaint();
+            return;
+        }
         GUI.Box(rect, talking ? "Listening… release to send" : "Hold to talk", EditorStyles.miniButton);
         var e = Event.current;
         if (GazeVoiceGaze.TryChoose(e)) return;

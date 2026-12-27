@@ -9,6 +9,7 @@ const NAMES = {
   gaze: "Gaze",
   claude: "Claude Code",
   codex: "Codex",
+  gemini: "Gemini (Antigravity)",
   blender: "Blender",
   mcp_addon: "MCP add-on",
   mcp_server: "MCP server",
@@ -25,7 +26,7 @@ const NAMES = {
 
 const GROUPS = [
   { label: "Input", hint: "Hears what you say and sees where you look", ids: ["microphone", "speech", "gaze"] },
-  { label: "Brain", hint: "Cleans up what you said, then edits the scene", ids: ["claude", "codex"], providers: true },
+  { label: "Brain", hint: "Cleans up what you said, then edits the scene", ids: ["claude", "codex", "gemini"], providers: true },
   { label: "Blender", hint: "Where the edits land", ids: ["blender", "mcp_addon", "mcp_server", "bridge"] },
   { label: "Unity", hint: "Where the edits land", ids: ["unity", "unity_project", "unity_mcp", "unity_bridge", "mlagents"] },
   { label: "Unity VR", hint: "Unity plays the scene to the headset", ids: ["unity_vr"] },
@@ -45,6 +46,7 @@ const STEP_STAGES = {
   speech: ["transcribe"],
   claude: ["refine", "edit"],
   codex: ["refine", "edit"],
+  gemini: ["refine", "edit"],
   mcp_server: ["edit"],
   bridge: ["blender"],
   unity_mcp: ["edit"],
@@ -56,7 +58,7 @@ const STEP_STAGES = {
 function stepStages(cid) {
   const comp = component(cid);
   const sources = S.state && S.state.sources;
-  if (sources && (cid === "claude" || cid === "codex" || (comp && comp.provider))) {
+  if (sources && (cid === "claude" || cid === "codex" || cid === "gemini" || (comp && comp.provider))) {
     return [sources.refiner === cid && "refine", sources.editor === cid && "edit"].filter(Boolean);
   }
   return STEP_STAGES[cid] || [];
@@ -90,7 +92,18 @@ const S = {
   voiceError: null,
   study: null, // the latest study snapshot (in test_2d / test_3d modes)
   studyError: null,
-  studyDraft: { participant_id: "P01", experience: "novice", order_index: 0 },
+  studyDraft: {
+    participant_id: "P01",
+    experience: "novice",
+    order_index: 0,
+    experimenter_id: "",
+    observer_id: "",
+    device_2d: "",
+    device_3d: "",
+    time_limit_s: 300,
+    record_screen: true,
+    record_audio: false,
+  },
   studySelectedTask: null,
   studyTimer: null,
   typed: "", // the unsent "type a command" draft survives re-renders
@@ -132,7 +145,7 @@ const STAGE_WORDS = {
   refining: "Understanding…",
   editing: "Working in the scene…",
 };
-const KIND_WORDS = { undo: "Undo", redo: "Redo", stop: "Stop", ignore: "Not an editor command" };
+const KIND_WORDS = { undo: "Undo", redo: "Redo", stop: "Stop", ignore: "Ignored (not a command)" };
 // Claude Code models by full name, and how much they think (`claude --effort`); the server checks the same lists.
 const CLAUDE_MODELS = [
   ["default", "Default (Claude Code picks)"],
@@ -140,6 +153,17 @@ const CLAUDE_MODELS = [
   ["claude-opus-5-5", "Opus 5.5"],
   ["claude-sonnet-5-5", "Sonnet 5.5"],
   ["claude-haiku-5-5", "Haiku 5.5"],
+];
+const GEMINI_MODELS = [
+  ["default", "Default (Antigravity picks)"],
+  ["gemini-helium-low", "Gemini Helium (Low · fast)"],
+  ["gemini-helium-medium", "Gemini Helium (Medium)"],
+  ["gemini-helium-high", "Gemini Helium (High)"],
+  ["gemini-4-neon-low", "Gemini Neon (Low)"],
+  ["gemini-4-neon-medium", "Gemini Neon (Medium)"],
+  ["gemini-4-neon-high", "Gemini Neon (High)"],
+  ["gemini-4-carbon-high", "Gemini Carbon (High)"],
+  ["gemini-4-hydrogen-high", "Gemini Hydrogen (High)"],
 ];
 const EFFORTS = [
   ["default", "Default thinking"],
@@ -151,7 +175,7 @@ const EFFORTS = [
 ];
 
 function modelLabel(id) {
-  const known = CLAUDE_MODELS.find(([value]) => value !== "default" && id.startsWith(value));
+  const known = [...CLAUDE_MODELS, ...GEMINI_MODELS].find(([value]) => value !== "default" && id.startsWith(value));
   return known ? known[1] : id;
 }
 
@@ -353,7 +377,8 @@ function fmtElapsed(seconds) {
 function taskLed(status) {
   if (status === "running") return "rec";
   if (status === "passed") return "live";
-  if (status === "failed") return "fault";
+  if (status === "partial") return "wait";
+  if (status === "failed" || status === "timeout") return "fault";
   return "off";
 }
 
@@ -362,7 +387,44 @@ function liveTaskElapsed(trial) {
   if (trial.status === "running" && trial.started_at) {
     return Math.max(0, Date.now() / 1000 - trial.started_at);
   }
-  return Number(trial.elapsed_s) || 0;
+  return Number(trial.completion_time_s ?? trial.elapsed_s) || 0;
+}
+
+function studyStepper(label, field, value, taskId) {
+  return h("span", { class: "study-stepper" },
+    `${label}:`,
+    h("button", {
+      class: "key",
+      type: "button",
+      "aria-label": `Decrease ${label}`,
+      disabled: value <= 0 || null,
+      onclick: () => studyPost("/api/study/task", {
+        action: "adjust",
+        task_id: taskId,
+        [field]: Math.max(0, value - 1),
+      }),
+    }, "−"),
+    h("strong", { text: String(value) }),
+    h("button", {
+      class: "key",
+      type: "button",
+      "aria-label": `Increase ${label}`,
+      onclick: () => studyPost("/api/study/task", {
+        action: "adjust",
+        task_id: taskId,
+        [field]: value + 1,
+      }),
+    }, "+"));
+}
+
+function recStatusLabel(rec) {
+  if (!rec || rec.status === "idle") return "Idle";
+  if (rec.status === "recording") return "REC";
+  if (rec.status === "compressing") return "Compressing…";
+  if (rec.status === "compressed") return "H.264 ready";
+  if (rec.status === "recorded") return "Raw saved";
+  if (rec.status === "error") return "Rec error";
+  return rec.status;
 }
 
 function syncStudyTimer() {
@@ -377,9 +439,21 @@ function syncStudyTimer() {
         return;
       }
       const tid = s.session.active_task_id;
-      const elapsed = liveTaskElapsed(s.session.trials[tid]);
+      const trial = s.session.trials[tid];
+      const elapsed = liveTaskElapsed(trial);
       const clockEl = $("study-timer");
       if (clockEl && S.studySelectedTask === tid) clockEl.textContent = fmtElapsed(elapsed);
+      const activeUserEl = $("study-active-user");
+      if (activeUserEl && S.studySelectedTask === tid && trial) {
+        const aiWait = Number(trial.ai_wait_time_s) || 0;
+        activeUserEl.textContent = `${Math.max(0, elapsed - aiWait).toFixed(1)} s`;
+      }
+      const limitBadge = $("study-timeout-badge");
+      if (limitBadge && S.studySelectedTask === tid && trial) {
+        const limit = Number(trial.time_limit_s) || 0;
+        const over = Boolean(trial.timeout || (limit > 0 && elapsed >= limit));
+        limitBadge.hidden = !over;
+      }
       const chipEl = document.querySelector(`[data-task-time="${CSS.escape(tid)}"]`);
       if (chipEl) chipEl.textContent = fmtElapsed(elapsed);
     }, 250);
@@ -433,13 +507,15 @@ function renderStudy() {
     const tasks = st.tasks || [];
     const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
     const orders = st.orders || [["T1", "T2", "T3", "T4"]];
+    const defaults = st.defaults || {};
     const orderIds = session ? ["W0", ...session.task_order] : ["W0", ...orders[S.studyDraft.order_index || 0]];
+    const is3d = appMode() === "test_3d";
 
     if (!S.studySelectedTask || !byId[S.studySelectedTask]) {
       S.studySelectedTask = (session && session.active_task_id) || orderIds[0] || "W0";
     }
 
-    // Top bar: participant setup or active session summary + export
+    // Top bar: participant setup or active session summary + exports
     if (!session || session.ended_at) {
       const pidInput = h("input", {
         class: "study-input",
@@ -469,51 +545,123 @@ function renderStudy() {
         selected: idx === Number(S.studyDraft.order_index) || null,
         text: `Order ${idx + 1} · ${ord.join("-")}`,
       })));
+      const experimenterInput = h("input", {
+        class: "study-input study-input-sm",
+        type: "text",
+        value: S.studyDraft.experimenter_id,
+        placeholder: "Exp ID",
+        maxlength: "64",
+        "aria-label": "Experimenter ID",
+        "data-focus-key": "study-experimenter",
+        oninput: (e) => { S.studyDraft.experimenter_id = e.target.value; },
+      });
+      const observerInput = h("input", {
+        class: "study-input study-input-sm",
+        type: "text",
+        value: S.studyDraft.observer_id,
+        placeholder: "Optional",
+        maxlength: "64",
+        "aria-label": "Observer ID",
+        "data-focus-key": "study-observer",
+        oninput: (e) => { S.studyDraft.observer_id = e.target.value; },
+      });
+      const devKey = is3d ? "device_3d" : "device_2d";
+      const devPlaceholder = is3d ? (defaults.device_3d || "Meta Quest VR") : (defaults.device_2d || "Desktop · Mouse");
+      const deviceInput = h("input", {
+        class: "study-input study-input-wide",
+        type: "text",
+        value: S.studyDraft[devKey],
+        placeholder: devPlaceholder,
+        maxlength: "120",
+        "aria-label": is3d ? "3D VR device" : "2D Desktop device",
+        "data-focus-key": "study-device",
+        oninput: (e) => { S.studyDraft[devKey] = e.target.value; },
+      });
+      const limitInput = h("input", {
+        class: "study-input study-input-num",
+        type: "number",
+        min: "10",
+        max: "7200",
+        step: "10",
+        value: String(S.studyDraft.time_limit_s),
+        "aria-label": "Task time limit in seconds",
+        "data-focus-key": "study-limit",
+        oninput: (e) => { S.studyDraft.time_limit_s = Number(e.target.value) || 300; },
+      });
+      const recCheck = h("input", {
+        type: "checkbox",
+        checked: Boolean(S.studyDraft.record_screen) || null,
+        "data-focus-key": "study-rec-screen",
+        onchange: (e) => { S.studyDraft.record_screen = Boolean(e.target.checked); },
+      });
+      const recAudioCheck = h("input", {
+        type: "checkbox",
+        checked: Boolean(S.studyDraft.record_audio) || null,
+        "data-focus-key": "study-rec-audio",
+        onchange: (e) => { S.studyDraft.record_audio = Boolean(e.target.checked); },
+      });
 
       const form = h("form", {
-        class: "study-form",
+        class: "study-form-grid",
         onsubmit: async (e) => {
           e.preventDefault();
-          const snap = await studyPost("/api/study/session", {
+          const payload = {
             participant_id: S.studyDraft.participant_id.trim(),
             experience: S.studyDraft.experience,
             order_index: Number(S.studyDraft.order_index),
-          });
+            experimenter_id: S.studyDraft.experimenter_id.trim(),
+            observer_id: S.studyDraft.observer_id.trim(),
+            time_limit_s: Math.max(10, Number(S.studyDraft.time_limit_s) || 300),
+            record_screen: Boolean(S.studyDraft.record_screen),
+            record_audio: Boolean(S.studyDraft.record_audio),
+          };
+          if (S.studyDraft.device_2d.trim()) payload.device_2d = S.studyDraft.device_2d.trim();
+          if (S.studyDraft.device_3d.trim()) payload.device_3d = S.studyDraft.device_3d.trim();
+          const snap = await studyPost("/api/study/session", payload);
           if (snap && snap.session) {
             S.studySelectedTask = "W0";
             renderStudy();
           }
         },
       },
-      h("label", { class: "study-field" }, h("span", { text: "Participant ID" }), pidInput),
-      h("label", { class: "study-field" }, h("span", { text: "3D Experience" }), expSelect),
-      h("label", { class: "study-field" }, h("span", { text: "Task Order" }), orderSelect),
-      h("button", { class: "key key-primary", type: "submit", "data-focus-key": "study-start" }, "Start session"));
+      h("div", { class: "study-form-row" },
+        h("label", { class: "study-field" }, h("span", { text: "Participant ID" }), pidInput),
+        h("label", { class: "study-field" }, h("span", { text: "3D Experience" }), expSelect),
+        h("label", { class: "study-field" }, h("span", { text: "Task Order" }), orderSelect),
+        h("button", { class: "key key-primary", type: "submit", "data-focus-key": "study-start" }, "Start session")),
+      h("div", { class: "study-form-row" },
+        h("label", { class: "study-field" }, h("span", { text: "Experimenter" }), experimenterInput),
+        h("label", { class: "study-field" }, h("span", { text: "Observer" }), observerInput),
+        h("label", { class: "study-field" }, h("span", { text: is3d ? "Device (3D)" : "Device (2D)" }), deviceInput),
+        h("label", { class: "study-field" }, h("span", { text: "Limit (s)" }), limitInput),
+        h("label", { class: "study-check" }, recCheck, h("span", { text: "Record screen (720p H.264)" })),
+        h("label", { class: "study-check" }, recAudioCheck, h("span", { text: "Audio (AAC 64k)" }))));
 
       const actions = h("div", { class: "study-actions" });
       if (session && session.ended_at) {
-        actions.append(h("a", {
-          class: "key",
-          href: "/api/study/export.csv",
-          download: "gazevoice_study_trials.csv",
-        }, "Export CSV"));
+        actions.append(
+          h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export Trials CSV"),
+          h("a", { class: "key", href: "/api/study/export_goals.csv", download: "gazevoice_study_goals.csv" }, "Export Goals CSV"),
+        );
       }
       panel.append(h("div", { class: "study-bar" }, form, actions));
       if (session && session.ended_at) {
         panel.append(h("p", {
           class: "route-note",
-          text: `Saved session ${session.participant_id} (${session.group.toUpperCase()}) → ${session.csv_path}`,
+          text: `Saved ${session.participant_id} (${session.condition}) → ${session.csv_path} · ${session.goals_csv_path}`,
         }));
       }
     } else {
       panel.append(h("div", { class: "study-bar" },
         h("div", { class: "study-session-id" },
-          h("span", {}, h("b", { text: "Group " }), session.group.toUpperCase()),
+          h("span", {}, h("b", { text: "Cond " }), (session.condition || session.group).toUpperCase()),
           h("span", {}, h("b", { text: "Participant " }), session.participant_id),
           h("span", {}, h("b", { text: "Skill " }), session.experience),
+          session.experimenter_id ? h("span", {}, h("b", { text: "Exp " }), session.experimenter_id) : null,
           h("span", {}, h("b", { text: "Order " }), session.task_order.join(" → "))),
         h("div", { class: "study-actions" },
-          h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export CSV"),
+          h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Trials CSV"),
+          h("a", { class: "key", href: "/api/study/export_goals.csv", download: "gazevoice_study_goals.csv" }, "Goals CSV"),
           h("button", {
             class: "key",
             type: "button",
@@ -532,6 +680,7 @@ function renderStudy() {
         const trial = session ? session.trials[tid] : null;
         const status = trial ? trial.status : "pending";
         const selected = S.studySelectedTask === tid;
+        const goalText = trial ? `${trial.goal_success_count}/${trial.goal_total} goals` : `${(task.goals || []).length} goals`;
         return h("button", {
           class: "study-task-btn",
           type: "button",
@@ -545,36 +694,52 @@ function renderStudy() {
           h("span", { class: "study-task-code", text: task.scored ? task.id : `${task.id} · Practice` }),
           h("span", { class: "led", "data-led": taskLed(status), "aria-hidden": "true" })),
         h("span", { class: "study-task-name", text: task.short }),
-        h("span", { class: "study-task-time", "data-task-time": tid, text: trial ? fmtElapsed(liveTaskElapsed(trial)) : "00:00.0" }));
+        h("div", { class: "study-task-meta" },
+          h("span", { class: "study-task-time", "data-task-time": tid, text: trial ? fmtElapsed(liveTaskElapsed(trial)) : "00:00.0" }),
+          h("span", { class: "study-task-goals", text: goalText })));
       }));
     panel.append(taskRow);
 
-    // Selected task readout + moderator controls
+    // Selected task readout + live timing breakdown
     const activeTask = byId[S.studySelectedTask] || tasks[0];
     const activeTrial = session && activeTask ? session.trials[activeTask.id] : null;
     if (activeTask) {
+      const elapsedNow = activeTrial ? liveTaskElapsed(activeTrial) : 0;
+      const limitNow = activeTrial ? Number(activeTrial.time_limit_s) || 0 : Number(activeTask.time_limit_s) || 300;
+      const aiWaitNow = activeTrial ? Number(activeTrial.ai_wait_time_s) || 0 : 0;
+      const activeUserNow = Math.max(0, elapsedNow - aiWaitNow);
+      const isOverLimit = Boolean(activeTrial && (activeTrial.timeout || (limitNow > 0 && elapsedNow >= limitNow && activeTrial.status !== "pending")));
       panel.append(h("div", { class: "study-active" },
         h("div", { class: "study-active-copy" },
-          h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` }),
+          h("div", { class: "study-active-head" },
+            h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` }),
+            h("span", {
+              class: "study-badge-warn",
+              id: "study-timeout-badge",
+              hidden: !isOverLimit || null,
+              text: "TIME LIMIT",
+            })),
           h("p", { class: "study-active-goal", text: activeTask.goal }),
-          h("p", { class: "study-active-check", text: `Pass check: ${activeTask.acceptance}` })),
-        h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(liveTaskElapsed(activeTrial)) : "00:00.0" })));
+          h("p", { class: "study-active-check", text: `Pass check: ${activeTask.acceptance}` }),
+          activeTrial ? h("div", { class: "study-timing-strip" },
+            h("span", {}, "Active user: ", h("strong", { id: "study-active-user", text: `${activeUserNow.toFixed(1)} s` })),
+            h("span", {}, "AI wait: ", h("strong", { text: `${aiWaitNow.toFixed(1)} s` })),
+            h("span", {}, "Mean latency: ", h("strong", { text: activeTrial.latency_ms !== null ? `${activeTrial.latency_ms.toFixed(0)} ms` : "—" })),
+            h("span", {}, "Limit: ", h("strong", { text: `${limitNow.toFixed(0)} s` })),
+            h("span", {}, "Room: ", h("strong", { text: activeTrial.room_id }))) : null),
+        h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(elapsedNow) : "00:00.0" })));
     }
 
-    if (session && !session.ended_at && activeTrial) {
+    if (session && activeTrial) {
       const running = activeTrial.status === "running";
       const otherRunning = session.active_task_id && session.active_task_id !== activeTrial.task_id;
-      const noteInput = h("input", {
-        class: "study-note-input",
-        type: "text",
-        value: activeTrial.notes || "",
-        placeholder: "Optional moderator note for this task…",
-        "aria-label": "Task note",
-        "data-focus-key": `study-note-${activeTrial.task_id}`,
-        onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, notes: e.target.value }),
-      });
-      panel.append(h("div", { class: "study-controls" },
-        h("div", { class: "study-btn-row" },
+      const rec = activeTrial.recording || {};
+      const recActive = session.recording_task_id === activeTrial.task_id;
+      const goalPct = activeTrial.goal_total ? Math.round(activeTrial.goal_accuracy * 100) : 0;
+
+      // Primary actions + manual screen recording toggle
+      if (!session.ended_at) {
+        panel.append(h("div", { class: "study-btn-row" },
           h("button", {
             class: "key key-primary",
             type: "button",
@@ -592,40 +757,230 @@ function renderStudy() {
           h("button", {
             class: "key",
             type: "button",
+            "data-focus-key": "study-task-partial",
+            onclick: () => studyPost("/api/study/task", { action: "partial", task_id: activeTrial.task_id }),
+          }, "Partial"),
+          h("button", {
+            class: "key",
+            type: "button",
             "data-focus-key": "study-task-fail",
             onclick: () => studyPost("/api/study/task", { action: "fail", task_id: activeTrial.task_id }),
           }, "Mark fail"),
+          h("button", {
+            class: "key",
+            type: "button",
+            "data-focus-key": "study-task-timeout",
+            onclick: () => studyPost("/api/study/task", { action: "timeout", task_id: activeTrial.task_id }),
+          }, "Timeout"),
           h("button", {
             class: "key key-quiet",
             type: "button",
             "data-focus-key": "study-task-reset",
             onclick: () => studyPost("/api/study/task", { action: "reset", task_id: activeTrial.task_id }),
           }, "Reset"),
-          h("span", { class: "study-stepper" },
-            "Wrong-obj:",
-            h("button", {
-              class: "key",
-              type: "button",
-              "aria-label": "Decrease wrong-object edits",
-              disabled: activeTrial.wrong_object_edits <= 0 || null,
-              onclick: () => studyPost("/api/study/task", {
-                action: "adjust",
-                task_id: activeTrial.task_id,
-                wrong_object_edits: Math.max(0, activeTrial.wrong_object_edits - 1),
+          st.recording_available ? h("button", {
+            class: recActive ? "key study-rec-btn" : "key",
+            type: "button",
+            "data-focus-key": "study-rec-toggle",
+            onclick: () => studyPost("/api/study/recording", {
+              action: recActive ? "stop" : "start",
+              task_id: activeTrial.task_id,
+            }),
+          }, recActive ? "■ Stop rec" : "● Start rec") : null,
+          h("span", {
+            class: rec.status === "recording" ? "study-badge-rec" : rec.status === "error" ? "study-badge-warn" : "study-badge-info",
+            title: rec.error || "",
+            text: recStatusLabel(rec),
+          })));
+      }
+
+      // Per-goal ground-truth checklist
+      const goals = activeTrial.goals || [];
+      if (goals.length) {
+        panel.append(h("div", { class: "study-goals" },
+          h("div", { class: "study-goals-head" },
+            h("span", { class: "study-section-label", text: `Sub-goals (${activeTrial.goal_success_count}/${activeTrial.goal_total} · ${goalPct}%)` }),
+            h("span", { class: "study-goal-meta", text: `First attempt: ${activeTrial.first_attempt_success ? "Yes" : "No"} · Partial: ${activeTrial.partial_success ? "Yes" : "No"}` })),
+          h("div", { class: "study-goals-list" }, goals.map((g) => {
+            const target = g.target_part_id ? `${g.target_object_id}.${g.target_part_id}` : g.target_object_id;
+            return h("label", { class: "study-goal-item" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(g.goal_success) || null,
+                "data-focus-key": `study-goal-${g.goal_id}`,
+                onchange: (e) => studyPost("/api/study/task", {
+                  action: "adjust",
+                  task_id: activeTrial.task_id,
+                  goals: { [g.goal_id]: Boolean(e.target.checked) },
+                }),
               }),
-            }, "−"),
-            h("strong", { text: String(activeTrial.wrong_object_edits) }),
-            h("button", {
-              class: "key",
-              type: "button",
-              "aria-label": "Increase wrong-object edits",
-              onclick: () => studyPost("/api/study/task", {
-                action: "adjust",
-                task_id: activeTrial.task_id,
-                wrong_object_edits: activeTrial.wrong_object_edits + 1,
-              }),
-            }, "+"))),
+              h("span", { class: "study-goal-id", text: g.goal_id }),
+              h("span", { class: "study-goal-desc", text: `${target} · ${g.target_property} → ${g.target_value} (${g.tolerance})` }));
+          }))));
+      }
+
+      // Error & recovery steppers + auto system metrics
+      panel.append(h("div", { class: "study-controls" },
+        h("div", { class: "study-btn-row" },
+          studyStepper("Wrong-obj", "wrong_object_edit_count", activeTrial.wrong_object_edit_count, activeTrial.task_id),
+          studyStepper("Unintended", "unintended_change_count", activeTrial.unintended_change_count, activeTrial.task_id),
+          studyStepper("Wrong-attr", "wrong_attribute_or_value", activeTrial.wrong_attribute_or_value, activeTrial.task_id),
+          studyStepper("Retry", "retry_count", activeTrial.retry_count, activeTrial.task_id),
+          studyStepper("Repair", "repair_count", activeTrial.repair_count, activeTrial.task_id)),
+        h("div", { class: "study-auto-strip" },
+          h("span", {}, "Cmds: ", h("strong", { text: String(activeTrial.message_count) })),
+          h("span", {}, "Undo: ", h("strong", { text: String(activeTrial.undo_count) })),
+          h("span", {}, "Stop: ", h("strong", { text: String(activeTrial.spoken_stop_count) })),
+          h("span", {}, "Errors: ", h("strong", { text: String(activeTrial.error_events_total) })),
+          h("span", {}, "Model retry: ", h("strong", { text: String(activeTrial.model_retry_count) })),
+          h("span", {}, "Gaze fallback: ", h("strong", { text: String(activeTrial.gaze_fallback_count) })))));
+
+      // Trial quality row
+      const noteInput = h("input", {
+        class: "study-note-input",
+        type: "text",
+        value: activeTrial.notes || "",
+        placeholder: "Optional moderator note for this task…",
+        "aria-label": "Task note",
+        "data-focus-key": `study-note-${activeTrial.task_id}`,
+        onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, notes: e.target.value }),
+      });
+      const scoredByInput = h("input", {
+        class: "study-input study-input-sm",
+        type: "text",
+        value: activeTrial.scored_by || "",
+        placeholder: "Scored by",
+        maxlength: "64",
+        "aria-label": "Scored by",
+        "data-focus-key": `study-scored-by-${activeTrial.task_id}`,
+        onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, scored_by: e.target.value }),
+      });
+      const taskLimitInput = h("input", {
+        class: "study-input study-input-num",
+        type: "number",
+        min: "10",
+        max: "7200",
+        step: "10",
+        value: String(Math.round(activeTrial.time_limit_s)),
+        "aria-label": "Trial time limit seconds",
+        "data-focus-key": `study-task-limit-${activeTrial.task_id}`,
+        onchange: (e) => {
+          const val = Number(e.target.value);
+          if (val >= 10) studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, time_limit_s: val });
+        },
+      });
+      panel.append(h("div", { class: "study-controls" },
+        h("div", { class: "study-btn-row" },
+          h("label", { class: "study-check" },
+            h("input", {
+              type: "checkbox",
+              checked: Boolean(activeTrial.rescue) || null,
+              "data-focus-key": `study-rescue-${activeTrial.task_id}`,
+              onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, rescue: Boolean(e.target.checked) }),
+            }),
+            h("span", { text: "Rescue" })),
+          h("label", { class: "study-check" },
+            h("input", {
+              type: "checkbox",
+              checked: Boolean(activeTrial.technical_failure) || null,
+              "data-focus-key": `study-techfail-${activeTrial.task_id}`,
+              onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, technical_failure: Boolean(e.target.checked) }),
+            }),
+            h("span", { text: "Tech failure" })),
+          scoredByInput,
+          taskLimitInput),
         noteInput));
+
+      // Recording metadata strip
+      const comp = rec.compression || session.recording_compression || {};
+      const recDetails = [
+        `${(comp.video_codec || "h264").toUpperCase()}`,
+        `CRF ${comp.crf ?? 28}`,
+        comp.preset || "medium",
+        comp.resolution || "1280x720",
+        `${comp.fps ?? 30}fps`,
+        comp.pixel_format || "yuv420p",
+        `audio: ${comp.audio || "none"}`,
+        comp.movflags || "+faststart",
+      ].join(" · ");
+      const recPath = rec.unity_screen_recording_compressed_path || rec.unity_screen_recording_path || "";
+      const recStat = [
+        rec.unity_screen_recording_duration_s !== null && rec.unity_screen_recording_duration_s !== undefined
+          ? `${rec.unity_screen_recording_duration_s.toFixed(1)} s` : null,
+        rec.unity_screen_recording_size_mb !== null && rec.unity_screen_recording_size_mb !== undefined
+          ? `${rec.unity_screen_recording_size_mb.toFixed(2)} MB` : null,
+        recPath || null,
+      ].filter(Boolean).join(" · ");
+      panel.append(h("div", { class: "study-rec-bar" },
+        h("span", { text: `Recording (${recDetails})` }),
+        recStat ? h("span", { class: "study-rec-path", text: recStat }) : null,
+        rec.error ? h("span", { class: "study-error", text: rec.error }) : null));
+    }
+
+    // Collapsible Session Control & Withdrawal drawer
+    if (session) {
+      const ctrl = session.session_control || {};
+      const stages = st.withdraw_stages || ["", "consent", "warmup", "T1", "T2", "T3", "T4", "questionnaire", "other"];
+      panel.append(h("details", { class: "study-drawer" },
+        h("summary", { text: `Session control & withdrawal${ctrl.withdrawn ? " · WITHDRAWN" : ctrl.protocol_deviation || ctrl.quality_issue ? " · FLAGGED" : ""}` }),
+        h("div", { class: "study-drawer-body" },
+          h("div", { class: "study-btn-row" },
+            h("label", { class: "study-check" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(ctrl.protocol_deviation) || null,
+                onchange: (e) => studyPost("/api/study/session", { action: "update", protocol_deviation: Boolean(e.target.checked) }),
+              }),
+              h("span", { text: "Protocol deviation" })),
+            h("label", { class: "study-check" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(ctrl.quality_issue) || null,
+                onchange: (e) => studyPost("/api/study/session", { action: "update", quality_issue: Boolean(e.target.checked) }),
+              }),
+              h("span", { text: "Quality issue" })),
+            h("label", { class: "study-check" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(ctrl.data_missing_flag) || null,
+                onchange: (e) => studyPost("/api/study/session", { action: "update", data_missing_flag: Boolean(e.target.checked) }),
+              }),
+              h("span", { text: "Data missing" })),
+            h("label", { class: "study-check" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(ctrl.withdrawn) || null,
+                onchange: (e) => studyPost("/api/study/session", { action: "update", withdrawn: Boolean(e.target.checked) }),
+              }),
+              h("span", { text: "Withdrawn" })),
+            h("select", {
+              class: "select",
+              "aria-label": "Withdraw stage",
+              onchange: (e) => studyPost("/api/study/session", { action: "update", withdraw_stage: e.target.value }),
+            }, stages.map((stg) => h("option", {
+              value: stg,
+              selected: (ctrl.withdraw_stage || "") === stg || null,
+              text: stg ? `Stage: ${stg}` : "Withdraw stage…",
+            })))),
+          h("div", { class: "study-form-row" },
+            h("input", {
+              class: "study-note-input",
+              type: "text",
+              value: ctrl.interruption_text || "",
+              placeholder: "Interruption description…",
+              "aria-label": "Interruption description",
+              "data-focus-key": "study-interruption",
+              onchange: (e) => studyPost("/api/study/session", { action: "update", interruption_text: e.target.value }),
+            }),
+            h("input", {
+              class: "study-note-input",
+              type: "text",
+              value: ctrl.withdraw_reason || "",
+              placeholder: "Withdraw reason (if withdrawn)…",
+              "aria-label": "Withdraw reason",
+              "data-focus-key": "study-withdraw-reason",
+              onchange: (e) => studyPost("/api/study/session", { action: "update", withdraw_reason: e.target.value }),
+            })))));
     }
 
     if (session && session.summary) {
@@ -633,11 +988,15 @@ function renderStudy() {
       panel.append(h("div", { class: "study-summary" },
         h("span", {}, "Scored: ", h("strong", { text: `${sm.completed}/${sm.scored_total}` })),
         h("span", {}, "Passed: ", h("strong", { text: String(sm.passed) })),
+        h("span", {}, "Partial: ", h("strong", { text: String(sm.partial || 0) })),
+        h("span", {}, "Goal acc: ", h("strong", { text: sm.mean_goal_accuracy !== null && sm.mean_goal_accuracy !== undefined ? `${Math.round(sm.mean_goal_accuracy * 100)}%` : "—" })),
         h("span", {}, "Mean time: ", h("strong", { text: sm.mean_time_s !== null ? `${sm.mean_time_s.toFixed(1)} s` : "—" })),
-        h("span", {}, "Voice cmds: ", h("strong", { text: String(sm.total_commands) })),
+        h("span", {}, "Latency: ", h("strong", { text: sm.mean_latency_ms !== null && sm.mean_latency_ms !== undefined ? `${sm.mean_latency_ms.toFixed(0)} ms` : "—" })),
+        h("span", {}, "Cmds: ", h("strong", { text: String(sm.total_commands) })),
         h("span", {}, "Undos: ", h("strong", { text: String(sm.total_undos) })),
         h("span", {}, "Stops: ", h("strong", { text: String(sm.total_stops) })),
-        h("span", {}, "Wrong-obj edits: ", h("strong", { text: String(sm.total_wrong_edits) }))));
+        h("span", {}, "Errors: ", h("strong", { text: String(sm.total_errors ?? sm.total_wrong_edits) })),
+        h("span", {}, "Gaze fb: ", h("strong", { text: String(sm.total_gaze_fallbacks || 0) }))));
     }
   });
   syncStudyTimer();
@@ -1128,17 +1487,33 @@ function renderVoice() {
     const [led, defaultWord] = VOICE_WORDS[v.state] || VOICE_WORDS.off;
     const key = v.key || S.state?.platform?.talk_key || "⌥ Space";
     const vr = v.vr ?? S.state?.settings?.voice_host === "unity_vr";
+    const handsFree = v.hands_free ?? (vr || S.state?.settings?.hands_free !== false);
+    const muted = Boolean(v.muted);
     const hostName = vr ? "Unity VR" : v.host === "unity" ? "Unity" : "Blender";
-    const word = v.state === "editing" ? `Working in ${hostName}…` : defaultWord;
-    $("voice-note").textContent = appMode() === "test_2d"
-      ? `2D Testing (Unity Desktop): look or point in Unity SceneView, hold ${key}, speak the task edit, and let go.`
-      : appMode() === "test_3d"
-        ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, hold B or Y, speak, and let go. Edits stay saved in Unity."
-        : vr
-          ? "Press Play in Unity and put the headset on. Look where you mean, hold B or Y on a controller, say what you want, and let go. Edits made while playing are kept."
-          : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
+    const word = v.state === "editing" ? `Working in ${hostName}…` : muted && v.state === "ready" ? "Listening paused" : defaultWord;
+    if (handsFree) {
+      $("voice-note").textContent = appMode() === "test_2d"
+        ? "2D Testing (Unity Desktop): look or point in Unity SceneView and just speak naturally — no button needed."
+        : appMode() === "test_3d"
+          ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, and just speak naturally. No controller button needed. Edits stay saved in Unity."
+          : vr
+            ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally — no controller button needed. Edits made while playing are kept."
+            : `Hands-free in ${hostName}: just speak naturally — no button needed. GazeVoice ignores chatter and sends real commands automatically.`;
+    } else {
+      $("voice-note").textContent = appMode() === "test_2d"
+        ? `2D Testing (Unity Desktop): look or point in Unity SceneView, hold ${key}, speak the task edit, and let go.`
+        : appMode() === "test_3d"
+          ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, and just speak naturally. Edits stay saved in Unity."
+          : vr
+            ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally. Edits made while playing are kept."
+            : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
+    }
     let reason = v.reason;
-    if (!reason && v.state === "ready") reason = `Hold ${key} in ${hostName}, speak, and let go.`;
+    if (!reason && v.state === "ready") {
+      reason = handsFree
+        ? (muted ? "Listening is paused. Click Resume listening when ready." : `Hands-free is active in ${hostName} — just speak naturally.`)
+        : `Hold ${key} in ${hostName}, speak, and let go.`;
+    }
     if (!reason && v.state === "off") reason = `Turn voice on to start talking to ${hostName}.`;
     if (v.state === "ready" && (v.host_connected ?? v.blender_connected) === false) reason = `${hostName} isn't connected. Voice picks up again when it's back.`;
 
@@ -1161,7 +1536,7 @@ function renderVoice() {
       }
     } else {
       keys.append(
-        talkKey(),
+        handsFree ? muteKey(v) : talkKey(),
         h("button", { class: "key", type: "button", "data-focus-key": "voice-undo", onclick: () => voicePost("undo") }, "Undo last"),
         h("button", { class: "key", type: "button", "data-focus-key": "voice-stop", onclick: () => voicePost("stop") }, "Stop voice"));
     }
@@ -1222,7 +1597,9 @@ function renderVoice() {
 
     const recent = v.recent || [];
     box.append(commandList(recent, on
-      ? `Nothing yet. Hold ${key} in ${hostName} and say something like “make this twice as tall”.`
+      ? (handsFree
+        ? `Nothing yet. Just speak naturally in ${hostName}, for example “make this twice as tall”.`
+        : `Nothing yet. Hold ${key} in ${hostName} and say something like “make this twice as tall”.`)
       : "Commands you speak show up here: what was heard, what was understood, and what changed."));
   });
 }
@@ -1260,6 +1637,7 @@ function privacyNote(v) {
   const camera = v.gaze && v.gaze.live && v.gaze.source === "camera";
   let note = `${camera ? "The mic and camera are" : "The mic is"} open while voice is on. Audio and command records are saved in the app's local logs folder.`;
   if (Object.values(sources).includes("codex") || v.brain === "codex") note += " Codex keeps its own history of them.";
+  if (Object.values(sources).includes("gemini") || v.brain === "gemini") note += " Antigravity CLI keeps local session history under ~/.gemini/antigravity-cli.";
   if (providers.length) note += ` Your commands and scene details go to ${providers.join(" and ")}.`;
   return note;
 }
@@ -1398,7 +1776,7 @@ function showPicture(item, openerKey) {
 }
 
 function commandRow(r) {
-  const led = { done: "live", failed: "fault", stopped: "off" }[r.stage] || "busy";
+  const led = { done: "live", failed: "fault", stopped: "off" }[r.stage] || (r.stage === "ignored" ? "off" : "busy");
   let understood = (r.kind === "ignore" ? `Not a ${["unity", "unity_vr"].includes(voice().host) ? "Unity" : "Blender"} command` : KIND_WORDS[r.kind])
     || r.refined || r.heard || STAGE_WORDS[r.stage] || "…";
   if (r.kind === "command" && r.refined) understood = r.refined;
@@ -1410,6 +1788,8 @@ function commandRow(r) {
     result = `✗ ${r.error}`;
   } else if (r.stage === "stopped") {
     result = `■ ${r.reply || "Stopped."}`;
+  } else if (r.stage === "ignored") {
+    result = "○ Ignored — not an editor command";
   } else if (r.stage === "done") {
     tone = "ok";
     result = r.reply ? `✓ ${r.reply}` : "✓ Done";
@@ -1440,6 +1820,20 @@ function commandRow(r) {
     h("div", { class: "cmd-meta" },
       h("span", { text: meta }),
       editedBy ? h("span", { class: "cmd-model", text: editedBy }) : null));
+}
+
+function muteKey(v) {
+  const muted = Boolean(v.muted);
+  const led = muted ? "standby" : v.state === "listening" ? "rec" : "live";
+  return h("button", {
+    class: "key key-talk",
+    type: "button",
+    "data-focus-key": "voice-mute",
+    "aria-pressed": String(muted),
+    title: muted ? "Resume hands-free listening" : "Pause hands-free listening",
+    onclick: () => voicePost("mute", { muted: !muted }),
+  }, h("span", { class: "led", "data-led": led, "aria-hidden": "true" }),
+  muted ? "Resume listening" : "Pause listening");
 }
 
 function talkKey() {
@@ -1520,6 +1914,8 @@ async function voicePost(name, body) {
     S.voice = { ...voice(), missing: response.data.missing };
   } else if (!response.ok) {
     S.voiceError = (response.data && response.data.error) || `That didn't work (HTTP ${response.status}).`;
+  } else if (name === "mute" && response.data) {
+    S.voice = { ...voice(), ...response.data };
   } else if (name === "stop" && response.data) {
     S.voice = { ...response.data, missing: [] };
     refresh();
@@ -1577,13 +1973,23 @@ function renderRouting() {
     hostLockNote,
     ...(S.state?.speech_engine?.key === "faster-whisper" ? [] :
       [routeRow("Speech engine", "stt_engine", settings.stt_engine, [["parakeet", "Parakeet"], ["whisper", "Whisper"]])]),
+    routeRow("Voice language", "stt_language", settings.stt_language || "auto",
+      [["auto", "Bilingual (EN + 中文)"], ["en", "English"], ["zh", "中文 (Chinese)"]]),
+    ...(settings.stt_engine === "parakeet" && (settings.stt_language || "auto") !== "en" && S.state?.speech_engine?.key !== "faster-whisper"
+      ? [h("p", { class: "route-note", "data-tone": "warn", text: "Parakeet is English-only. Switch Speech engine to Whisper for Chinese + English bilingual support." })]
+      : []),
+    ...(settings.voice_host === "unity_vr" || mode === "test_3d"
+      ? [h("div", { class: "route-row" },
+        h("span", { class: "route-label", text: "Voice input" }),
+        h("span", { class: "route-locked", text: "Hands-free (always on · no button needed)" }))]
+      : [routeRow("Voice input", "hands_free", settings.hands_free !== false, [[true, "Hands-free (auto)"], [false, "Hold to talk"]])]),
     ...(settings.voice_host === "unity" || settings.voice_host === "unity_vr" ? unityMcpRows(settings) : []),
     inputRow(settings.mic_device),
     ...(mode === "test_2d" ? [cameraRow(settings.camera_device)] : []),
     ...gazeSection,
     stepRow("editor", settings),
     stepRow("refiner", settings),
-    h("p", { class: "route-note", text: "Auto uses Claude Code when it's logged in, otherwise Codex. More thinking can make big builds better, but each command takes longer." }),
+    h("p", { class: "route-note", text: "Auto uses Claude Code, Codex or Gemini (Antigravity) when logged in. More thinking can make big builds better, but each command takes longer." }),
     h("p", { class: "route-note", id: "route-note" }));
 }
 
@@ -1591,7 +1997,7 @@ function gazeRows(settings) {
   return [
     routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off"], ["shadow", "Watch only"], ["on", "On"]]),
     routeRow("Gaze source", "gaze_source", settings.gaze_source, [["camera", "Camera"], ["mouse", "Mouse"]]),
-    h("p", { class: "route-note", text: "Gaze tells the editor what you were looking at when you say this, that or there. Watch only records it and compares it with your selection, but changes nothing. Mouse uses the pointer over the active 3D viewport, with an indicator in Unity. Hold the key to speak about that spot. Camera uses the Gaze unit in the rack: it has to be installed and calibrated, and until then voice uses your selection. The camera is only on while voice is on, or while you calibrate or test it, and no picture from the camera is kept." }),
+    h("p", { class: "route-note", text: "Gaze tells the editor what you were looking at when you say this, that or there. Watch only records it and compares it with your selection, but changes nothing. Mouse uses the pointer over the active 3D viewport, with an indicator in Unity. Just speak about that spot. Camera uses the Gaze unit in the rack: it has to be installed and calibrated, and until then voice uses your selection. The camera is only on while voice is on, or while you calibrate or test it, and no picture from the camera is kept." }),
     ...(settings.voice_host === "blender" ? [routeRow("Pictures · each unnamed target uses a little of your plan", "gaze_pictures", settings.gaze_pictures === true,
       [[false, "Off"], [true, "On"]]),
     h("p", { class: "route-note", text: "When gaze is On and you look at a big part of a model that has nothing to name it, a picture of just that spot in Blender's viewport (never your camera) goes to a short-lived Claude Code process, which says in a few words what it shows. Only those words reach the editor. Pictures stay off until you turn them on here and press Check pictures get cleaned up on the Gaze unit; a new Claude Code version needs the check again. GazeVoice never saves a picture. Claude Code gets it for one reply, and the check looks for any copy left behind. Anthropic keeps what's sent under your account's terms. The dashboard keeps the last 20 pictures in memory so you can see what the AI was shown, and drops them when it stops." })] : []),
@@ -1657,15 +2063,20 @@ function stepRow(step, settings) {
   const source = settings[`${step}_source`];
   const saved = new Set((settings.providers || []).map((p) => p.id));
   const providers = components().filter((c) => c.provider && saved.has(c.id));
-  const sources = [["auto", "Auto"], ["claude", "Claude Code"], ["codex", "Codex"],
+  const sources = [["auto", "Auto"], ["claude", "Claude Code"], ["codex", "Codex"], ["gemini", "Gemini (Antigravity)"],
     ...providers.map((c) => [c.id, c.provider.has_key ? c.name : `${c.name} · add a key in the rack`])];
   const resolved = S.state && S.state.sources ? S.state.sources[step] : null;
   const provider = providers.find((c) => c.id === source);
   let menus;
   if (provider) {
     menus = providerMenus(step, provider, settings);
-  } else if (resolved === "codex") {
+  } else if (source === "codex" || resolved === "codex") {
     menus = [h("p", { class: "route-note", text: "Codex uses the model and reasoning level set in its own config." })];
+  } else if (source === "gemini" || resolved === "gemini") {
+    menus = [
+      menu(`${step}_gemini_model`, GEMINI_MODELS, `${role} model`, settings[`${step}_gemini_model`]),
+      h("p", { class: "route-note", text: "Uses your Antigravity Google subscription login (no API key)." }),
+    ];
   } else {
     menus = [h("div", { class: "route-pair" },
       menu(`${step}_model`, CLAUDE_MODELS, `${role} model`, settings[`${step}_model`]),

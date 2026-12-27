@@ -408,9 +408,9 @@ def gen_oak_wood(size: int = 512) -> None:
 
 def gen_walnut_wood(size: int = 512) -> None:
     rng = np.random.default_rng(303)
-    base = hex_to_arr("#5C3E2A")
-    light = hex_to_arr("#7E573D")
-    dark = hex_to_arr("#2B1A11")
+    base = hex_to_arr("#78533A")
+    light = hex_to_arr("#9C7252")
+    dark = hex_to_arr("#4A3121")
 
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
 
@@ -1925,7 +1925,7 @@ def gen_sign_w0_welcome() -> None:
             "#355E6B",
             [
                 "Move mouse to look at object",
-                "Hold Option + Space to speak",
+                "Just speak naturally (hands-free)",
                 "Keys 0–4 jump between rooms",
                 "Right-drag + WASD to walk",
             ],
@@ -1935,7 +1935,7 @@ def gen_sign_w0_welcome() -> None:
             "#4C7560",
             [
                 "Look at object in headset",
-                "Hold B or Y button to speak",
+                "Just speak naturally (hands-free)",
                 "Thumbstick / teleport to move",
                 "Edits persist after Play stops",
             ],
@@ -2001,8 +2001,8 @@ def gen_sign_w0_task() -> None:
     left = 96
     steps = [
         ("1", "Look at any practice object on the plinth (Sphere, Sculpture, or Bowl)."),
-        ("2", 'Hold Talk and say: "Make this blue."'),
-        ("3", 'Hold Talk and say: "Undo" to restore it.'),
+        ("2", 'Speak naturally: "Make this blue."'),
+        ("3", 'Speak naturally: "Undo" to restore it.'),
         ("4", "Walk out into the courtyard toward your first assigned room."),
     ]
 
@@ -2084,7 +2084,7 @@ def gen_sign_t1_task() -> None:
 
     s.draw_text(
         (left, 908),
-        "Tip: Aim your gaze directly at the center vase before holding Talk.",
+        "Tip: Look directly at the center vase as you speak.",
         "medium",
         26,
         PALETTE["slate"],
@@ -2430,6 +2430,128 @@ def gen_sign_courtyard_map() -> None:
 # Entry Point
 # ---------------------------------------------------------------------------
 
+def save_gray(arr: np.ndarray, path: Path) -> None:
+    if arr.dtype != np.uint8:
+        arr = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(arr, mode="L").save(path, format="PNG", optimize=True)
+
+
+def normal_to_ao(normal_u8: np.ndarray, strength: float = 1.0, floor: float = 0.42) -> np.ndarray:
+    """Derive seamless cavity AO directly from a tangent-space normal map via multi-scale divergence."""
+    n = normal_u8.astype(np.float32) / 255.0 * 2.0 - 1.0
+    nx, ny = n[..., 0], n[..., 1]
+
+    # Periodic divergence: concave crevices show converging normals (positive div -> dark AO).
+    ao = np.ones_like(nx)
+    for step, weight in ((1, 0.35), (2, 0.40), (4, 0.25)):
+        dnx = (np.roll(nx, -step, axis=1) - np.roll(nx, step, axis=1)) * 0.5
+        dny = (np.roll(ny, step, axis=0) - np.roll(ny, -step, axis=0)) * 0.5
+        cavity = np.clip(-(dnx + dny), 0.0, 1.5)
+        ao -= cavity * weight * strength
+
+    # Soft periodic smoothing using FFT or wrapped box blur
+    pad = 8
+    padded = np.pad(np.clip(ao, floor, 1.0), pad, mode="wrap")
+    blurred = np.asarray(
+        Image.fromarray(np.clip(padded * 255.0, 0, 255).astype(np.uint8), mode="L").filter(
+            ImageFilter.GaussianBlur(radius=1.4)
+        ),
+        dtype=np.float32,
+    ) / 255.0
+    ao_smooth = blurred[pad:-pad, pad:-pad]
+    return np.clip(0.55 * np.clip(ao, floor, 1.0) + 0.45 * ao_smooth, floor, 1.0)
+
+
+def gen_ao_and_imperfection_maps(size: int = 512) -> None:
+    """Generate pixel-aligned crevice AO maps, micro-imperfection detail maps, brushed metal, and ceramic glaze."""
+    ao_specs = [
+        ("Plaster", 0.55, 0.68),
+        ("OakWood", 0.90, 0.52),
+        ("WalnutWood", 0.85, 0.56),
+        ("Travertine", 0.95, 0.48),
+        ("Boucle", 1.05, 0.48),
+        ("WoolRug", 1.10, 0.46),
+        ("CourtyardPaver", 1.15, 0.40),
+        ("GravelApron", 1.10, 0.42),
+        ("TreeBark", 1.25, 0.36),
+    ]
+    for base, strength, floor in ao_specs:
+        npath = TEX_DIR / f"{base}_Normal.png"
+        if not npath.exists():
+            continue
+        normal_u8 = np.asarray(Image.open(npath).convert("RGB"), dtype=np.uint8)
+        ao = normal_to_ao(normal_u8, strength=strength, floor=floor)
+        save_gray(ao, TEX_DIR / f"{base}_AO.png")
+
+    # Neutral mid-gray micro-imperfection detail albedo (dust/patina/subtle wear; 0.5 = neutral in URP detail multiply)
+    rng = np.random.default_rng(9090)
+    patina = periodic_fbm(size, 6, 6, octaves=4, persistence=0.55, rng=rng)
+    smudge = periodic_fbm(size, 18, 18, octaves=3, persistence=0.58, rng=rng)
+    speck = rng.normal(0.0, 0.018, size=(size, size)).astype(np.float32)
+    detail_luma = np.clip(0.50 + (patina - 0.5) * 0.08 + (smudge - 0.5) * 0.06 + speck, 0.38, 0.62)
+    detail_rgb = np.stack([detail_luma, detail_luma * 0.996, detail_luma * 0.988], axis=-1)
+    save_rgb(detail_rgb, TEX_DIR / "Imperfection_Detail_Albedo.png")
+
+    # Micro-scratches, faint hairline plaster fissures & mineral pin-pits for _DetailNormalMap
+    h_imp = 0.50 + (patina - 0.5) * 0.08 + (smudge - 0.5) * 0.12
+    scratch_img = Image.fromarray(np.clip(h_imp * 255.0, 0, 255).astype(np.uint8), mode="L")
+    sdraw = ImageDraw.Draw(scratch_img)
+    for _ in range(180):
+        x0 = float(rng.uniform(0, size))
+        y0 = float(rng.uniform(0, size))
+        ang = float(rng.uniform(0.0, math.tau))
+        ln = float(rng.uniform(14.0, 72.0))
+        x1 = x0 + math.cos(ang) * ln
+        y1 = y0 + math.sin(ang) * ln
+        shade = int(rng.uniform(96, 122))
+        for ox in (-size, 0, size):
+            for oy in (-size, 0, size):
+                sdraw.line([(x0 + ox, y0 + oy), (x1 + ox, y1 + oy)], fill=shade, width=1)
+    # 12 faint organic hairline fissures
+    for _ in range(12):
+        cx = float(rng.uniform(0, size))
+        cy = float(rng.uniform(0, size))
+        ang = float(rng.uniform(0.0, math.tau))
+        pts = [(cx, cy)]
+        for _ in range(9):
+            ang += float(rng.uniform(-0.45, 0.45))
+            cx += math.cos(ang) * float(rng.uniform(10.0, 24.0))
+            cy += math.sin(ang) * float(rng.uniform(10.0, 24.0))
+            pts.append((cx, cy))
+        for ox in (-size, 0, size):
+            for oy in (-size, 0, size):
+                sdraw.line([(px + ox, py + oy) for px, py in pts], fill=104, width=1)
+    h_imp_arr = np.asarray(scratch_img, dtype=np.float32) / 255.0
+    pits = periodic_value_noise(size, size, 96, 96, rng)
+    h_imp_arr -= smoothstep(0.90, 0.99, pits) * 0.16
+    save_rgb(height_to_normal(h_imp_arr, strength=1.9), TEX_DIR / "Imperfection_Detail_Normal.png")
+
+    # Anisotropic brushed metal (for DarkBronze & SoftBrass)
+    brushed = periodic_fbm(size, 6, 128, octaves=4, persistence=0.62, rng=rng)
+    wear = periodic_fbm(size, 12, 12, octaves=3, persistence=0.52, rng=rng)
+    metal_h = 0.50 + 0.34 * (brushed - 0.5) + 0.14 * (wear - 0.5)
+    save_rgb(height_to_normal(metal_h, strength=1.45), TEX_DIR / "Metal_Brushed_Normal.png")
+    metal_smooth = np.clip(0.56 + 0.24 * (brushed - 0.5) - 0.16 * (1.0 - wear), 0.34, 0.78)
+    save_metallic_smoothness(metal_smooth, TEX_DIR / "Metal_Brushed_MetallicSmoothness.png", metallic_01=0.90)
+
+    # Handmade stoneware ceramic glaze (subtle kiln speckles & gentle sheen variation)
+    glaze = periodic_fbm(size, 10, 10, octaves=4, persistence=0.50, rng=rng)
+    speckles = periodic_value_noise(size, size, 128, 128, rng)
+    spec_mask = smoothstep(0.94, 0.995, speckles)
+    ceramic_h = 0.60 + 0.12 * (glaze - 0.5) - 0.22 * spec_mask
+    save_rgb(height_to_normal(ceramic_h, strength=1.1), TEX_DIR / "Ceramic_Glaze_Normal.png")
+    ceramic_smooth = np.clip(0.76 + 0.16 * (glaze - 0.5) - 0.35 * spec_mask, 0.32, 0.92)
+    save_metallic_smoothness(ceramic_smooth, TEX_DIR / "Ceramic_Glaze_MetallicSmoothness.png", metallic_01=0.02)
+
+    # Matte wool/bouclé fiber micro-smoothness
+    for name, lo, hi in (("Boucle", 0.05, 0.16), ("WoolRug", 0.03, 0.12)):
+        ao_path = TEX_DIR / f"{name}_AO.png"
+        if ao_path.exists():
+            ao_arr = np.asarray(Image.open(ao_path).convert("L"), dtype=np.float32) / 255.0
+            smooth = np.clip(lo + (hi - lo) * ao_arr, 0.02, 0.20)
+            save_metallic_smoothness(smooth, TEX_DIR / f"{name}_MetallicSmoothness.png", metallic_01=0.0)
+
+
 def main() -> None:
     TEX_DIR.mkdir(parents=True, exist_ok=True)
     SIGN_DIR.mkdir(parents=True, exist_ok=True)
@@ -2454,6 +2576,9 @@ def main() -> None:
     gen_falling_leaf(256)
     gen_dust_mote_sprite(128)
     gen_light_shaft_sprite(256, 512)
+
+    print("Generating ambient occlusion & surface imperfection maps...")
+    gen_ao_and_imperfection_maps(512)
 
     print("Generating 768x1024 minimalist Nordic/Bauhaus art canvases...")
     gen_art_canvases()

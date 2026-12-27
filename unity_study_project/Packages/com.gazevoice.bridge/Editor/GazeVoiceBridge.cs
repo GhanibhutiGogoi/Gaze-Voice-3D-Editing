@@ -20,7 +20,7 @@ using UnityEngine;
 internal static class GazeVoiceBridge
 {
     internal const int Port = 9878;
-    internal const string Version = "0.3.5";
+    internal const string Version = "0.3.7";
     const int MaxLine = 1024 * 1024;  // scripts and C# snippets arrive as one line
     const int MaxConsoleLines = 300;
     const int ShotWidth = 1280, ShotHeight = 720;
@@ -61,6 +61,8 @@ internal static class GazeVoiceBridge
     static DateTime lastPoll = DateTime.MinValue;
     static UnityEditor.PackageManager.Requests.AddRequest packageRequest;
     static bool voiceVr;
+    static bool voiceListening;
+    static bool voiceHandsFree;
     // Set by the VR assembly when it loads: it answers the vr_ commands and keeps edits made in Play mode.
     internal static Func<JObject, object> VrRequest;
     internal static Action EditBegan, EditEnded;
@@ -92,6 +94,8 @@ internal static class GazeVoiceBridge
         public string name;
         public JObject arguments;
         public bool? vr;
+        public bool? listening;
+        public bool? hands_free;
     }
 
     static GazeVoiceBridge()
@@ -140,6 +144,7 @@ internal static class GazeVoiceBridge
     static void StopListener()
     {
         GazeVoiceGaze.Clear();
+        GazeVoiceMove.Stop();
         try { listener?.Stop(); } catch { }
         listener = null;
         retryListenAt = DateTime.MinValue;
@@ -214,6 +219,7 @@ internal static class GazeVoiceBridge
             packageRequest = null;
         }
         GazeVoiceGaze.Tick();
+        GazeVoiceMove.Tick();
         while (MainThread.TryDequeue(out var work)) work();
         while (Requests.TryDequeue(out var pending))
         {
@@ -489,6 +495,8 @@ internal static class GazeVoiceBridge
             case "poll":
                 lastPoll = DateTime.UtcNow;
                 voiceVr = request.vr ?? false;
+                voiceListening = request.listening ?? false;
+                voiceHandsFree = request.hands_free ?? false;
                 var events = new List<Dictionary<string, object>>();
                 if (!request.ack.HasValue)
                 {
@@ -541,6 +549,8 @@ internal static class GazeVoiceBridge
                 Undo.PerformRedo();
                 EditEnded?.Invoke();
                 return new { ok = true };
+            case "walk_stop":
+                return GazeVoiceMove.Stop();
             default:
                 return new { ok = false, error = "unknown command" };
         }
@@ -550,6 +560,7 @@ internal static class GazeVoiceBridge
     {
         try
         {
+            if (name == "walk_to") return GazeVoiceMove.WalkTo(args);
             if (name == "write_script") return WriteScript(args);
             if (name == "read_console") return ReadConsole(args);
             if (name == "capture_scene_view") return CaptureSceneView();
@@ -742,6 +753,8 @@ internal static class GazeVoiceBridge
 
     internal static bool VoiceIsOn => (DateTime.UtcNow - lastPoll).TotalSeconds < VoiceOnSeconds;
     internal static bool VoiceInVr => VoiceIsOn && voiceVr;
+    internal static bool VoiceListening => VoiceIsOn && voiceListening;
+    internal static bool VoiceHandsFree => VoiceIsOn && voiceHandsFree;
 
     static string TalkKey()
     {
@@ -822,6 +835,7 @@ internal static class GazeVoiceTalkKey
 #endif
     static void Talk(UnityEditor.ShortcutManagement.ShortcutArguments args)
     {
+        if (GazeVoiceBridge.VoiceHandsFree) return;
         if (args.stage == UnityEditor.ShortcutManagement.ShortcutStage.Begin)
         {
             if (!GazeVoiceBridge.VoiceIsOn)

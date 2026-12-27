@@ -423,7 +423,8 @@ internal static class GazeVoiceGaze
                 float size = source == "mouse" ? 32 : 90;
                 GUI.DrawTexture(new Rect(p.x - size / 2, p.y - size / 2, size, size), bubble);
                 string label = source == "mouse" ? "Mouse focus · " + hoverName : "Camera gaze";
-                GUI.Label(new Rect(p.x + size / 2, p.y, 240, 22), label, EditorStyles.helpBox);
+                if (GazeVoiceBridge.VoiceListening) label = "\u25cf Listening · " + label;
+                GUI.Label(new Rect(p.x + size / 2, p.y, 260, 22), label, EditorStyles.helpBox);
             }
             foreach (var item in marks)
             {

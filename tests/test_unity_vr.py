@@ -165,13 +165,14 @@ class VRBridge(FakeBridge):
         super().__init__()
         self.vr, self.samples, self.asked = vr, list(samples), []
         self.selected = []
+        self.walk_stopped = False
 
     def request(self, req, timeout=None):
         if self.down:
             raise ConnectionRefusedError("Unity is closed")
         if req["cmd"] == "ping":
             self.calls.append("ping")
-            return {"ok": True, "bridge": "0.3.5", "key": "Ctrl+Alt+Space", "gaze": True, "vr": self.vr}
+            return {"ok": True, "bridge": "0.3.7", "key": "Ctrl+Alt+Space", "gaze": True, "vr": self.vr}
         if req["cmd"] == "vr_gaze":
             self.calls.append("vr_gaze")
             self.asked.append(dict(req))
@@ -180,6 +181,9 @@ class VRBridge(FakeBridge):
         if req["cmd"] == "gaze_validate":
             self.calls.append("gaze_validate")
             return {"ok": True}
+        if req["cmd"] == "walk_stop":
+            self.calls.append("walk_stop")
+            return {"ok": True, "stopped": self.walk_stopped}
         return super().request(req, timeout)
 
 
@@ -246,13 +250,19 @@ class VRVoiceTest(VoiceTestBase):
         self.assertEqual(record["stage"], "done")
         self.assertTrue(any("Couldn't tell where you looked" in text for text, _ in self.bridge.statuses))
 
-    def test_a_controller_button_is_the_talk_key_and_unity_hears_voice_is_in_vr(self):
+    def test_vr_is_hands_free_and_unity_receives_listening_state(self):
         self.build(host="unity", vr=True, gaze_mode="on").start()
         self.assertEqual(self.service.key, VR_KEY)
         self.assertTrue(self.service.snapshot()["vr"])
-        self.assertIn(f"hold {VR_KEY} to talk", self.bridge.statuses[-1][0])
+        self.assertTrue(self.service.snapshot()["hands_free"])
+        status_text = self.bridge.statuses[-1][0]
+        self.assertIn("Hands-free", status_text)
+        self.assertNotIn("B or Y", status_text)
         wait_for(lambda: self.bridge.polls)
-        self.assertTrue(self.bridge.polls[-1]["vr"])
+        poll = self.bridge.polls[-1]
+        self.assertTrue(poll["vr"])
+        self.assertTrue(poll["hands_free"])
+        self.assertIn("listening", poll)
 
     def test_a_project_that_cant_play_to_a_headset_is_refused(self):
         self.bridge.vr = False
@@ -261,10 +271,50 @@ class VRVoiceTest(VoiceTestBase):
             self.service.start()
         self.assertEqual(str(caught.exception), NO_VR)
 
+    def test_walk_there_passes_gaze_floor_point_without_undo_push(self):
+        walk_words = [
+            {"text": "i", "start": 0.1, "end": 0.2},
+            {"text": "want", "start": 0.2, "end": 0.35},
+            {"text": "to", "start": 0.35, "end": 0.45},
+            {"text": "walk", "start": 0.45, "end": 0.7},
+            {"text": "there", "start": 0.7, "end": 1.0},
+        ]
+        self.stt = FakeStt(["I want to walk there"], words=walk_words)
+        self.refiner = FakeSession([TurnResult(json.dumps({"kind": "command", "title": "Walk there", "text": "Walk there."}), False)])
+        self.editor = FakeSession([TurnResult("Walking there.", False, ["walk_to"])])
+        record = self.run_vr()
+        self.assertEqual(record["stage"], "done", record["error"])
+        self.assertIn('placement point (2.00, 0.10, 5.00) on Terrain', self.editor.sent[0])
+        from gazevoice.voice.service import changes_scene
+        self.assertFalse(changes_scene(["walk_to"]))
+
+    def test_stop_in_unity_stops_active_walk(self):
+        self.bridge.walk_stopped = True
+        self.stt = FakeStt(["stop"])
+        record = self.run_vr()
+        self.assertIn("walk_stop", self.bridge.calls)
+        self.assertEqual(record["stage"], "done")
+        self.assertEqual(record["reply"], "Stopped.")
+
+    def test_unity_mcp_lists_and_forwards_walk_to(self):
+        from gazevoice import unity_mcp
+
+        listed = unity_mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        tool_names = [t["name"] for t in listed["result"]["tools"]]
+        self.assertIn("walk_to", tool_names)
+
+        with patch.object(unity_mcp, "call_unity", return_value={"ok": True, "mode": "vr", "distance": 3.2}) as call:
+            res = unity_mcp.handle({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "walk_to", "arguments": {"position": [1.0, 0.0, 4.0]}},
+            })
+        call.assert_called_once_with("walk_to", {"position": [1.0, 0.0, 4.0]})
+        self.assertFalse(res["result"]["isError"])
+
 
 class HeadsetUnitTest(unittest.TestCase):
     STATUS = {"ok": True, "xr": True, "loaders": ["Open XR Loader"], "playing": False, "active": False,
-              "key": "B or Y", "eye_feature": True, "eye_runtime": None, "eyes": False,
+              "key": "hands-free", "hands_free": True, "eye_feature": True, "eye_runtime": None, "eyes": False,
               "scene": "Assets/Scenes/GazeVoice VR.unity", "vr_scene": "Assets/Scenes/GazeVoice VR.unity"}
 
     def setUp(self):
@@ -298,6 +348,8 @@ class HeadsetUnitTest(unittest.TestCase):
         state = self.check(playing=True, active=True, eye_runtime=True, eyes=True)
         self.assertIn("Eyes", state.detail("Gaze"))
         self.assertIn("where you look", state.summary)
+        self.assertNotIn("B or Y", state.summary)
+        self.assertNotIn("B or Y", self.check().summary)
 
     def test_eye_gaze_turned_off_in_the_project(self):
         self.assertEqual(self.check(eye_feature=False).detail("Gaze"), NO_EYE_FEATURE)

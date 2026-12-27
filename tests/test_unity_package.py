@@ -109,6 +109,54 @@ class PackageTest(unittest.TestCase):
     def test_it_never_listens_in_batch_mode(self):
         self.assertIn("Application.isBatchMode", SOURCE.read_text(encoding="utf-8"))
 
+    def test_vr_script_is_hands_free_without_controller_ptt(self):
+        vr_path = PACKAGE_DIR / "Editor" / "VR" / "GazeVoiceVR.cs"
+        vr_src = vr_path.read_text(encoding="utf-8")
+        pattern = r'//[^\n]*|/\*.*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
+        vr_code = re.sub(pattern, " ", vr_src, flags=re.DOTALL)
+        for opening, closing in ("{}", "()", "[]"):
+            self.assertEqual(vr_code.count(opening), vr_code.count(closing), opening + closing)
+        for removed in ("secondaryButton", "TalkButtons", "PushTalkEvent"):
+            self.assertNotIn(removed, vr_src)
+        self.assertIn("GazeVoiceBridge.VoiceListening", vr_src)
+        self.assertIn("GazeVoiceBridge.VoiceInVr", vr_src)
+
+    def test_move_script_balances_brackets_and_never_records_undo(self):
+        move_path = PACKAGE_DIR / "Editor" / "GazeVoiceMove.cs"
+        self.assertTrue(move_path.is_file())
+        move_src = move_path.read_text(encoding="utf-8")
+        pattern = r'//[^\n]*|/\*.*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
+        move_code = re.sub(pattern, " ", move_src, flags=re.DOTALL)
+        for opening, closing in ("{}", "()", "[]"):
+            self.assertEqual(move_code.count(opening), move_code.count(closing), opening + closing)
+        self.assertIn("internal static object WalkTo(", move_src)
+        self.assertIn("internal static object Stop()", move_src)
+        self.assertIn("internal static void Tick()", move_src)
+        self.assertNotIn("Undo.RecordObject", move_src)
+        self.assertNotIn("Unity.XR.CoreUtils", move_src)
+
+        bridge_src = SOURCE.read_text(encoding="utf-8")
+        self.assertIn('"walk_to"', bridge_src)
+        self.assertIn('"walk_stop"', bridge_src)
+        self.assertIn("GazeVoiceMove.Tick();", bridge_src)
+
+    def test_study_project_bridge_is_current(self):
+        from gazevoice.unity_install import bridge_current
+
+        project = Path(__file__).resolve().parents[1] / "unity_study_project"
+        if project.is_dir():
+            self.assertTrue(bridge_current(project))
+
+    def test_prompts_cover_hands_free_voice_movement(self):
+        refiner = UNITY_REFINER_PROMPT.read_text(encoding="utf-8")
+        editor = UNITY_EDITOR_PROMPT.read_text(encoding="utf-8")
+        self.assertIn("Movement & navigation", refiner)
+        self.assertIn("I want to walk there", refiner)
+        self.assertIn("我想走到那里", refiner)
+        self.assertIn("Movement & Navigation", editor)
+        self.assertIn("walk_to", editor)
+        self.assertIn("turn_degrees", editor)
+
 
 class PromptTest(unittest.TestCase):
     def test_the_editor_prompt_covers_the_tools_and_the_rules(self):

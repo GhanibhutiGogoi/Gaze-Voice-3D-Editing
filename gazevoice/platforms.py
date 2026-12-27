@@ -91,16 +91,28 @@ def command_argv(argv) -> list[str]:
                 return [shutil.which("node") or "node", str(entry), *args[1:]]
             raise OSError(f"Cannot safely launch Windows command shim {resolved}. Install the native executable or npm package with its Node entry point.")
         args[0] = resolved
+    elif args and Path(args[0]).name == args[0] and shutil.which(args[0]) is None:
+        args[0] = find_executable(args[0]) or args[0]
     return args
 
 
 def find_executable(name: str) -> str | None:
     """Resolve installs made after this process inherited its PATH."""
     found = shutil.which(name)
-    if found or not is_windows() or Path(name).name != name:
+    if found or Path(name).name != name:
         return found
-    links = app_data("Microsoft", "WinGet", "Links")
-    return shutil.which(name, path=str(links))
+    if is_windows():
+        extra_dirs = (
+            app_data("Microsoft", "WinGet", "Links"),
+            app_data("agy", "bin"),
+            Path.home() / ".gemini" / "bin",
+        )
+    else:
+        extra_dirs = (
+            Path.home() / ".local" / "bin",
+            Path.home() / ".gemini" / "bin",
+        )
+    return shutil.which(name, path=os.pathsep.join(str(d) for d in extra_dirs))
 
 
 KILL = getattr(signal, "SIGKILL", 9)

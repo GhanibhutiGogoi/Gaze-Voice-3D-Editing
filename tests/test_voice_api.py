@@ -51,6 +51,10 @@ class FakeVoice:
     def ptt(self, state, t=None):
         self.calls.append(("ptt", state))
 
+    def set_muted(self, muted):
+        self.calls.append(("mute", muted))
+        return {"state": self.state, "muted": muted, "recent": []}
+
     def undo(self):
         self.calls.append("undo")
 
@@ -175,12 +179,14 @@ class VoiceApiTest(unittest.TestCase):
         self.assertEqual(self.post("/api/voice/say", {"text": "add a cube"})[0], 202)
         self.assertEqual(self.post("/api/voice/ptt", {"state": "down"})[0], 202)
         self.assertEqual(self.post("/api/voice/ptt", {"state": "sideways"})[0], 400)
+        self.assertEqual(self.post("/api/voice/mute", {"muted": True})[0], 200)
+        self.assertEqual(self.post("/api/voice/mute", {"muted": "yes"})[0], 400)
         self.assertEqual(self.post("/api/voice/undo")[0], 202)
         self.assertEqual(self.post("/api/voice/reset")[0], 202)
         self.assertEqual(self.post("/api/voice/stop")[0], 200)
         self.assertEqual(
             self.voice.calls,
-            ["start", ("say", "add a cube"), ("ptt", "down"), "undo", "reset", "stop"],
+            ["start", ("say", "add a cube"), ("ptt", "down"), ("mute", True), "undo", "reset", "stop"],
         )
         status, snapshot = self.get("/api/voice")
         self.assertEqual((status, snapshot["state"]), (200, "off"))

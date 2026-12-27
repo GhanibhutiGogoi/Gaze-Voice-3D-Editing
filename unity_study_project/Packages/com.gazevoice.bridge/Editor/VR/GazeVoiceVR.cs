@@ -12,14 +12,13 @@ using UnityEngine.XR;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features.Interactions;
 
-// Unity VR: Unity plays the scene to a headset, such as a Meta Quest Pro over Link. While it plays, this listens to the
-// controllers' B and Y buttons for hold-to-talk, follows where the eyes look (or the head, without eye tracking), and
-// shows GazeVoice's status in the headset, where the dashboard can't be seen. Each gaze sample is cast into the scene
-// when it is taken, so what was looked at is still known after the head has moved on.
+// Unity VR: Unity plays the scene to a headset, such as a Meta Quest Pro over Link. While it plays, voice is completely
+// hands-free (no controller button needed), gaze follows where the eyes look (or the head, without eye tracking), and
+// GazeVoice's status and live aim reticle appear in the headset where the dashboard can't be seen. Each gaze sample is
+// cast into the scene when it is taken, so what was looked at is still known after the head has moved on.
 [InitializeOnLoad]
 internal static class GazeVoiceVR
 {
-    internal const string TalkButtons = "B or Y";  // matches TALK_BUTTONS in gazevoice/components/unity_vr.py
     const double SampleSeconds = 1.0 / 45;
     const double KeepSeconds = 120;
     const int MaxReply = 3000;
@@ -30,7 +29,6 @@ internal static class GazeVoiceVR
     const double EyesFresh = 3;
     const int LineChars = 44;
     const string EyeGazeExtension = "XR_EXT_eye_gaze_interaction";
-    const string VoiceOff = "Voice is off. Turn it on in the GazeVoice dashboard.";
 
     struct Sample
     {
@@ -58,7 +56,7 @@ internal static class GazeVoiceVR
     static List<Shape> shapes = new List<Shape>();
     static double lastSample, shapesAt = double.NegativeInfinity, eyesAt = double.NegativeInfinity;
     static double statusAt = double.NegativeInfinity, noticeAt = double.NegativeInfinity;
-    static bool held, talking, swept;
+    static bool swept;
     static readonly System.Reflection.PropertyInfo FailedToStart = typeof(UnityEngine.XR.OpenXR.Features.OpenXRFeature)
         .GetProperty("failedInitialization", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
     static readonly List<Material> Materials = new List<Material>();
@@ -68,6 +66,8 @@ internal static class GazeVoiceVR
     static GameObject hud, dot;
     static TextMesh hudText;
     static Transform hudBack;
+    static MeshRenderer dotRenderer;
+    static Material dotIdleMat, dotActiveMat;
 
     static GazeVoiceVR()
     {
@@ -118,8 +118,6 @@ internal static class GazeVoiceVR
     {
         if (change == PlayModeStateChange.EnteredPlayMode || change == PlayModeStateChange.EnteredEditMode) Strays();
         if (change != PlayModeStateChange.ExitingPlayMode) return;
-        if (talking) GazeVoiceBridge.PushTalkEvent("cancel");
-        talking = held = false;
         Samples.Clear();
         shapes.Clear();
         SubmeshEndsOf.Clear();
@@ -132,7 +130,6 @@ internal static class GazeVoiceVR
         if (!EditorApplication.isPlaying) return;
         try
         {
-            Talk();
             var head = Head();
             var now = Now;
             if (head != null && now - lastSample >= SampleSeconds)
@@ -146,29 +143,6 @@ internal static class GazeVoiceVR
         {
             if (ex.Message != lastError) Debug.LogWarning("GazeVoice VR: " + ex.Message);
             lastError = ex.Message;
-        }
-    }
-
-    // --- hold to talk ---------------------------------------------------------------------------
-
-    static void Talk()
-    {
-        var pressed = false;
-        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Controller, Devices);
-        foreach (var device in Devices)
-            if (device.TryGetFeatureValue(CommonUsages.secondaryButton, out bool down) && down) { pressed = true; break; }
-        if (pressed == held) return;
-        held = pressed;
-        if (pressed)
-        {
-            if (!GazeVoiceBridge.VoiceIsOn) { notice = VoiceOff; noticeAt = Now; return; }
-            talking = true;
-            GazeVoiceBridge.PushTalkEvent("down");
-        }
-        else if (talking)
-        {
-            talking = false;
-            GazeVoiceBridge.PushTalkEvent("up");
         }
     }
 
@@ -412,6 +386,7 @@ internal static class GazeVoiceVR
     static bool Busy(string status)
     {
         return status.StartsWith("Working", StringComparison.Ordinal) || status.StartsWith("Understanding", StringComparison.Ordinal)
+            || status.StartsWith("Transcribing", StringComparison.Ordinal)
             || status.StartsWith("Which one", StringComparison.Ordinal);
     }
 
@@ -421,11 +396,12 @@ internal static class GazeVoiceVR
         if (status != shownStatus) { shownStatus = status; statusAt = now; }
         string line = null;
         var last = Samples.Count > 0 ? Samples[Samples.Count - 1] : default;
-        if (talking) line = "\u25cf Listening\u2026 let go to send." + (last.Hit ? " Aiming at " + Aimed(last) + "." : "")
-                            + (now - eyesAt < EyesFresh ? "" : " (head gaze)");
+        var listening = GazeVoiceBridge.VoiceListening;
+        if (listening) line = "\u25cf Listening\u2026" + (last.Hit ? " Aiming at " + Aimed(last) + "." : "")
+                              + (now - eyesAt < EyesFresh ? "" : " (head gaze)");
         else if (now - noticeAt < StatusSeconds) line = notice;
         else if (GazeVoiceBridge.VoiceInVr && status.Length > 0 && (now - statusAt < StatusSeconds || Busy(status))) line = status;
-        var point = talking && last.Hit && GazeVoiceBridge.VoiceIsOn;
+        var point = GazeVoiceBridge.VoiceInVr && last.Hit;
         if (head == null || (line == null && !point)) { Hide(false); return; }
         Build();
         var eye = head.transform;
@@ -443,8 +419,10 @@ internal static class GazeVoiceVR
         dot.SetActive(point);
         if (point)
         {
+            if (dotRenderer != null) dotRenderer.sharedMaterial = listening ? dotActiveMat : dotIdleMat;
+            var scale = listening ? 0.014f : 0.0085f;
             dot.transform.position = last.Point + last.Normal * 0.004f;
-            dot.transform.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(eye.position, last.Point) * 0.012f, 0.008f, 0.4f);
+            dot.transform.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(eye.position, last.Point) * scale, 0.006f, 0.4f);
         }
     }
 
@@ -522,7 +500,10 @@ internal static class GazeVoiceVR
         hudText.color = Color.white;
         hudBack = Part("Back", hud.transform, BuiltinMesh(PrimitiveType.Quad), Unlit(new Color(0.07f, 0.08f, 0.1f))).transform;
         hudBack.localPosition = new Vector3(0f, 0f, 0.005f);
-        dot = Part("GazeVoice Gaze", null, BuiltinMesh(PrimitiveType.Sphere), Unlit(new Color(0.2f, 0.9f, 0.85f)));
+        dotIdleMat = Unlit(new Color(0.65f, 0.92f, 0.94f));
+        dotActiveMat = Unlit(new Color(0.2f, 0.95f, 0.85f));
+        dot = Part("GazeVoice Gaze", null, BuiltinMesh(PrimitiveType.Sphere), dotIdleMat);
+        dotRenderer = dot.GetComponent<MeshRenderer>();
         hudLine = null;
     }
 
@@ -543,6 +524,8 @@ internal static class GazeVoiceVR
         hud = dot = null;
         hudText = null;
         hudBack = null;
+        dotRenderer = null;
+        dotIdleMat = dotActiveMat = null;
         hudLine = null;
     }
 
@@ -608,7 +591,7 @@ internal static class GazeVoiceVR
         {
             ok = true, xr = true, loaders, playing, active,
             headset = headset ?? (active ? XRSettings.loadedDeviceName : null),
-            controllers, key = TalkButtons,
+            controllers, hands_free = true, key = "hands-free",
             eye_feature = eyeFeature != null && (eyeFeature.enabled || eyeFailed), eye_failed = eyeFailed,
             eye_runtime = active ? OpenXRRuntime.IsExtensionEnabled(EyeGazeExtension) : (bool?)null,
             eyes, gaze = playing ? (eyes ? "eyes" : "head") : null,

@@ -15,16 +15,42 @@ See [the design](docs/superpowers/specs/2026-10-18-gazevoice-design.md), [the co
 
 ## Start the control center
 
+All startup commands work on both **macOS** (`python3`) and **Windows PowerShell** (`python`), serving the dashboard on `http://127.0.0.1:8977` by default.
+
+| Mode | macOS | Windows (PowerShell) | Installed shortcut |
+|---|---|---|---|
+| **Standard control center** (main product) | `python3 -m gazevoice` | `python -m gazevoice` | `gazevoice` |
+| **Group A · 2D Study Mode** (Unity Desktop + Gaze ON + Study Bench) | `python3 -m gazevoice test-2d` *(or `--mode test-2d`)* | `python -m gazevoice test-2d` *(or `--mode test-2d`)* | `gazevoice-test-2d` |
+| **Group B · 3D VR Study Mode** (Unity VR + Gaze ON + Study Bench) | `python3 -m gazevoice test-3d` *(or `--mode test-3d`)* | `python -m gazevoice test-3d` *(or `--mode test-3d`)* | `gazevoice-test-3d` |
+
+Common options (work with every mode above):
+
 ```bash
-python3 -m gazevoice            # opens http://127.0.0.1:8977
 python3 -m gazevoice --port 9000 --no-browser
+python3 -m gazevoice test-2d --port 9000 --no-browser
+python3 -m gazevoice test-3d --port 9000 --no-browser
 ```
 
-The control center needs Python 3.12 or newer on macOS (Apple silicon) or Windows 10/11 (x64). Nothing gets installed just to open it. On Windows, use PowerShell:
+On Windows PowerShell, replace `python3` with `python`:
 
 ```powershell
 python -m gazevoice
+python -m gazevoice test-2d
+python -m gazevoice test-3d
+python -m gazevoice test-3d --port 9000 --no-browser
 ```
+
+The installed shortcut names (`gazevoice`, `gazevoice-test-2d`, `gazevoice-test-3d`) are available after `pip install -e .`.
+
+Optional one-time **Gemini (Google subscription via Antigravity CLI)** login:
+
+```bash
+agy login
+```
+
+GazeVoice strips `GEMINI_API_KEY` / `GOOGLE_API_KEY` when running Antigravity (`agy`), so it uses your Google subscription directly.
+
+The control center needs Python 3.12 or newer on macOS (Apple silicon) or Windows 10/11 (x64). Nothing gets installed just to open it.
 
 The operating system is detected automatically. Routing shows the detected system and actual speech engine; no OS setting is required. Windows uses local faster-whisper (small, CPU int8). Apple silicon keeps Parakeet / Whisper on MLX. Intel Macs also select faster-whisper, but have not been validated.
 
@@ -50,7 +76,7 @@ Every unit shows its real state on this computer. Nothing installs, records audi
 4. **GazeVoice Bridge:** *Install add-on* adds our small Blender add-on (v0.3.5). It gives Blender the hold-to-talk key and a GazeVoice tab in the sidebar, shares your selection, shows a status line in the viewport, and for gaze says what's under a point in the viewport, draws a ring and numbered labels, and shows a see-through bubble where you're looking (see [The marker](#the-marker)). If you installed an older version, the unit says *Update add-on*. Restart Blender after installing or updating.
 5. **Speech-to-text:** *Install* sets up Parakeet / Whisper on Apple silicon, or faster-whisper on Windows in its own Python environment and downloads the model. *Test* transcribes a clip generated locally by the operating system.
 6. **Microphone:** *Test* records 3 seconds. If it hears silence, allow desktop apps in Windows Settings > Privacy & security > Microphone, or allow the app you started GazeVoice from in macOS System Settings › Privacy & Security › Microphone.
-7. **Claude Code / Codex:** detected automatically, using whatever login they already have. GazeVoice never asks for a key for these two. *Test* and *Connect to Blender* each spend a little of your plan.
+7. **Claude Code / Codex / Gemini (Antigravity):** detected automatically, using whatever login they already have. GazeVoice never asks for an API key for these three. For Gemini, install the Antigravity CLI (`agy`) from [antigravity.google](https://antigravity.google) and run `agy login` once to sign in with Google (GazeVoice strips `GEMINI_API_KEY` / `GOOGLE_API_KEY` so it always uses your Google subscription). *Test* and *Connect to Blender* each spend a little of your plan.
 8. **DeepSeek, Qwen or a custom API** (optional): see [Use DeepSeek, Qwen or another API](#use-deepseek-qwen-or-another-api).
 9. **Gaze** (optional, Blender and Unity): *Install gaze* sets up gaze tracking in its own Python environment and downloads about 340 MB. *Calibrate* opens its own page in your browser and *Test* asks first, and the camera turns on only when you start one. See [Use gaze](#use-gaze).
 10. **ML-Agents** (optional, Unity only): *Install* sets up ML-Agents' Python side in its own environment and downloads about 1.2 GB. See [Train agents with ML-Agents](#train-agents-with-ml-agents).
@@ -200,7 +226,7 @@ Unity VR has **its own project**, `~/Unity/GazeVoice VR`, so your Unity project 
    In a project of your own, **Prepare VR scene** on the VR headset unit does the same. It also clears broken entries out of the VR template's OpenXR settings, which otherwise stop Play with "No OpenXR loader library found".
 4. Open the Meta Horizon Link app and connect the headset. Make Meta Quest Link the active OpenXR runtime.
 5. Start voice and press **Play** in Unity (or **Enter VR** on the headset unit), then put the headset on.
-6. Look where you mean, hold **B** or **Y** on a controller, say "make a sofa here", and let go.
+6. Look where you mean and just speak naturally (**hands-free** — no controller B/Y push-to-talk button is required). You can edit or walk in English or Chinese, e.g. *"make a sofa here"*, *"I want to walk there"*, *"walk to the sofa"*, *"我想走到那里"*, or say *"stop"* / *"停"* to halt movement or cancel an edit.
 
 The status line floats in front of you in the headset, and a small dot shows where your gaze is. "Here" and "there" on the ground, or on any surface facing up, place things at the spot you looked at. "This" and "that" are the object you looked at.
 
@@ -400,7 +426,13 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 | Group A · 2D Testing | `python3 -m gazevoice test-2d` (or `--mode test-2d` / `gazevoice-test-2d`) | Unity Desktop (`unity`) + Gaze **ON** + Study Bench CSV logger |
 | Group B · 3D Testing | `python3 -m gazevoice test-3d` (or `--mode test-3d` / `gazevoice-test-3d`) | Unity VR (`unity_vr`) + Gaze **ON** + Study Bench CSV logger |
 
-Each testing dashboard adds a **Study bench** panel above Voice for participant ID, 3D skill (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), live task timer, pass/fail, wrong-object edit counter, automatic voice command / undo / stop attribution, and CSV export (`GET /api/study/export.csv` plus saved files under `<app_data>/logs/studies/`).
+Each testing dashboard adds a **Study bench** panel above Voice with:
+
+- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, per-trial time limit, and optional screen/audio recording toggles.
+- Live trial metrics: elapsed time, timeout badge, `active_user_time_s` vs `ai_wait_time_s`, mean command latency, automatic command/undo/spoken-stop/model-retry/gaze-fallback attribution, and per-task ground-truth **sub-goal checklists** (`W0` + `T1`–`T4`).
+- Scoring & session control: `Mark pass` / `Partial` / `Mark fail` / `Timeout` / `Reset`, error/retry/repair steppers (`wrong_object_edit_count`, `unintended_change_count`, `wrong_attribute_or_value`), `Rescue` / `Tech failure` flags, notes, and a collapsible **Session control & withdrawal** drawer.
+- Cross-platform Unity screen recording: Windows (`gdigrab`) and macOS (`avfoundation` with dynamic screen discovery), compressed in the background with `ffmpeg` (`h264` / `libx264`, CRF `28`, `medium`, `1280×720`, `30 fps`, `yuv420p`, audio `none` or optional `aac 64k`, `+faststart`).
+- Exports under `<app_data>/logs/studies/`: session `.json`, per-session `_trials.csv` and `_goals.csv`, master `study_trials_master.csv` and `study_goals_master.csv`, plus HTTP downloads at `GET /api/study/export.csv` and `GET /api/study/export_goals.csv`.
 
 ## Develop
 

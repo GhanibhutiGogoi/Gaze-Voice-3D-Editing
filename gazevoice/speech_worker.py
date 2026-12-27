@@ -133,7 +133,7 @@ class ParakeetEngine:
 
         self.model = from_pretrained(model)
 
-    def transcribe(self, audio: str, prompt: str | None = None) -> dict:
+    def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
         result = self.model.transcribe(audio)
         tokens = [(t.text, t.start, t.end) for sentence in result.sentences for t in sentence.tokens]
         return {"text": result.text.strip(), "words": tokens_to_words(tokens)}
@@ -149,16 +149,35 @@ class WhisperEngine:
         # mlx_whisper caches the loaded model per repo; one silent second loads it now.
         mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=model)
 
-    def transcribe(self, audio: str, prompt: str | None = None) -> dict:
+    def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
         result = self.mlx_whisper.transcribe(
-            audio, path_or_hf_repo=self.model, word_timestamps=True, initial_prompt=prompt or None
+            audio,
+            path_or_hf_repo=self.model,
+            language=language or None,
+            word_timestamps=True,
+            initial_prompt=prompt or None,
+            condition_on_previous_text=False,
+            temperature=(0.0, 0.2),
+            no_speech_threshold=0.6,
+            compression_ratio_threshold=2.4,
         )
-        words = [
-            {"text": w["word"].strip(), "start": round(w["start"], 3), "end": round(w["end"], 3)}
-            for segment in result.get("segments", [])
-            for w in segment.get("words", [])
-            if w.get("word", "").strip()
-        ]
+        words: list[dict] = []
+        for segment in result.get("segments", []):
+            seg_words = [
+                {"text": w["word"].strip(), "start": round(w["start"], 3), "end": round(w["end"], 3)}
+                for w in segment.get("words", [])
+                if w.get("word", "").strip()
+            ]
+            if seg_words:
+                words.extend(seg_words)
+            else:
+                seg_text = (segment.get("text") or "").strip()
+                if seg_text:
+                    words.append({
+                        "text": seg_text,
+                        "start": round(float(segment.get("start") or 0.0), 3),
+                        "end": round(float(segment.get("end") or 0.0), 3),
+                    })
         return {"text": result["text"].strip(), "words": words}
 
 
@@ -168,12 +187,37 @@ class FasterWhisperEngine:
         self.model = WhisperModel(model, device="cpu", compute_type="int8",
                                   local_files_only=os.environ.get("HF_HUB_OFFLINE") == "1")
 
-    def transcribe(self, audio: str, prompt: str | None = None) -> dict:
-        segments, _ = self.model.transcribe(audio, initial_prompt=prompt or None, word_timestamps=True)
+    def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
+        segments, _ = self.model.transcribe(
+            audio,
+            language=language or None,
+            initial_prompt=prompt or None,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            temperature=[0.0, 0.2],
+            no_speech_threshold=0.6,
+            compression_ratio_threshold=2.4,
+            vad_filter=False,
+        )
         segments = list(segments)
-        return {"text": "".join(s.text for s in segments).strip(),
-                "words": [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
-                          for s in segments for w in s.words or [] if w.word.strip()]}
+        words: list[dict] = []
+        for s in segments:
+            seg_words = [
+                {"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+                for w in (s.words or [])
+                if w.word.strip()
+            ]
+            if seg_words:
+                words.extend(seg_words)
+            else:
+                seg_text = (s.text or "").strip()
+                if seg_text:
+                    words.append({
+                        "text": seg_text,
+                        "start": round(float(s.start or 0.0), 3),
+                        "end": round(float(s.end or 0.0), 3),
+                    })
+        return {"text": "".join(s.text for s in segments).strip(), "words": words}
 
 
 def failure_message(code: int, detail: str = "") -> str:
@@ -191,7 +235,7 @@ class FakeEngine:
         if os.environ.get("GAZEVOICE_FAKE_ENGINE") == "fail":
             raise RuntimeError("could not load the model (fake failure)")
 
-    def transcribe(self, audio: str, prompt: str | None = None) -> dict:
+    def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
         if not Path(audio).exists():
             raise FileNotFoundError(f"No such audio file: {audio}")
         words = [("make", 0.1, 0.3), ("this", 0.4, 0.6), ("twice", 0.7, 0.9), ("as", 0.95, 1.0), ("tall", 1.05, 1.3)]
@@ -225,7 +269,7 @@ def serve(args: argparse.Namespace) -> int:
             continue
         began = time.monotonic()
         try:
-            result = engine.transcribe(request["audio"], request.get("prompt"))
+            result = engine.transcribe(request["audio"], request.get("prompt"), request.get("language"))
             reply = {"id": rid, **result, "seconds": round(time.monotonic() - began, 2)}
         except Exception as exc:  # noqa: BLE001 - report, keep serving
             reply = {"id": rid, "error": f"{type(exc).__name__}: {exc}"}

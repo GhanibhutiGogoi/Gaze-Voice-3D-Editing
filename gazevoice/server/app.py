@@ -41,6 +41,7 @@ from ..providers import (
     custom_id,
     preset,
 )
+from ..screen_recorder import ScreenRecorder
 from ..settings import Settings, save_settings, update_settings
 from ..study import APP_MODES, MODE_SPECS, StudyTracker, apply_mode_settings
 from ..voice.service import VoiceError
@@ -106,7 +107,12 @@ class ControlCenter:
         self.components = {c.id: c for c in components}
         self.order = [c.id for c in components]
         self.bus = bus or EventBus()
-        self.study = StudyTracker(ctx.paths.logs / "studies", app_mode, self.bus)
+        self.study = StudyTracker(
+            ctx.paths.logs / "studies",
+            app_mode,
+            self.bus,
+            recorder_factory=ScreenRecorder,
+        )
         self.jobs = jobs or JobManager(self.bus)
         self.check_timeout = check_timeout
         self.sse_ping = sse_ping
@@ -239,10 +245,10 @@ class ControlCenter:
         # Only voice that would use the camera cares: a Calibrate beside any other voice needs no restart.
         wants_camera = s.gaze_mode != "off" and s.gaze_source == "camera"
         return (s.voice_host, s.unity_mcp_command, s.unity_mcp_args,
-                sources["refiner"], sources["editor"], s.stt_engine, s.mic_device, s.gaze_mode, s.gaze_source,
+                sources["refiner"], sources["editor"], s.stt_engine, s.stt_language, s.hands_free, s.mic_device, s.gaze_mode, s.gaze_source,
                 s.gaze_pictures, s.camera_device, wants_camera and camera_gaze_installed(self.ctx.paths),
-                s.editor_model, s.editor_effort, s.editor_api_model, s.editor_api_thinking,
-                s.refiner_model, s.refiner_effort, s.refiner_api_model, s.refiner_api_thinking,
+                s.editor_model, s.editor_effort, s.editor_gemini_model, s.editor_api_model, s.editor_api_thinking,
+                s.refiner_model, s.refiner_effort, s.refiner_gemini_model, s.refiner_api_model, s.refiner_api_thinking,
                 json.dumps(s.providers, sort_keys=True))
 
     def voice_snapshot(self, states: dict[str, ComponentState] | None = None,
@@ -290,7 +296,10 @@ class ControlCenter:
                 raise JobError(str(exc)) from exc
             host = ("Unity VR" if getattr(voice, "vr", False) else
                     "Unity" if getattr(voice, "host", self.ctx.settings.voice_host) == "unity" else "Blender")
-            job.log(f"Voice is on. In {host}, hold {voice.key}, speak, and let go.")
+            if getattr(voice, "hands_free", False):
+                job.log(f"Voice is on (hands-free). In {host}, just speak naturally — no button needed.")
+            else:
+                job.log(f"Voice is on. In {host}, hold {voice.key}, speak, and let go.")
             return {"voice": "on"}
 
         with self._start_lock:
@@ -318,14 +327,17 @@ class ControlCenter:
     def shutdown(self) -> None:
         """Stop everything this process started (ffmpeg, the speech worker, brain sessions, a training run)."""
         try:
-            if self.voice is not None:
-                self.voice.stop()
+            self.study.shutdown()
         finally:
             try:
-                if self.ctx.training is not None:
-                    self.ctx.training.shutdown()  # saves the model first; leaves no helper holding the Unity port
+                if self.voice is not None:
+                    self.voice.stop()
             finally:
-                self._pool.shutdown(wait=False, cancel_futures=True)
+                try:
+                    if self.ctx.training is not None:
+                        self.ctx.training.shutdown()  # saves the model first; leaves no helper holding the Unity port
+                finally:
+                    self._pool.shutdown(wait=False, cancel_futures=True)
 
     def run_action(self, component_id: str, action: str, params: dict | None = None) -> Job:
         component = self.components.get(component_id)
@@ -724,6 +736,14 @@ class _Handler(BaseHTTPRequestHandler):
                 "text/csv; charset=utf-8",
                 {"Content-Disposition": 'attachment; filename="gazevoice_study_trials.csv"'},
             )
+        if path == "/api/study/export_goals.csv":
+            csv_bytes = self.center.study.export_goals_csv().encode("utf-8")
+            return self._send(
+                200,
+                csv_bytes,
+                "text/csv; charset=utf-8",
+                {"Content-Disposition": 'attachment; filename="gazevoice_study_goals.csv"'},
+            )
         if path == "/api/mlagents":
             try:
                 return self._json(200, self.center.mlagents_status())
@@ -768,6 +788,12 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._error(400, f"state must be one of {', '.join(PTT_STATES)}")
                 center.voice_call("ptt", state)
                 return self._json(202, {"ok": True})
+            if path == "/api/voice/mute":
+                muted = body.get("muted")
+                if not isinstance(muted, bool):
+                    return self._error(400, "muted must be true or false")
+                center.voice_call("set_muted", muted)
+                return self._json(200, center.voice_snapshot())
             if path == "/api/voice/undo":
                 center.voice_call("undo")
                 return self._json(202, {"ok": True})
@@ -807,12 +833,45 @@ class _Handler(BaseHTTPRequestHandler):
         study = self.center.study
         try:
             if path == "/api/study/session":
-                if body.get("action") == "end":
+                action = body.get("action")
+                if action == "end":
                     return self._json(200, study.end_session())
+                if action in ("update", "withdraw"):
+                    update_kwargs = {
+                        k: body[k]
+                        for k in (
+                            "interruption_text",
+                            "protocol_deviation",
+                            "quality_issue",
+                            "data_missing_flag",
+                            "withdrawn",
+                            "withdraw_stage",
+                            "withdraw_reason",
+                            "experimenter_id",
+                            "observer_id",
+                            "device_2d",
+                            "device_3d",
+                            "record_screen",
+                            "record_audio",
+                        )
+                        if k in body
+                    }
+                    if action == "withdraw" and "withdrawn" not in update_kwargs:
+                        update_kwargs["withdrawn"] = True
+                    return self._json(200, study.update_session(**update_kwargs))
+                start_kwargs: dict = {}
+                for k in ("experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version", "time_limit_s"):
+                    if k in body and body[k] is not None:
+                        start_kwargs[k] = body[k]
+                if "record_screen" in body:
+                    start_kwargs["record_screen"] = body["record_screen"]
+                if "record_audio" in body:
+                    start_kwargs["record_audio"] = body["record_audio"]
                 snap = study.start_session(
                     participant_id=str(body.get("participant_id", "")),
                     experience=str(body.get("experience", "novice")),
                     order_index=body.get("order_index", 0),
+                    **start_kwargs,
                 )
                 return self._json(200, snap)
             if path == "/api/study/task":
@@ -820,13 +879,34 @@ class _Handler(BaseHTTPRequestHandler):
                 task_id = body.get("task_id")
                 if not isinstance(action, str) or not isinstance(task_id, str):
                     return self._error(400, "Send {\"action\": \"…\", \"task_id\": \"…\"}")
-                snap = study.task_action(
-                    action,
-                    task_id,
-                    wrong_object_edits=body.get("wrong_object_edits"),
-                    notes=body.get("notes"),
-                )
+                task_kwargs = {
+                    k: body[k]
+                    for k in (
+                        "wrong_object_edits",
+                        "wrong_object_edit_count",
+                        "unintended_change_count",
+                        "wrong_attribute_or_value",
+                        "retry_count",
+                        "repair_count",
+                        "rescue",
+                        "technical_failure",
+                        "scored_by",
+                        "time_limit_s",
+                        "notes",
+                        "goals",
+                    )
+                    if k in body
+                }
+                snap = study.task_action(action, task_id, **task_kwargs)
                 return self._json(200, snap)
+            if path == "/api/study/recording":
+                action = body.get("action")
+                task_id = body.get("task_id")
+                if not isinstance(action, str):
+                    return self._error(400, "Send {\"action\": \"start\"|\"stop\"}")
+                if task_id is not None and not isinstance(task_id, str):
+                    return self._error(400, "task_id must be text")
+                return self._json(200, study.recording_action(action, task_id=task_id))
         except ValueError as exc:
             return self._error(400, str(exc))
         return self._error(404, "Not found")

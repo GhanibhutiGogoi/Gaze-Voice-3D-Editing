@@ -21,7 +21,14 @@ from gazevoice.events import EventBus
 from gazevoice.paths import AppPaths
 from gazevoice.server.app import ControlCenter, make_server
 from gazevoice.settings import Settings, load_settings, save_settings
-from gazevoice.study import LATIN_SQUARE_ORDERS, StudyTracker, apply_mode_settings, normalize_cli_mode
+from gazevoice.study import (
+    CSV_COLUMNS,
+    GOAL_CSV_COLUMNS,
+    LATIN_SQUARE_ORDERS,
+    StudyTracker,
+    apply_mode_settings,
+    normalize_cli_mode,
+)
 
 from .helpers import TempCtx
 
@@ -108,6 +115,7 @@ class StudyTrackerTest(unittest.TestCase):
             bus.publish("voice.command", {"id": "c1", "stage": "done", "kind": "command"})
             bus.publish("voice.command", {"id": "c2", "stage": "done", "kind": "undo"})
             bus.publish("voice.command", {"id": "c3", "stage": "stopped", "kind": "stop"})
+            bus.publish("voice.command", {"id": "c4", "stage": "ignored", "kind": "ignore"})
             tracker.task_action("adjust", "T3", wrong_object_edits=2, notes="missed chair")
             now[0] = 1025.0
             tracker.task_action("complete", "T3")
@@ -161,6 +169,221 @@ class StudyTrackerTest(unittest.TestCase):
                 tracker.start_session("P01", order_index=9)
             with self.assertRaises(ValueError):
                 tracker.task_action("start", "T1")  # no session yet
+        finally:
+            t.cleanup()
+
+    def test_extended_parameters_auto_metrics_goals_and_recording_lifecycle(self):
+        class _FakeRecorder:
+            def __init__(self):
+                self.started = []
+                self.stopped = []
+                self.callback = None
+                self.shutdown_called = False
+
+            def start(self, out_dir, stem, *, config=None, clock=None):
+                raw = Path(out_dir) / f"{stem}_raw.mp4"
+                self.started.append((out_dir, stem, config))
+                return {
+                    "status": "recording",
+                    "error": "",
+                    "unity_screen_recording_path": str(raw),
+                    "unity_screen_recording_start_ts": "2026-12-27T10:00:00.000+08:00",
+                    "unity_screen_recording_end_ts": "",
+                    "unity_screen_recording_duration_s": None,
+                    "unity_screen_recording_size_mb": None,
+                    "unity_screen_recording_compressed_path": "",
+                    "unity_screen_recording_codec": "h264",
+                    "compression": config.to_dict(),
+                }
+
+            def stop(self, *, on_compressed=None, compress=True, clock=None):
+                self.stopped.append(compress)
+                self.callback = on_compressed
+                return {
+                    "status": "compressing" if compress else "recorded",
+                    "error": "",
+                    "unity_screen_recording_path": str(self.started[-1][0] / f"{self.started[-1][1]}_raw.mp4"),
+                    "unity_screen_recording_start_ts": "2026-12-27T10:00:00.000+08:00",
+                    "unity_screen_recording_end_ts": "2026-12-27T10:01:00.000+08:00",
+                    "unity_screen_recording_duration_s": 60.0,
+                    "unity_screen_recording_size_mb": 12.5,
+                    "unity_screen_recording_compressed_path": "",
+                    "unity_screen_recording_codec": "h264",
+                    "compression": self.started[-1][2].to_dict(),
+                }
+
+            def shutdown(self):
+                self.shutdown_called = True
+
+        fake_rec = _FakeRecorder()
+        now = [2000.0]
+        bus = EventBus()
+        t = TempCtx()
+        try:
+            tracker = StudyTracker(
+                t.paths.logs / "studies", "test_3d", bus, clock=lambda: now[0], recorder_factory=lambda: fake_rec
+            )
+            snap = tracker.start_session(
+                "P12",
+                experience="experienced",
+                order_index=1,
+                experimenter_id="Ghan",
+                observer_id="Siqi",
+                device_3d="Meta Quest Pro (Link)",
+                time_limit_s=120.0,
+                record_screen=True,
+                record_audio=False,
+            )
+            s = snap["session"]
+            self.assertEqual(s["condition"], "3d_vr")
+            self.assertEqual(s["room_sequence"], "W0_WarmUp->T2_Sofa->T3_Chairs->T4_Desk->T1_Vases")
+            self.assertEqual(s["experimenter_id"], "Ghan")
+            self.assertEqual(s["observer_id"], "Siqi")
+            self.assertEqual(s["device_3d"], "Meta Quest Pro (Link)")
+            self.assertEqual(s["recording_compression"]["video_codec"], "h264")
+            self.assertEqual(s["recording_compression"]["crf"], 28)
+            self.assertEqual(s["recording_compression"]["audio"], "none")
+            self.assertEqual(s["recording_compression"]["movflags"], "+faststart")
+
+            # Verify discarded fields are not emitted as CSV columns.
+            self.assertNotIn("layout", CSV_COLUMNS)
+            self.assertNotIn("room_order", CSV_COLUMNS)
+            self.assertNotIn("head_gaze_validation_error_deg", CSV_COLUMNS)
+
+            # T2 has 4 sub-goals. Start triggers fake screen recording.
+            tracker.task_action("start", "T2")
+            self.assertEqual(len(fake_rec.started), 1)
+            now[0] = 2050.0
+            bus.publish("voice.command", {
+                "id": "cmd-1",
+                "stage": "done",
+                "kind": "command",
+                "timings": {"stt": 1.0, "refine": 2.0, "edit": 7.0, "total": 10.0},
+                "gaze": {"status": "resolved", "targets": [{"candidates": [{"uid": "u1"}]}], "misses": []},
+            })
+            bus.publish("voice.command", {
+                "id": "cmd-2",
+                "stage": "failed",
+                "kind": "command",
+                "fallback": True,
+                "timings": {"stt": 1.5, "refine": 1.5, "edit": 2.0, "total": 5.0},
+                "gaze": {"status": "none", "targets": [], "misses": []},
+            })
+            bus.publish("voice.command", {
+                "id": "cmd-ign",
+                "stage": "ignored",
+                "kind": "ignore",
+                "timings": {"total": 20.0},
+            })
+
+            # Score 3 of 4 goals -> partial_success, goal_accuracy = 0.75.
+            tracker.task_action(
+                "partial",
+                "T2",
+                goals={"T2_G1": True, "T2_G2": True, "T2_G3": True, "T2_G4": False},
+                wrong_object_edit_count=1,
+                unintended_change_count=2,
+                wrong_attribute_or_value=1,
+                repair_count=1,
+                rescue=False,
+                technical_failure=True,
+                scored_by="Siqi",
+                notes="frame stayed gray",
+            )
+            self.assertEqual(fake_rec.stopped, [True])
+
+            # Simulate async H.264 compression callback finishing.
+            compressed_state = {
+                "status": "compressed",
+                "error": "",
+                "unity_screen_recording_path": str(t.paths.logs / "studies" / "recordings" / "T2_raw.mp4"),
+                "unity_screen_recording_start_ts": "2026-12-27T10:00:00.000+08:00",
+                "unity_screen_recording_end_ts": "2026-12-27T10:00:50.000+08:00",
+                "unity_screen_recording_duration_s": 50.0,
+                "unity_screen_recording_size_mb": 2.345,
+                "unity_screen_recording_compressed_path": str(t.paths.logs / "studies" / "recordings" / "T2.mp4"),
+                "unity_screen_recording_codec": "h264",
+                "compression": s["recording_compression"],
+            }
+            assert fake_rec.callback is not None
+            fake_rec.callback(compressed_state)
+
+            # T1 completes cleanly on first attempt (0 errors, 0 retries, 0 undos, 0 stops).
+            tracker.task_action("start", "T1")
+            now[0] = 2080.0
+            tracker.task_action("complete", "T1")
+
+            # Session control update (interruption + withdrawal).
+            tracker.update_session(
+                interruption_text="Headset strap slipped",
+                protocol_deviation=True,
+                quality_issue=True,
+                data_missing_flag=False,
+                withdrawn=True,
+                withdraw_stage="T3",
+                withdraw_reason="Mild eye strain",
+            )
+            ended = tracker.end_session()["session"]
+
+            t2 = ended["trials"]["T2"]
+            self.assertEqual(t2["completion_time_s"], 50.0)
+            self.assertEqual(t2["ai_wait_time_s"], 15.0)
+            self.assertEqual(t2["active_user_time_s"], 35.0)
+            self.assertEqual(t2["message_count"], 2)  # ignored cmd excluded
+            self.assertEqual(t2["latency_ms"], 7500.0)
+            self.assertEqual(t2["model_retry_count"], 1)
+            self.assertEqual(t2["retry_count"], 1)  # auto-incremented on failed cmd-2
+            self.assertEqual(t2["gaze_fallback_count"], 1)
+            self.assertEqual(t2["goal_total"], 4)
+            self.assertEqual(t2["goal_success_count"], 3)
+            self.assertEqual(t2["goal_accuracy"], 0.75)
+            self.assertFalse(t2["task_success"])
+            self.assertTrue(t2["partial_success"])
+            self.assertFalse(t2["first_attempt_success"])
+            self.assertTrue(t2["wrong_object_edit"])
+            self.assertEqual(t2["error_events_total"], 4)
+            self.assertTrue(t2["technical_failure"])
+            self.assertEqual(t2["scored_by"], "Siqi")
+            self.assertEqual(t2["recording"]["status"], "compressed")
+            self.assertEqual(t2["recording"]["unity_screen_recording_size_mb"], 2.345)
+
+            t1 = ended["trials"]["T1"]
+            self.assertTrue(t1["task_success"])
+            self.assertTrue(t1["first_attempt_success"])
+            self.assertEqual(t1["goal_accuracy"], 1.0)
+
+            # Verify master trials & goals CSV exports.
+            master_trials = t.paths.logs / "studies" / "study_trials_master.csv"
+            master_goals = t.paths.logs / "studies" / "study_goals_master.csv"
+            self.assertTrue(master_trials.is_file())
+            self.assertTrue(master_goals.is_file())
+            with master_trials.open("r", encoding="utf-8") as handle:
+                trial_rows = list(csv.DictReader(handle))
+            self.assertEqual(len(trial_rows), 4)
+            t2_row = next(r for r in trial_rows if r["task_id"] == "T2")
+            self.assertEqual(t2_row["condition"], "3d_vr")
+            self.assertEqual(t2_row["active_user_time_s"], "35.00")
+            self.assertEqual(t2_row["ai_wait_time_s"], "15.00")
+            self.assertEqual(t2_row["goal_accuracy"], "0.7500")
+            self.assertEqual(t2_row["error_events_total"], "4")
+            self.assertEqual(t2_row["withdrawn"], "1")
+            self.assertEqual(t2_row["withdraw_stage"], "T3")
+            self.assertEqual(t2_row["video_codec"], "h264")
+            self.assertEqual(t2_row["crf"], "28")
+            self.assertEqual(t2_row["resolution"], "1280x720")
+
+            with master_goals.open("r", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(tuple(reader.fieldnames or ()), GOAL_CSV_COLUMNS)
+                goal_rows = list(reader)
+            # Scored tasks only: T1(3) + T2(4) + T3(3) + T4(3) = 13 goal rows
+            self.assertEqual(len(goal_rows), 13)
+            g4 = next(r for r in goal_rows if r["goal_id"] == "T2_G4")
+            self.assertEqual(g4["goal_success"], "0")
+            self.assertEqual(g4["target_part_id"], "Sofa_Frame")
+
+            tracker.shutdown()
+            self.assertTrue(fake_rec.shutdown_called)
         finally:
             t.cleanup()
 
@@ -242,6 +465,29 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn("text/csv", hdrs.get("Content-Type", ""))
                 self.assertIn("P01,2d,novice,0,T1,1,passed", csv_text)
+
+                # Update session_control & goal scoring via HTTP + download Goals CSV.
+                status, raw, _ = self._req(port, "POST", "/api/study/session", {
+                    "action": "update", "protocol_deviation": True, "interruption_text": "mic muted briefly",
+                })
+                self.assertEqual(status, 200)
+                self.assertTrue(json.loads(raw)["session"]["session_control"]["protocol_deviation"])
+
+                status, raw, _ = self._req(port, "POST", "/api/study/task", {
+                    "action": "adjust", "task_id": "T2", "goals": {"T2_G1": True, "T2_G2": False},
+                    "unintended_change_count": 2, "rescue": True,
+                })
+                self.assertEqual(status, 200)
+                t2_api = json.loads(raw)["session"]["trials"]["T2"]
+                self.assertEqual(t2_api["goal_success_count"], 1)
+                self.assertEqual(t2_api["unintended_change_count"], 2)
+                self.assertTrue(t2_api["rescue"])
+
+                status, goals_csv, ghdrs = self._req(port, "GET", "/api/study/export_goals.csv", write_hdr=False)
+                self.assertEqual(status, 200)
+                self.assertIn("text/csv", ghdrs.get("Content-Type", ""))
+                self.assertIn("T2_G1", goals_csv)
+                self.assertIn("Sofa_Cushion_Left", goals_csv)
             finally:
                 server.shutdown()
                 center.shutdown()

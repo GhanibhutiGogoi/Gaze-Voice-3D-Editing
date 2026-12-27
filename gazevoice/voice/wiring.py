@@ -13,7 +13,7 @@ from ..providers import ChatClient, KeyStore
 from ..settings import Settings, editor_host
 from .api_brain import ApiSession, host_mcp
 from .audio import MicError, MicStream, mic_argv
-from .brains import BrainError, ClaudeSession, CodexSession, claude_session_argv
+from .brains import BrainError, ClaudeSession, CodexSession, GeminiSession, claude_session_argv
 from .commands import (
     EDITOR_PROMPT,
     PLAY_MODE_SAYING,
@@ -54,7 +54,7 @@ def _step_missing(states, step: str, label: str, source: str | None, settings: S
         preference = getattr(settings, f"{step}_source")
         if brain_pending(states, preference if preference in ("auto", *BRAIN_ORDER) else "auto"):
             return f"{label}: the brain is still being checked."
-        return f"{label}: no brain is logged in. Log into Claude Code or Codex, or pick an API provider in Routing."
+        return f"{label}: no brain is logged in. Log into Claude Code, Codex or Antigravity (Gemini), or pick an API provider in Routing."
     if source in BRAIN_ORDER:
         return None
     state = states.get(source)
@@ -174,6 +174,11 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         source = sources["editor"]
         if source == "codex":
             return CodexSession(paths.work, editor_prompt.read_text(encoding="utf-8"), mcp_cmd=server_cmd, mcp_server=mcp_server)
+        if source == "gemini":
+            session = GeminiSession(paths.work / f"agy-editor-{host}", system_prompt_file=editor_prompt,
+                                    mcp_cmd=server_cmd, model=settings.editor_gemini_model, mcp_server=mcp_server)
+            session.start_kwargs = {"warmup": EDITOR_WARMUP, "timeout": 150}
+            return session
         if source == "claude":
             return claude(editor_prompt, settings.editor_model, settings.editor_effort, mcp_config, EDITOR_STEPS,
                           warmup=EDITOR_WARMUP, require_mcp=mcp_server, timeout=150)
@@ -183,6 +188,11 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         source = sources["refiner"]
         if source == "codex":
             return CodexSession(paths.work, refiner_prompt.read_text(encoding="utf-8"))
+        if source == "gemini":
+            session = GeminiSession(paths.work / f"agy-refiner-{host}", system_prompt_file=refiner_prompt,
+                                    mcp_cmd=None, model=settings.refiner_gemini_model, mcp_server=mcp_server)
+            session.start_kwargs = {"warmup": REFINER_WARMUP, "timeout": 90}
+            return session
         if source == "claude":
             return claude(refiner_prompt, settings.refiner_model, settings.refiner_effort, None, 1,
                           warmup=REFINER_WARMUP, timeout=90)
@@ -250,4 +260,6 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
     )
     return VoiceService(paths.logs, bus, factories, engine=engine.key, brain=sources["editor"], host=host, vr=vr,
                         gaze_mode=gaze_mode, gaze_source=settings.gaze_source,
-                        camera=ctx.camera if gaze is camera_gaze else None, overlay=ctx.camera)
+                        camera=ctx.camera if gaze is camera_gaze else None, overlay=ctx.camera,
+                        hands_free=True if vr else settings.hands_free,
+                        language=settings.stt_language)

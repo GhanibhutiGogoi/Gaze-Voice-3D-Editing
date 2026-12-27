@@ -49,6 +49,20 @@ TOOLS = [
      "inputSchema": {**OBJECT, "properties": TARGET, "required": ["target"]}},
     {"name": "create_primitive", "description": "Create a cube, sphere, capsule, cylinder, plane or quad in the active scene.",
      "inputSchema": {**OBJECT, "properties": {"shape": {"type": "string", "enum": ["cube", "sphere", "capsule", "cylinder", "plane", "quad"]}, "name": {"type": "string"}, "position": VECTOR}, "required": ["shape"]}},
+    {"name": "walk_to",
+     "description": "Smoothly walk/move the user's viewpoint (XR Origin in VR Play mode, rig in Desktop Play mode, or SceneView camera in Edit mode) "
+                    "to a world position, in front of a target GameObject, in a relative direction, or turn in place. "
+                    "Never modifies scene objects or Undo history.",
+     "inputSchema": {**OBJECT, "properties": {
+         "position": VECTOR,
+         "target": {"type": "integer", "description": "Optional Unity instance ID of an object or room to walk to"},
+         "direction": {"type": "string", "enum": ["forward", "back", "left", "right", "up", "down"]},
+         "distance": {"type": "number", "minimum": 0.1, "maximum": 50.0, "description": "Meters to move for direction (default 2.0)"},
+         "turn_degrees": {"type": "number", "minimum": -360.0, "maximum": 360.0, "description": "Degrees to turn (+right, -left)"},
+         "stop_distance": {"type": "number", "minimum": 0.0, "maximum": 20.0, "description": "Standoff distance in front of an object or surface"},
+         "face_target": {"type": "boolean", "description": "Rotate yaw to face the destination"},
+         "speed": {"type": "number", "minimum": 0.5, "maximum": 15.0, "description": "Walking speed in m/s (default 2.2)"},
+         "instant": {"type": "boolean", "description": "Snap immediately instead of walking smoothly"}}}},
     {"name": "execute_csharp",
      "description": "Run C# in the Unity Editor right away, with no recompile: any UnityEngine or UnityEditor API, and any "
                     "script or package in the project. `code` is the body of a method returning object, so write statements, "

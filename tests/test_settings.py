@@ -26,6 +26,16 @@ class SettingsTest(unittest.TestCase):
                          ("auto", "auto", "parakeet", ""))
         self.assertEqual((s.editor_api_model, s.editor_api_thinking, s.providers), ("", "default", ()))
         self.assertEqual(s.refiner_api_thinking, "off")  # cleanup on an API provider should be quick
+        self.assertIs(s.hands_free, True)
+        self.assertIs(update_settings(s, {"hands_free": False}).hands_free, False)
+        for bad in ("yes", 1, None):
+            with self.assertRaises(ValueError):
+                update_settings(s, {"hands_free": bad})
+        self.assertEqual(s.stt_language, "auto")
+        self.assertEqual(update_settings(s, {"stt_language": "zh"}).stt_language, "zh")
+        self.assertEqual(update_settings(s, {"stt_language": "en"}).stt_language, "en")
+        with self.assertRaises(ValueError):
+            update_settings(s, {"stt_language": "klingon"})
 
     def test_mic_device_accepts_auto_or_a_number(self):
         self.assertEqual(update_settings(Settings(), {"mic_device": "2"}).mic_device, "2")

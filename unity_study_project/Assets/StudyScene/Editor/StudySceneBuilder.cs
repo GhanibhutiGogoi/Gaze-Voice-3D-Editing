@@ -230,31 +230,22 @@ public static class StudySceneBuilder
         SetupAtmosphereAndLights(skyboxMat, ppProfile, lightingRoot);
 
         // Materials (exact names matching tools/generate_study_textures.py)
-        Material matWall = GetOrMakeMat("Mat_WallPlaster", "Plaster", WarmPlaster, 0.14f, 0f, new Vector2(2.2f, 1.2f), 0.35f);
-        Material matExterior = GetOrMakeMat("Mat_ExteriorStucco", "Plaster", ExteriorStucco, 0.10f, 0f, new Vector2(3.0f, 1.4f), 0.40f);
-        Material matWoodFloor = GetOrMakeMat("Mat_GalleryFloor", "Travertine", new Color(0.95f, 0.93f, 0.90f), 0.32f, 0f, new Vector2(3.0f, 3.0f), 0.45f);
-        Material matOak = GetOrMakeMat("Mat_WarmOak", "OakWood", new Color(0.96f, 0.92f, 0.87f), 0.38f, 0f, new Vector2(1.6f, 1.6f), 0.45f);
-        Material matCedar = GetOrMakeMat("Mat_Cedar", "OakWood", CedarTint, 0.30f, 0f, new Vector2(2.0f, 1.0f), 0.50f);
-        Material matWalnut = GetOrMakeMat("Mat_WalnutWood", "WalnutWood", new Color(0.94f, 0.90f, 0.86f), 0.44f, 0f, new Vector2(1.4f, 1.4f), 0.50f);
-        Material matPaver = GetOrMakeMat("Mat_CourtyardPaver", "CourtyardPaver", new Color(0.95f, 0.93f, 0.90f), 0.22f, 0f, new Vector2(4.5f, 8.0f), 0.65f);
-        Material matLimestone = GetOrMakeMat("Mat_Limestone", "Travertine", StoneTint, 0.24f, 0f, new Vector2(2.0f, 1.0f), 0.42f);
-        Material matBronze = GetOrMakeMat("Mat_DarkBronze", null, DarkBronze, 0.52f, 0.78f, Vector2.one, 0f);
-        Material matBrass = GetOrMakeMat("Mat_SoftBrass", null, SoftBrass, 0.68f, 0.88f, Vector2.one, 0f);
-        Material matCeiling = GetOrMakeMat("Mat_CeilingPlaster", "Plaster", new Color(0.96f, 0.95f, 0.92f), 0.08f, 0f, new Vector2(3.0f, 3.0f), 0.20f);
-        Material matRoofExt = GetOrMakeMat("Mat_RoofMembrane", null, new Color(0.42f, 0.41f, 0.39f), 0.14f, 0f, Vector2.one, 0f);
-        Material matGlass = GetOrMakeGlassMat("Mat_WindowGlass", GlassTint);
-        Material matWater = GetOrMakeMat("Mat_PoolWater", null, PoolWaterTint, 0.97f, 0.08f, Vector2.one, 0f);
-        Texture2D waterRipple = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/WaterRipple_Normal.png");
-        if (waterRipple != null)
-        {
-            matWater.SetTexture("_BumpMap", waterRipple);
-            matWater.SetFloat("_BumpScale", 0.16f);
-            matWater.SetTextureScale("_BumpMap", new Vector2(3f, 4f));
-            matWater.EnableKeyword("_NORMALMAP");
-            EditorUtility.SetDirty(matWater);
-        }
-        Material matBasin = GetOrMakeMat("Mat_PoolBasin", "CourtyardPaver", new Color(0.24f, 0.28f, 0.29f), 0.35f, 0f, new Vector2(2f, 2f), 0.5f);
-        Material matSoil = GetOrMakeMat("Mat_PlanterSoil", null, SoilTint, 0.06f, 0f, Vector2.one, 0f);
+        Material matWall = GetOrMakeMat("Mat_WallPlaster", "Plaster", WarmPlaster, 0.14f, 0f, new Vector2(2.2f, 1.2f), 0.35f, imperfectionScale: 0.20f);
+        Material matExterior = GetOrMakeMat("Mat_ExteriorStucco", "Plaster", ExteriorStucco, 0.10f, 0f, new Vector2(3.0f, 1.4f), 0.40f, imperfectionScale: 0.28f);
+        Material matWoodFloor = GetOrMakeMat("Mat_GalleryFloor", "Travertine", new Color(0.95f, 0.93f, 0.90f), 0.36f, 0f, new Vector2(3.0f, 3.0f), 0.46f, imperfectionScale: 0.22f);
+        Material matOak = GetOrMakeMat("Mat_WarmOak", "OakWood", new Color(0.96f, 0.92f, 0.87f), 0.42f, 0f, new Vector2(1.4f, 1.4f), 0.45f, imperfectionScale: 0.18f);
+        Material matCedar = GetOrMakeMat("Mat_Cedar", "OakWood", CedarTint, 0.34f, 0f, new Vector2(1.6f, 1.0f), 0.50f, imperfectionScale: 0.22f);
+        Material matWalnut = GetOrMakeMat("Mat_WalnutWood", "WalnutWood", new Color(0.98f, 0.95f, 0.92f), 0.48f, 0f, new Vector2(1.4f, 1.4f), 0.52f, imperfectionScale: 0.20f);
+        Material matPaver = GetOrMakeMat("Mat_CourtyardPaver", "CourtyardPaver", new Color(0.95f, 0.93f, 0.90f), 0.26f, 0f, new Vector2(4.5f, 8.0f), 0.65f, imperfectionScale: 0.30f);
+        Material matLimestone = GetOrMakeMat("Mat_Limestone", "Travertine", StoneTint, 0.26f, 0f, new Vector2(1.8f, 1.0f), 0.44f, imperfectionScale: 0.24f);
+        Material matBronze = GetOrMakeMat("Mat_DarkBronze", "Metal_Brushed", DarkBronze, 0.58f, 0.86f, new Vector2(2f, 2f), 0.35f, imperfectionScale: 0.24f);
+        Material matBrass = GetOrMakeMat("Mat_SoftBrass", "Metal_Brushed", SoftBrass, 0.72f, 0.90f, new Vector2(2f, 2f), 0.28f, imperfectionScale: 0.22f);
+        Material matCeiling = GetOrMakeMat("Mat_CeilingPlaster", "Plaster", new Color(0.96f, 0.95f, 0.92f), 0.08f, 0f, new Vector2(3.0f, 3.0f), 0.20f, imperfectionScale: 0.14f);
+        Material matRoofExt = GetOrMakeMat("Mat_RoofMembrane", null, new Color(0.42f, 0.41f, 0.39f), 0.14f, 0f, Vector2.one, 0f, imperfectionScale: 0.22f);
+        Material matGlass = GetOrMakeGlassMat("Mat_WindowGlass", new Color(0.84f, 0.92f, 0.96f, 0.08f));
+        Material matWater = GetOrMakeWaterMat("Mat_PoolWater", new Color(0.11f, 0.25f, 0.29f, 0.72f));
+        Material matBasin = GetOrMakeMat("Mat_PoolBasin", "CourtyardPaver", new Color(0.24f, 0.30f, 0.32f), 0.35f, 0f, new Vector2(2f, 2f), 0.5f, imperfectionScale: 0.28f);
+        Material matSoil = GetOrMakeMat("Mat_PlanterSoil", null, SoilTint, 0.06f, 0f, Vector2.one, 0f, imperfectionScale: 0.30f);
         Material matBark = GetOrMakeMat("Mat_TreeBark", "TreeBark", new Color(0.92f, 0.88f, 0.84f), 0.12f, 0f, new Vector2(2.0f, 4.0f), 0.70f);
         Material matFoliage = LoadTexture("LeafCluster") != null
             ? GetOrMakeCutoutMat("Mat_TreeLeaves", "LeafCluster", new Color(0.95f, 0.96f, 0.92f), 0.18f, 0.42f)
@@ -343,12 +334,23 @@ public static class StudySceneBuilder
         BuildOakSlatPanelZ("OakSlats_T1_Credenza", new Vector3(-11.44f, 1.55f, -2.0f), lengthZ: 3.3f, height: 2.9f, facingX: 1f, matOak, trimRoot);
         BuildOakSlatPanelZ("OakSlats_T4_Desk", new Vector3(11.44f, 1.55f, -2.0f), lengthZ: 3.3f, height: 2.9f, facingX: -1f, matOak, trimRoot);
 
-        // Subtle warm cove graze lights tucked gently behind the oak slat strips
+        // Subtle warm cove graze Area lights tucked behind the oak slat strips (even wash, zero circular hotspot)
         Color coveWarm = new Color(1.0f, 0.8745f, 0.7098f); // #FFDFB5
-        AddPointLight("CoveLight_W0_Left",  new Vector3(-3.05f, 2.60f, -6.60f), coveWarm, 0.75f, 3.8f, lightingRoot);
-        AddPointLight("CoveLight_W0_Right", new Vector3( 3.05f, 2.60f, -6.60f), coveWarm, 0.75f, 3.8f, lightingRoot);
-        AddPointLight("CoveLight_T1_Slat",  new Vector3(-11.34f, 2.65f, -2.0f), coveWarm, 0.75f, 3.8f, lightingRoot);
-        AddPointLight("CoveLight_T4_Slat",  new Vector3( 11.34f, 2.65f, -2.0f), coveWarm, 0.75f, 3.8f, lightingRoot);
+        AddBakedAreaLight("CoveLight_W0_Left",  new Vector3(-3.05f, 2.75f, -6.68f), Quaternion.Euler(22f, 0f, 0f), new Vector2(1.65f, 0.25f), coveWarm, 1.35f, 4.2f, lightingRoot);
+        AddBakedAreaLight("CoveLight_W0_Right", new Vector3( 3.05f, 2.75f, -6.68f), Quaternion.Euler(22f, 0f, 0f), new Vector2(1.65f, 0.25f), coveWarm, 1.35f, 4.2f, lightingRoot);
+        AddBakedAreaLight("CoveLight_T1_Slat",  new Vector3(-11.24f, 2.75f, -2.0f), Quaternion.Euler(22f, -90f, 0f), new Vector2(3.1f, 0.25f), coveWarm, 1.45f, 4.5f, lightingRoot);
+        AddBakedAreaLight("CoveLight_T4_Slat",  new Vector3( 11.24f, 2.75f, -2.0f), Quaternion.Euler(22f,  90f, 0f), new Vector2(3.1f, 0.25f), coveWarm, 1.45f, 4.5f, lightingRoot);
+
+        // Baked Skylight Area Lights pouring soft natural sky bounce into every room
+        Color skyBounce = new Color(0.90f, 0.95f, 1.0f);
+        AddBakedAreaLight("SkylightArea_W0", new Vector3( 0.0f, WallH + 0.06f, -10.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.1f, 8.5f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T1", new Vector3(-7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T2", new Vector3(-7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T3", new Vector3( 7.5f, WallH + 0.06f,   7.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
+        AddBakedAreaLight("SkylightArea_T4", new Vector3( 7.5f, WallH + 0.06f,  -2.0f), Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, 3.0f, 8.5f, lightingRoot);
+
+        // Recessed ceiling perimeter crown coves in all 5 rooms for crisp architectural molding
+        AddCeilingCrownCoves(trimRoot, matOak);
 
         // 4. Ceilings / Roof Slabs with Recessed Skylights (under Architecture/Ceilings for instant toggle)
         CreateRoofWithSkylight("Roof_W0", -4.84f, 4.84f, -13.84f, -6.26f, 0.0f, -10.0f, 2.6f, 2.0f, matCeiling, matRoofExt, matOak, matBronze, matGlass, ceilingsRoot);
@@ -374,6 +376,15 @@ public static class StudySceneBuilder
             dynamics = envRoot.gameObject.AddComponent<StudyAtmosphereDynamics>();
         dynamics.poolWaterMaterial = matWater;
 
+        // 5e. GPU-Instanced Foliage (3,600 meadow grass clumps + 450 wildflowers + 180 groundcover scatter)
+        StudyInstancedFoliage instanced = envRoot.gameObject.GetComponent<StudyInstancedFoliage>();
+        if (instanced == null)
+            instanced = envRoot.gameObject.AddComponent<StudyInstancedFoliage>();
+        instanced.grassMaterial = GetOrMakeInstancedMat("Mat_InstancedGrass", new Color(0.95f, 0.96f, 0.90f), 0.16f);
+        instanced.flowerMaterial = GetOrMakeInstancedMat("Mat_InstancedWildflower", new Color(0.98f, 0.94f, 0.84f), 0.22f);
+        instanced.scatterMaterial = GetOrMakeInstancedMat("Mat_InstancedGroundcover", new Color(0.85f, 0.88f, 0.78f), 0.14f);
+        instanced.Rebuild();
+
         // 6. Populate Rooms W0, T1, T2, T3, T4
         BuildRoomW0(NewGroup("W0_WarmUp", propsRoot), signageRoot, lightingRoot, matOak, matBrass, matBronze, matLampEmit, matBark, matFoliage);
         BuildRoomT1(NewGroup("T1_Vases", propsRoot), signageRoot, lightingRoot, matWalnut, matBrass, matBronze, matLampEmit);
@@ -381,18 +392,26 @@ public static class StudySceneBuilder
         BuildRoomT3(NewGroup("T3_Chairs", propsRoot), signageRoot, lightingRoot, matRug, matWalnut, matBrass, matBronze, matLampEmit);
         BuildRoomT4(NewGroup("T4_Desk", propsRoot), signageRoot, lightingRoot, matWalnut, matOak, matBrass, matBronze, matLampEmit);
 
-        // 7. Reflection Probes
+        // 7. Light Probe Group + Per-Room Box-Projected Reflection Probes
+        BuildLightProbeGroup(lightingRoot);
         CreateReflectionProbe("Probe_Courtyard", new Vector3(0f, 2.0f, 0.5f), new Vector3(12f, 6f, 20f), 256, lightingRoot);
         CreateReflectionProbe("Probe_W0", new Vector3(0f, 1.8f, -10.0f), new Vector3(9.5f, 4.0f, 7.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_WestWing", new Vector3(-7.5f, 1.8f, 2.5f), new Vector3(8.5f, 4.0f, 17.5f), 128, lightingRoot);
-        CreateReflectionProbe("Probe_EastWing", new Vector3(7.5f, 1.8f, 2.5f), new Vector3(8.5f, 4.0f, 17.5f), 128, lightingRoot);
+        CreateReflectionProbe("Probe_T1", new Vector3(-7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
+        CreateReflectionProbe("Probe_T2", new Vector3(-7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
+        CreateReflectionProbe("Probe_T3", new Vector3( 7.5f, 1.8f,  7.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
+        CreateReflectionProbe("Probe_T4", new Vector3( 7.5f, 1.8f, -2.0f), new Vector3(8.5f, 4.0f, 8.5f), 128, lightingRoot);
 
         // 8. XR Interaction Manager + XR Origin (XR Rig) with StudyDesktopWalk
         SetupXRRig();
 
-        // Save primary & pristine scenes
+        // Save scene first, then bake Global Illumination + Light Probes + Reflection Probes into LightingData.asset
         if (!EditorSceneManager.SaveScene(scene, ScenePath))
             throw new IOException("Failed to save " + ScenePath);
+
+        BakeGlobalIllumination();
+
+        if (!EditorSceneManager.SaveScene(scene, ScenePath))
+            throw new IOException("Failed to save baked " + ScenePath);
 
         if (savePristine)
         {
@@ -402,7 +421,7 @@ public static class StudySceneBuilder
 
         AddSceneToBuildSettings(ScenePath);
         AssetDatabase.SaveAssets();
-        Debug.Log("[StudySceneBuilder] Built and saved 5-room courtyard pavilion scene to " + ScenePath);
+        Debug.Log("[StudySceneBuilder] Built, baked GI, and saved 5-room courtyard pavilion scene to " + ScenePath);
     }
 
     // -------------------------------------------------------------------------
@@ -424,10 +443,10 @@ public static class StudySceneBuilder
             root, boxCollider: true);
         float topY = GetTopY(pedestal);
 
-        // Three distinct practice objects
-        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", null, new Color(0.29f, 0.49f, 0.56f), 0.78f, 0.05f, Vector2.one, 0f);
-        Material matSculpt = GetOrMakeMat("Mat_Practice_Sculpture", "OakWood", new Color(0.86f, 0.72f, 0.54f), 0.48f, 0.0f, Vector2.one, 0.25f);
-        Material matBowl = GetOrMakeMat("Mat_Practice_Bowl", "Plaster", new Color(0.79f, 0.50f, 0.36f), 0.32f, 0.0f, Vector2.one, 0.20f);
+        // Three distinct practice objects (ceramic glaze PBR sheen + non-static so edits leave no baked shadow ghost)
+        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", "Ceramic_Glaze", new Color(0.29f, 0.49f, 0.56f), 0.78f, 0.04f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
+        Material matSculpt = GetOrMakeMat("Mat_Practice_Sculpture", "OakWood", new Color(0.86f, 0.72f, 0.54f), 0.48f, 0.0f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
+        Material matBowl = GetOrMakeMat("Mat_Practice_Bowl", "Ceramic_Glaze", new Color(0.79f, 0.50f, 0.36f), 0.42f, 0.0f, Vector2.one, 0.22f, imperfectionScale: 0.16f);
 
         GameObject sphere = LoadOrFallbackModel("Practice_Sphere", "PracticeSphere",
             new Vector3(-0.65f, topY, -8.3f), Quaternion.identity, new Vector3(0.28f, 0.28f, 0.28f),
@@ -468,10 +487,10 @@ public static class StudySceneBuilder
             new Vector3(2.80f, 0.80f, 0.56f), matWalnut, root, boxCollider: true);
         float topY = GetTopY(credenza);
 
-        // 3 distinct vases flush on credenza top
-        Material matVaseL = GetOrMakeMat("Mat_Vase_Left", null, new Color(0.616f, 0.694f, 0.643f), 0.58f, 0.0f, Vector2.one, 0f);   // sage-celadon #9DB1A4
-        Material matVaseM = GetOrMakeMat("Mat_Vase_Middle", null, new Color(0.953f, 0.945f, 0.925f), 0.78f, 0.0f, Vector2.one, 0f); // warm porcelain #F3F1EC
-        Material matVaseR = GetOrMakeMat("Mat_Vase_Right", "Plaster", new Color(0.780f, 0.600f, 0.478f), 0.34f, 0.0f, Vector2.one, 0.22f); // matte terracotta-sand #C7997A
+        // 3 distinct vases flush on credenza top (handmade ceramic glaze PBR maps)
+        Material matVaseL = GetOrMakeMat("Mat_Vase_Left", "Ceramic_Glaze", new Color(0.616f, 0.694f, 0.643f), 0.62f, 0.0f, Vector2.one, 0.22f, imperfectionScale: 0.18f);   // sage-celadon #9DB1A4
+        Material matVaseM = GetOrMakeMat("Mat_Vase_Middle", "Ceramic_Glaze", new Color(0.953f, 0.945f, 0.925f), 0.80f, 0.0f, Vector2.one, 0.20f, imperfectionScale: 0.15f); // warm porcelain #F3F1EC
+        Material matVaseR = GetOrMakeMat("Mat_Vase_Right", "Plaster", new Color(0.780f, 0.600f, 0.478f), 0.34f, 0.0f, Vector2.one, 0.24f, imperfectionScale: 0.20f); // matte terracotta-sand #C7997A
 
         GameObject vaseLeft = LoadOrFallbackModel("Vase_Left", "Vase_Left",
             new Vector3(-9.4f, topY, -1.05f), Quaternion.Euler(0f, 90f, 0f),
@@ -618,7 +637,7 @@ public static class StudySceneBuilder
             new Vector3(0.34f, 0.026f, 0.24f), matNotebook, root, boxCollider: false);
         PlaceFlushOnSurface(notebook, topY);
 
-        Material matMug = GetOrMakeMat("Mat_DeskMug", null, new Color(0.92f, 0.88f, 0.81f), 0.74f, 0f, Vector2.one, 0f);
+        Material matMug = GetOrMakeMat("Mat_DeskMug", "Ceramic_Glaze", new Color(0.92f, 0.88f, 0.81f), 0.76f, 0f, Vector2.one, 0.20f, imperfectionScale: 0.15f);
         GameObject mug = LoadOrFallbackModel("Desk_Mug", "DeskMug",
             new Vector3(9.32f, topY, -1.16f), Quaternion.Euler(0f, -35f, 0f),
             new Vector3(0.119f, 0.095f, 0.084f), matMug, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
@@ -670,16 +689,41 @@ public static class StudySceneBuilder
             CreateSolidBox($"Pergola_Rafter_{i:00}", new Vector3(0f, py + 0.16f, z), new Vector3(7.00f, 0.10f, 0.08f), matCedar, pergola, false);
         }
 
-        // Shallow reflecting pool (2.6m x 3.4m limestone coping, height 0.18m)
+        // Shallow reflecting pool (2.6m x 3.4m beveled limestone coping, translucent water over submerged river pebbles + bronze spout)
         Transform pool = NewGroup("ReflectingPool", courtyardRoot);
         Vector3 pc = new Vector3(0f, 0f, -0.5f);
         float pw = 2.6f, pd = 3.4f, rim = 0.18f, rimH = 0.18f;
-        CreateSolidBox("Pool_Rim_N", new Vector3(pc.x, rimH * 0.5f, pc.z + (pd - rim) * 0.5f), new Vector3(pw, rimH, rim), matLimestone, pool, true);
-        CreateSolidBox("Pool_Rim_S", new Vector3(pc.x, rimH * 0.5f, pc.z - (pd - rim) * 0.5f), new Vector3(pw, rimH, rim), matLimestone, pool, true);
-        CreateSolidBox("Pool_Rim_W", new Vector3(pc.x - (pw - rim) * 0.5f, rimH * 0.5f, pc.z), new Vector3(rim, rimH, pd - rim * 2f), matLimestone, pool, true);
-        CreateSolidBox("Pool_Rim_E", new Vector3(pc.x + (pw - rim) * 0.5f, rimH * 0.5f, pc.z), new Vector3(rim, rimH, pd - rim * 2f), matLimestone, pool, true);
+        CreateBeveledWorldBox("Pool_Rim_N", new Vector3(pc.x, rimH * 0.5f, pc.z + (pd - rim) * 0.5f), new Vector3(pw, rimH, rim), matLimestone, pool, true, 0.015f, 0.75f);
+        CreateBeveledWorldBox("Pool_Rim_S", new Vector3(pc.x, rimH * 0.5f, pc.z - (pd - rim) * 0.5f), new Vector3(pw, rimH, rim), matLimestone, pool, true, 0.015f, 0.75f);
+        CreateBeveledWorldBox("Pool_Rim_W", new Vector3(pc.x - (pw - rim) * 0.5f, rimH * 0.5f, pc.z), new Vector3(rim, rimH, pd - rim * 2f), matLimestone, pool, true, 0.015f, 0.75f);
+        CreateBeveledWorldBox("Pool_Rim_E", new Vector3(pc.x + (pw - rim) * 0.5f, rimH * 0.5f, pc.z), new Vector3(rim, rimH, pd - rim * 2f), matLimestone, pool, true, 0.015f, 0.75f);
         CreateSolidBox("Pool_Basin", new Vector3(pc.x, 0.01f, pc.z), new Vector3(pw - rim * 2f, 0.02f, pd - rim * 2f), matBasin, pool, false);
         CreateSolidBox("Pool_Water", new Vector3(pc.x, 0.13f, pc.z), new Vector3(pw - rim * 2f, 0.012f, pd - rim * 2f), matWater, pool, false);
+
+        // Submerged river pebbles on the pool basin visible through translucent water
+        Transform pebbles = NewGroup("Pool_Pebbles", pool);
+        var prng = new System.Random(4242);
+        Material matPebbleDark = GetOrMakeMat("Mat_RiverPebbleDark", "Travertine", new Color(0.24f, 0.27f, 0.28f), 0.72f, 0f, Vector2.one, 0.25f);
+        Material matPebbleLight = GetOrMakeMat("Mat_RiverPebbleLight", "Travertine", new Color(0.46f, 0.48f, 0.46f), 0.65f, 0f, Vector2.one, 0.25f);
+        for (int i = 0; i < 42; i++)
+        {
+            float px = pc.x + (float)(prng.NextDouble() * (pw - rim * 2.8f) - (pw - rim * 2.8f) * 0.5f);
+            float pz = pc.z + (float)(prng.NextDouble() * (pd - rim * 2.8f) - (pd - rim * 2.8f) * 0.5f);
+            float sx = 0.06f + (float)prng.NextDouble() * 0.09f;
+            float sz = sx * (0.72f + (float)prng.NextDouble() * 0.42f);
+            float sy = sx * 0.36f;
+            GameObject peb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            peb.name = $"Pebble_{i:00}";
+            peb.transform.SetParent(pebbles, false);
+            peb.transform.position = new Vector3(px, 0.024f + sy * 0.25f, pz);
+            peb.transform.rotation = Quaternion.Euler(0f, (float)prng.NextDouble() * 360f, 0f);
+            peb.transform.localScale = new Vector3(sx, sy, sz);
+            Object.DestroyImmediate(peb.GetComponent<Collider>());
+            peb.GetComponent<MeshRenderer>().sharedMaterial = (i % 3 == 0) ? matPebbleLight : matPebbleDark;
+        }
+        // Minimalist brushed-bronze water spout on the north coping
+        CreateBeveledWorldBox("Pool_Spout_Plate", new Vector3(pc.x, 0.21f, pc.z + pd * 0.5f - rim + 0.02f), new Vector3(0.22f, 0.07f, 0.03f), matBronze, pool, false, 0.006f, 2f);
+        CreateBeveledWorldBox("Pool_Spout_Lip", new Vector3(pc.x, 0.195f, pc.z + pd * 0.5f - rim - 0.09f), new Vector3(0.08f, 0.022f, 0.22f), matBronze, pool, false, 0.004f, 2f);
 
         // 4 corner courtyard planter boxes with trees
         Vector2[] planters =
@@ -946,11 +990,11 @@ public static class StudySceneBuilder
         if (WallH > openH)
             CreateSolidBox(name + "_Lintel", new Vector3((openX0 + openX1) * 0.5f, (openH + WallH) * 0.5f, z), new Vector3(openX1 - openX0, WallH - openH, WallT), matWall, wallsParent, true);
 
-        // Oak archway jamb trim
-        float t = 0.04f;
-        CreateSolidBox(name + "_JambL", new Vector3(openX0 + t * 0.5f, openH * 0.5f, z), new Vector3(t, openH, WallT + 0.03f), matTrim, trimParent, false);
-        CreateSolidBox(name + "_JambR", new Vector3(openX1 - t * 0.5f, openH * 0.5f, z), new Vector3(t, openH, WallT + 0.03f), matTrim, trimParent, false);
-        CreateSolidBox(name + "_Head", new Vector3((openX0 + openX1) * 0.5f, openH - t * 0.5f, z), new Vector3(openX1 - openX0, t, WallT + 0.03f), matTrim, trimParent, false);
+        // Beveled world-UV oak archway jamb trim (zero stretched wood grain!)
+        float t = 0.045f;
+        CreateBeveledWorldBox(name + "_JambL", new Vector3(openX0 + t * 0.5f, openH * 0.5f, z), new Vector3(t, openH, WallT + 0.032f), matTrim, trimParent, false, 0.008f, 0.85f);
+        CreateBeveledWorldBox(name + "_JambR", new Vector3(openX1 - t * 0.5f, openH * 0.5f, z), new Vector3(t, openH, WallT + 0.032f), matTrim, trimParent, false, 0.008f, 0.85f);
+        CreateBeveledWorldBox(name + "_Head", new Vector3((openX0 + openX1) * 0.5f, openH - t * 0.5f, z), new Vector3(openX1 - openX0, t, WallT + 0.032f), matTrim, trimParent, false, 0.008f, 0.85f);
     }
 
     static void BuildWallWithOpeningZ(string name, float x, float z0, float z1, float openZ0, float openZ1, float openH,
@@ -963,10 +1007,10 @@ public static class StudySceneBuilder
         if (WallH > openH)
             CreateSolidBox(name + "_Lintel", new Vector3(x, (openH + WallH) * 0.5f, (openZ0 + openZ1) * 0.5f), new Vector3(WallT, WallH - openH, openZ1 - openZ0), matWall, wallsParent, true);
 
-        float t = 0.04f;
-        CreateSolidBox(name + "_JambS", new Vector3(x, openH * 0.5f, openZ0 + t * 0.5f), new Vector3(WallT + 0.03f, openH, t), matTrim, trimParent, false);
-        CreateSolidBox(name + "_JambN", new Vector3(x, openH * 0.5f, openZ1 - t * 0.5f), new Vector3(WallT + 0.03f, openH, t), matTrim, trimParent, false);
-        CreateSolidBox(name + "_Head", new Vector3(x, openH - t * 0.5f, (openZ0 + openZ1) * 0.5f), new Vector3(WallT + 0.03f, t, openZ1 - openZ0), matTrim, trimParent, false);
+        float t = 0.045f;
+        CreateBeveledWorldBox(name + "_JambS", new Vector3(x, openH * 0.5f, openZ0 + t * 0.5f), new Vector3(WallT + 0.032f, openH, t), matTrim, trimParent, false, 0.008f, 0.85f);
+        CreateBeveledWorldBox(name + "_JambN", new Vector3(x, openH * 0.5f, openZ1 - t * 0.5f), new Vector3(WallT + 0.032f, openH, t), matTrim, trimParent, false, 0.008f, 0.85f);
+        CreateBeveledWorldBox(name + "_Head", new Vector3(x, openH - t * 0.5f, (openZ0 + openZ1) * 0.5f), new Vector3(WallT + 0.032f, t, openZ1 - openZ0), matTrim, trimParent, false, 0.008f, 0.85f);
     }
 
     static void BuildWallWithWindowX(string name, float x0, float x1, float z, float winX0, float winX1, float sillY, float headY,
@@ -1035,7 +1079,7 @@ public static class StudySceneBuilder
 
     static void AddBaseboardZ(string name, float x, float z0, float z1, Material mat, Transform parent)
     {
-        CreateSolidBox(name, new Vector3(x, 0.055f, (z0 + z1) * 0.5f), new Vector3(0.03f, 0.11f, z1 - z0), mat, parent, false);
+        CreateBeveledWorldBox(name, new Vector3(x, 0.055f, (z0 + z1) * 0.5f), new Vector3(0.032f, 0.11f, z1 - z0), mat, parent, false, 0.006f, 0.9f);
     }
 
     static void BuildOakSlatPanel(string name, Vector3 center, float width, float height, float facingZ, Material matOak, Transform parent)
@@ -1197,10 +1241,23 @@ public static class StudySceneBuilder
             Vector3.zero, Quaternion.identity, new Vector3(0.32f, 2.6f, 0.32f),
             matBark, tree, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
 
-        // Shared local origin with Tree_Trunk.obj (canopy sits at y ≈ 2.47..4.67m)
-        GameObject canopy = LoadOrFallbackModel("Tree_Canopy", "Tree_Canopy",
+        // Shared local origin with Tree_Trunk.obj (alternate regular and denser multi-tiered canopy for natural variety)
+        bool useDense = ((int)Mathf.Abs(groundPos.x * 3f + groundPos.z * 7f)) % 2 == 1 && ModelExists("Tree_Canopy_Dense");
+        string canopyObj = useDense ? "Tree_Canopy_Dense" : "Tree_Canopy";
+        GameObject canopy = LoadOrFallbackModel("Tree_Canopy", canopyObj,
             Vector3.zero, Quaternion.identity, new Vector3(2.8f, 2.8f, 2.8f),
             matFoliage, tree, boxCollider: false, fallbackPrim: PrimitiveType.Sphere);
+
+        // Subtle per-tree botanical foliage tint variation (deep olive, sunlit cypress green, warm sage)
+        Color[] treeTints =
+        {
+            new Color(0.92f, 0.95f, 0.88f),
+            new Color(0.84f, 0.92f, 0.80f),
+            new Color(0.98f, 0.94f, 0.84f),
+        };
+        int tIdx = Mathf.Abs(Mathf.RoundToInt(yaw)) % treeTints.Length;
+        var treeProps = new MaterialPropertyBlock();
+        treeProps.SetColor("_BaseColor", treeTints[tIdx]);
 
         foreach (MeshRenderer r in trunk.GetComponentsInChildren<MeshRenderer>(true))
         {
@@ -1211,6 +1268,7 @@ public static class StudySceneBuilder
         foreach (MeshRenderer r in canopy.GetComponentsInChildren<MeshRenderer>(true))
         {
             r.sharedMaterial = matFoliage;
+            r.SetPropertyBlock(treeProps);
             r.shadowCastingMode = ShadowCastingMode.On;
             r.receiveShadows = true;
         }
@@ -1385,23 +1443,24 @@ public static class StudySceneBuilder
     {
         RenderSettings.skybox = skyboxMat;
         RenderSettings.ambientMode = AmbientMode.Skybox;
-        RenderSettings.ambientIntensity = 1.15f;
+        RenderSettings.ambientIntensity = 1.25f;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogColor = new Color(0.8824f, 0.8941f, 0.8745f); // #E1E4DF
-        RenderSettings.fogDensity = 0.0048f;
+        RenderSettings.fogColor = new Color(0.84f, 0.89f, 0.92f); // clean crisp daylight haze
+        RenderSettings.fogDensity = 0.0038f;
 
         GameObject sunGo = new GameObject("Directional Light (Sun)");
         sunGo.transform.SetParent(lightingRoot, false);
         sunGo.transform.localRotation = Quaternion.Euler(29f, -38f, 0f);
         Light sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
-        sun.color = new Color(1.0f, 0.9333f, 0.8392f); // #FFEED6
-        sun.intensity = 2.60f;
+        sun.lightmapBakeType = LightmapBakeType.Mixed;
+        sun.color = new Color(1.0f, 0.945f, 0.865f);
+        sun.intensity = 2.85f;
         sun.shadows = LightShadows.Soft;
         sun.shadowBias = 0.025f;
         sun.shadowNormalBias = 0.22f;
-        sun.shadowStrength = 0.90f;
+        sun.shadowStrength = 0.86f;
         RenderSettings.sun = sun;
 
         GameObject volGo = new GameObject("Global PostProcess Volume");
@@ -1469,10 +1528,123 @@ public static class StudySceneBuilder
         go.transform.position = pos;
         Light l = go.AddComponent<Light>();
         l.type = LightType.Point;
+        l.lightmapBakeType = LightmapBakeType.Baked;
         l.color = color;
         l.intensity = intensity;
         l.range = range;
         l.shadows = LightShadows.None;
+    }
+
+    static void AddBakedAreaLight(string name, Vector3 pos, Quaternion rot, Vector2 areaSize, Color color, float intensity, float range, Transform parent)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.position = pos;
+        go.transform.rotation = rot;
+        Light l = go.AddComponent<Light>();
+        l.type = LightType.Rectangle;
+        l.lightmapBakeType = LightmapBakeType.Baked;
+        l.areaSize = areaSize;
+        l.color = color;
+        l.intensity = intensity;
+        l.range = range;
+        l.shadows = LightShadows.Soft;
+    }
+
+    static void AddCeilingCrownCoves(Transform trimParent, Material matTrim)
+    {
+        float y = WallH - 0.032f;
+        float h = 0.064f;
+        float d = 0.052f;
+        var rooms = new[]
+        {
+            ("W0", -4.5f, 4.5f, -13.5f, -6.5f),
+            ("T1", -11.5f, -3.5f, -6.0f, 2.0f),
+            ("T2", -11.5f, -3.5f, 3.0f, 11.0f),
+            ("T3", 3.5f, 11.5f, 3.0f, 11.0f),
+            ("T4", 3.5f, 11.5f, -6.0f, 2.0f),
+        };
+        Transform group = NewGroup("CeilingCrownCoves", trimParent);
+        foreach (var (id, x0, x1, z0, z1) in rooms)
+        {
+            float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
+            float w = x1 - x0, len = z1 - z0;
+            CreateBeveledWorldBox($"Crown_{id}_N", new Vector3(cx, y, z1 - d * 0.5f), new Vector3(w, h, d), matTrim, group, false, 0.008f, 0.9f);
+            CreateBeveledWorldBox($"Crown_{id}_S", new Vector3(cx, y, z0 + d * 0.5f), new Vector3(w, h, d), matTrim, group, false, 0.008f, 0.9f);
+            CreateBeveledWorldBox($"Crown_{id}_W", new Vector3(x0 + d * 0.5f, y, cz), new Vector3(d, h, len), matTrim, group, false, 0.008f, 0.9f);
+            CreateBeveledWorldBox($"Crown_{id}_E", new Vector3(x1 - d * 0.5f, y, cz), new Vector3(d, h, len), matTrim, group, false, 0.008f, 0.9f);
+        }
+    }
+
+    static void BuildLightProbeGroup(Transform lightingRoot)
+    {
+        GameObject go = new GameObject("StudyLightProbeGroup");
+        go.transform.SetParent(lightingRoot, false);
+        var lpg = go.AddComponent<LightProbeGroup>();
+        var pts = new List<Vector3>(140);
+        float[] heights = { 0.45f, 1.30f, 2.55f };
+
+        void AddRoomGrid(float x0, float x1, float z0, float z1, int nx, int nz)
+        {
+            for (int ix = 0; ix < nx; ix++)
+            for (int iz = 0; iz < nz; iz++)
+            {
+                float x = Mathf.Lerp(x0, x1, nx == 1 ? 0.5f : ix / (float)(nx - 1));
+                float z = Mathf.Lerp(z0, z1, nz == 1 ? 0.5f : iz / (float)(nz - 1));
+                foreach (float y in heights)
+                    pts.Add(new Vector3(x, y, z));
+            }
+        }
+
+        AddRoomGrid(-3.4f,  3.4f, -12.3f, -7.5f, 3, 2); // W0
+        AddRoomGrid(-10.2f, -4.7f, -4.8f,  0.8f, 3, 2); // T1
+        AddRoomGrid(-10.2f, -4.7f,  4.2f,  9.8f, 3, 2); // T2
+        AddRoomGrid(  4.7f, 10.2f,  4.2f,  9.8f, 3, 2); // T3
+        AddRoomGrid(  4.7f, 10.2f, -4.8f,  0.8f, 3, 2); // T4
+        AddRoomGrid( -2.2f,  2.2f, -5.0f,  9.2f, 2, 4); // Courtyard
+        // Corridors
+        foreach (float y in new[] { 0.8f, 2.2f })
+        {
+            pts.Add(new Vector3(-7.5f, y, 2.5f));
+            pts.Add(new Vector3( 7.5f, y, 2.5f));
+        }
+
+        lpg.probePositions = pts.ToArray();
+    }
+
+    static void BakeGlobalIllumination()
+    {
+        const string lsPath = SettingsDir + "/StudyLightingSettings.lighting";
+        LightingSettings ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(lsPath);
+        if (ls == null)
+        {
+            ls = new LightingSettings { name = "StudyLightingSettings" };
+            AssetDatabase.CreateAsset(ls, lsPath);
+        }
+        ls.bakedGI = true;
+        ls.realtimeGI = false;
+        ls.lightmapper = LightingSettings.Lightmapper.ProgressiveCPU;
+        ls.mixedBakeMode = MixedLightingMode.Shadowmask;
+        ls.maxBounces = 3;
+        ls.indirectScale = 1.65f;
+        ls.albedoBoost = 1.35f;
+        ls.ao = true;
+        ls.aoMaxDistance = 0.85f;
+        ls.aoExponentIndirect = 1.2f;
+        ls.aoExponentDirect = 0.45f;
+        ls.lightmapResolution = 14f;
+        ls.directSampleCount = 20;
+        ls.indirectSampleCount = 64;
+        ls.environmentSampleCount = 64;
+        ls.denoiserTypeDirect = LightingSettings.DenoiserType.OpenImage;
+        ls.denoiserTypeIndirect = LightingSettings.DenoiserType.OpenImage;
+        ls.denoiserTypeAO = LightingSettings.DenoiserType.OpenImage;
+        EditorUtility.SetDirty(ls);
+        Lightmapping.lightingSettings = ls;
+        Lightmapping.giWorkflowMode = Lightmapping.GIWorkflowMode.OnDemand;
+
+        bool ok = Lightmapping.Bake();
+        Debug.Log($"[StudySceneBuilder] Lightmapping.Bake() finished -> ok={ok}");
     }
 
     static void AddSpotLight(string name, Vector3 pos, Vector3 target, float intensity, float angle, float range, Transform parent, bool castShadows = false)
@@ -1483,6 +1655,7 @@ public static class StudySceneBuilder
         go.transform.rotation = Quaternion.LookRotation((target - pos).normalized, Vector3.up);
         Light l = go.AddComponent<Light>();
         l.type = LightType.Spot;
+        l.lightmapBakeType = LightmapBakeType.Mixed;
         l.color = new Color(1.0f, 0.955f, 0.88f);
         l.intensity = intensity;
         l.spotAngle = angle;
@@ -1491,7 +1664,7 @@ public static class StudySceneBuilder
         if (castShadows)
         {
             l.shadows = LightShadows.Soft;
-            l.shadowStrength = 0.62f;
+            l.shadowStrength = 0.58f;
             l.shadowBias = 0.035f;
             l.shadowNormalBias = 0.25f;
         }
@@ -1499,6 +1672,16 @@ public static class StudySceneBuilder
         {
             l.shadows = LightShadows.None;
         }
+
+        // Subtle recessed brushed-bronze ceiling bezel ring around each spotlight
+        GameObject bezel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        bezel.name = name + "_Bezel";
+        bezel.transform.SetParent(parent, false);
+        bezel.transform.position = new Vector3(pos.x, WallH - 0.006f, pos.z);
+        bezel.transform.localScale = new Vector3(0.11f, 0.01f, 0.11f);
+        Object.DestroyImmediate(bezel.GetComponent<Collider>());
+        Material bronzeMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsDir}/Mat_DarkBronze.mat");
+        if (bronzeMat != null) bezel.GetComponent<MeshRenderer>().sharedMaterial = bronzeMat;
     }
 
     static void CreateReflectionProbe(string name, Vector3 pos, Vector3 size, int res, Transform parent)
@@ -1507,7 +1690,7 @@ public static class StudySceneBuilder
         go.transform.SetParent(parent, false);
         go.transform.position = pos;
         ReflectionProbe rp = go.AddComponent<ReflectionProbe>();
-        rp.mode = ReflectionProbeMode.Realtime;
+        rp.mode = ReflectionProbeMode.Baked;
         rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
         rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
         rp.resolution = res;
@@ -1535,9 +1718,9 @@ public static class StudySceneBuilder
                         var fso = new SerializedObject(featObj);
                         var activeProp = fso.FindProperty("m_Active");
                         if (activeProp != null) activeProp.boolValue = true;
-                        SetFloatProp(fso, "m_Settings.Intensity", 0.68f);
-                        SetFloatProp(fso, "m_Settings.DirectLightingStrength", 0.36f);
-                        SetFloatProp(fso, "m_Settings.Radius", 0.40f);
+                        SetFloatProp(fso, "m_Settings.Intensity", 0.52f);
+                        SetFloatProp(fso, "m_Settings.DirectLightingStrength", 0.25f);
+                        SetFloatProp(fso, "m_Settings.Radius", 0.35f);
                         var samplesProp = fso.FindProperty("m_Settings.Samples");
                         if (samplesProp != null) samplesProp.intValue = 2;
                         fso.ApplyModifiedPropertiesWithoutUndo();
@@ -1549,7 +1732,7 @@ public static class StudySceneBuilder
             EditorUtility.SetDirty(rendererAsset);
         }
 
-        // Tune PC_RPAsset.asset HDR, MSAA, additional lights, and soft shadows
+        // Tune PC_RPAsset.asset: true HDR ACES color grading, MSAA 4x, additional lights, and crisp soft shadows
         const string rpPath = "Assets/Settings/PC_RPAsset.asset";
         var rpAsset = AssetDatabase.LoadAssetAtPath<ScriptableObject>(rpPath);
         if (rpAsset != null)
@@ -1557,6 +1740,10 @@ public static class StudySceneBuilder
             var so = new SerializedObject(rpAsset);
             var hdr = so.FindProperty("m_SupportsHDR");
             if (hdr != null) hdr.boolValue = true;
+            var cgMode = so.FindProperty("m_ColorGradingMode");
+            if (cgMode != null) cgMode.intValue = 1; // High Dynamic Range (true HDR ACES!)
+            var cgLut = so.FindProperty("m_ColorGradingLutSize");
+            if (cgLut != null) cgLut.intValue = 32;
             var msaa = so.FindProperty("m_MSAA");
             if (msaa != null) msaa.intValue = 4;
             var addLimit = so.FindProperty("m_AdditionalLightsPerObjectLimit");
@@ -1572,6 +1759,12 @@ public static class StudySceneBuilder
             if (shadowRes != null) shadowRes.intValue = 4096;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(rpAsset);
+
+            if (rpAsset is RenderPipelineAsset rpa)
+            {
+                GraphicsSettings.defaultRenderPipeline = rpa;
+                QualitySettings.renderPipeline = rpa;
+            }
         }
     }
 
@@ -1584,45 +1777,45 @@ public static class StudySceneBuilder
             AssetDatabase.CreateAsset(profile, PostProcessPath);
         }
 
-        // Tonemapping (ACES)
+        // Tonemapping (HDR ACES Filmic)
         var tm = EnsureVolumeComponent<Tonemapping>(profile);
         tm.mode.Override(TonemappingMode.ACES);
 
         // Bloom
         var bloom = EnsureVolumeComponent<Bloom>(profile);
-        bloom.threshold.Override(1.05f);
-        bloom.intensity.Override(0.24f);
-        bloom.scatter.Override(0.68f);
+        bloom.threshold.Override(1.10f);
+        bloom.intensity.Override(0.22f);
+        bloom.scatter.Override(0.70f);
         bloom.tint.Override(new Color(1.0f, 0.96f, 0.90f));
         bloom.highQualityFiltering.Override(true);
 
         // ColorAdjustments
         var ca = EnsureVolumeComponent<ColorAdjustments>(profile);
-        ca.postExposure.Override(0.08f);
-        ca.contrast.Override(12f);
-        ca.saturation.Override(-5f);
+        ca.postExposure.Override(0.12f);
+        ca.contrast.Override(10f);
+        ca.saturation.Override(2f);
 
         // WhiteBalance
         var wb = EnsureVolumeComponent<WhiteBalance>(profile);
-        wb.temperature.Override(7f);
-        wb.tint.Override(1f);
+        wb.temperature.Override(4f);
+        wb.tint.Override(0f);
 
         // LiftGammaGain
         var lgg = EnsureVolumeComponent<LiftGammaGain>(profile);
-        lgg.lift.Override(new Vector4(0.985f, 0.992f, 1.012f, -0.02f));
-        lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
-        lgg.gain.Override(new Vector4(1.03f, 1.01f, 0.98f, 0.015f));
+        lgg.lift.Override(new Vector4(0.990f, 0.995f, 1.008f, -0.01f));
+        lgg.gamma.Override(new Vector4(1.005f, 1.002f, 0.998f, 0f));
+        lgg.gain.Override(new Vector4(1.025f, 1.010f, 0.985f, 0.012f));
 
         // FilmGrain
         var fg = EnsureVolumeComponent<FilmGrain>(profile);
         fg.type.Override(FilmGrainLookup.Thin1);
-        fg.intensity.Override(0.055f);
+        fg.intensity.Override(0.035f);
         fg.response.Override(0.8f);
 
         // Vignette
         var vig = EnsureVolumeComponent<Vignette>(profile);
-        vig.intensity.Override(0.14f);
-        vig.smoothness.Override(0.48f);
+        vig.intensity.Override(0.12f);
+        vig.smoothness.Override(0.50f);
 
         EditorUtility.SetDirty(profile);
         AssetDatabase.SaveAssets();
@@ -1655,12 +1848,12 @@ public static class StudySceneBuilder
         {
             mat.shader = shader;
         }
-        mat.SetFloat("_SunSize", 0.038f);
-        mat.SetFloat("_SunSizeConvergence", 7f);
-        mat.SetFloat("_AtmosphereThickness", 1.22f);
-        mat.SetColor("_SkyTint", new Color(0.54f, 0.68f, 0.84f));
-        mat.SetColor("_GroundColor", new Color(0.42f, 0.44f, 0.38f));
-        mat.SetFloat("_Exposure", 1.18f);
+        mat.SetFloat("_SunSize", 0.032f);
+        mat.SetFloat("_SunSizeConvergence", 8f);
+        mat.SetFloat("_AtmosphereThickness", 0.82f);
+        mat.SetColor("_SkyTint", new Color(0.46f, 0.65f, 0.90f));
+        mat.SetColor("_GroundColor", new Color(0.34f, 0.37f, 0.32f));
+        mat.SetFloat("_Exposure", 1.22f);
         EditorUtility.SetDirty(mat);
         return mat;
     }
@@ -1895,7 +2088,7 @@ public static class StudySceneBuilder
     // -------------------------------------------------------------------------
 
     static Material GetOrMakeMat(string matName, string texBase, Color baseColor, float smoothness, float metallic,
-        Vector2 tiling, float bumpScale)
+        Vector2 tiling, float bumpScale, float imperfectionScale = 0f)
     {
         if (_matCache != null && _matCache.TryGetValue(matName, out Material cached) && cached != null)
             return cached;
@@ -1912,6 +2105,7 @@ public static class StudySceneBuilder
             mat.shader = _litShader;
         }
 
+        mat.enableInstancing = true;
         mat.SetColor("_BaseColor", baseColor);
         mat.SetFloat("_Smoothness", smoothness);
         mat.SetFloat("_Metallic", metallic);
@@ -1937,12 +2131,93 @@ public static class StudySceneBuilder
                 mat.SetTexture("_MetallicGlossMap", msMap);
                 mat.SetTextureScale("_MetallicGlossMap", tiling);
                 mat.EnableKeyword("_METALLICSPECGLOSSMAP");
-                mat.SetFloat("_Smoothness", 0.92f);
+                mat.SetFloat("_Smoothness", 0.94f);
+            }
+
+            Texture2D aoMap = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/{texBase}_AO.png");
+            if (aoMap != null)
+            {
+                mat.SetTexture("_OcclusionMap", aoMap);
+                mat.SetTextureScale("_OcclusionMap", tiling);
+                mat.SetFloat("_OcclusionStrength", 0.72f);
+                mat.EnableKeyword("_OCCLUSIONMAP");
+            }
+        }
+
+        if (imperfectionScale > 0f)
+        {
+            Texture2D detAlb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/Imperfection_Detail_Albedo.png");
+            Texture2D detNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/Imperfection_Detail_Normal.png");
+            if (detAlb != null || detNrm != null)
+            {
+                if (detAlb != null) mat.SetTexture("_DetailAlbedoMap", detAlb);
+                if (detNrm != null) mat.SetTexture("_DetailNormalMap", detNrm);
+                mat.SetFloat("_DetailAlbedoMapScale", imperfectionScale * 0.65f);
+                mat.SetFloat("_DetailNormalMapScale", imperfectionScale);
+                mat.SetTextureScale("_DetailAlbedoMap", tiling * 2.5f);
+                mat.EnableKeyword("_DETAIL_MULX2");
             }
         }
 
         EditorUtility.SetDirty(mat);
         if (_matCache != null) _matCache[matName] = mat;
+        return mat;
+    }
+
+    static Material GetOrMakeWaterMat(string matName, Color tint)
+    {
+        string path = $"{MaterialsDir}/{matName}.mat";
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(_litShader) { name = matName };
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        mat.SetFloat("_Surface", 1f);
+        mat.SetFloat("_Blend", 0f);
+        mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+        mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+        mat.SetInt("_ZWrite", 0);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = (int)RenderQueue.Transparent;
+        mat.SetColor("_BaseColor", tint);
+        mat.SetFloat("_Smoothness", 0.96f);
+        mat.SetFloat("_Metallic", 0.06f);
+        mat.SetFloat("_SpecularHighlights", 1f);
+        mat.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        mat.SetFloat("_EnvironmentReflections", 1f);
+        mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        Texture2D waterRipple = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexturesDir}/WaterRipple_Normal.png");
+        if (waterRipple != null)
+        {
+            mat.SetTexture("_BumpMap", waterRipple);
+            mat.SetFloat("_BumpScale", 0.14f);
+            mat.SetTextureScale("_BumpMap", new Vector2(3.5f, 4.5f));
+            mat.EnableKeyword("_NORMALMAP");
+        }
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    static Material GetOrMakeInstancedMat(string matName, Color color, float smoothness)
+    {
+        string path = $"{MaterialsDir}/{matName}.mat";
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(_litShader) { name = matName };
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        else if (mat.shader != _litShader)
+        {
+            mat.shader = _litShader;
+        }
+        mat.enableInstancing = true;
+        mat.SetColor("_BaseColor", color);
+        mat.SetFloat("_Smoothness", smoothness);
+        mat.SetFloat("_Metallic", 0f);
+        mat.SetInt("_Cull", 0); // double-sided grass blades & petals
+        EditorUtility.SetDirty(mat);
         return mat;
     }
 
@@ -2063,12 +2338,12 @@ public static class StudySceneBuilder
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         mat.renderQueue = (int)RenderQueue.Transparent;
         mat.SetColor("_BaseColor", tint);
-        mat.SetFloat("_Smoothness", 0.08f);
+        mat.SetFloat("_Smoothness", 0.92f);
         mat.SetFloat("_Metallic", 0f);
-        mat.SetFloat("_SpecularHighlights", 0f);
-        mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
-        mat.SetFloat("_EnvironmentReflections", 0f);
-        mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        mat.SetFloat("_SpecularHighlights", 1f);
+        mat.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        mat.SetFloat("_EnvironmentReflections", 1f);
+        mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
         EditorUtility.SetDirty(mat);
         return mat;
     }
@@ -2564,6 +2839,107 @@ public static class StudySceneBuilder
         if (parent != null)
             go.transform.SetParent(parent, false);
         return go.transform;
+    }
+
+    static GameObject CreateBeveledWorldBox(string name, Vector3 center, Vector3 size, Material mat, Transform parent, bool addCollider, float bevel = 0.01f, float uvScale = 1.0f)
+    {
+        // Procedural chamfered box with true world-space UV mapping (zero texture stretching on trim/coping/archways)
+        float b = Mathf.Min(bevel, Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 0.30f);
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.position = center;
+        Mesh mesh = BuildBeveledBoxMesh(size, b, uvScale);
+        mesh.name = name + "_Beveled";
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        if (addCollider)
+        {
+            var bc = go.AddComponent<BoxCollider>();
+            bc.size = size;
+        }
+        GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+        return go;
+    }
+
+    static Mesh BuildBeveledBoxMesh(Vector3 size, float b, float uvScale)
+    {
+        float hx = size.x * 0.5f, hy = size.y * 0.5f, hz = size.z * 0.5f;
+        float ix = hx - b, iy = hy - b, iz = hz - b;
+        var verts = new List<Vector3>(144);
+        var uvs = new List<Vector2>(144);
+        var tris = new List<int>(216);
+
+        void AddQuad(Vector3 a, Vector3 bPt, Vector3 c, Vector3 d, Vector3 nrm)
+        {
+            int s = verts.Count;
+            verts.Add(a); verts.Add(bPt); verts.Add(c); verts.Add(d);
+            Vector3 absN = new Vector3(Mathf.Abs(nrm.x), Mathf.Abs(nrm.y), Mathf.Abs(nrm.z));
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 p = verts[s + i];
+                if (absN.y >= absN.x && absN.y >= absN.z) uvs.Add(new Vector2(p.x, p.z) * uvScale);
+                else if (absN.x >= absN.z) uvs.Add(new Vector2(p.z, p.y) * uvScale);
+                else uvs.Add(new Vector2(p.x, p.y) * uvScale);
+            }
+            tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+            tris.Add(s); tris.Add(s + 2); tris.Add(s + 3);
+        }
+
+        // 6 main inset faces
+        AddQuad(new Vector3(-ix, -iy,  hz), new Vector3( ix, -iy,  hz), new Vector3( ix,  iy,  hz), new Vector3(-ix,  iy,  hz), Vector3.forward);
+        AddQuad(new Vector3( ix, -iy, -hz), new Vector3(-ix, -iy, -hz), new Vector3(-ix,  iy, -hz), new Vector3( ix,  iy, -hz), Vector3.back);
+        AddQuad(new Vector3( hx, -iy,  iz), new Vector3( hx, -iy, -iz), new Vector3( hx,  iy, -iz), new Vector3( hx,  iy,  iz), Vector3.right);
+        AddQuad(new Vector3(-hx, -iy, -iz), new Vector3(-hx, -iy,  iz), new Vector3(-hx,  iy,  iz), new Vector3(-hx,  iy, -iz), Vector3.left);
+        AddQuad(new Vector3(-ix,  hy,  iz), new Vector3( ix,  hy,  iz), new Vector3( ix,  hy, -iz), new Vector3(-ix,  hy, -iz), Vector3.up);
+        AddQuad(new Vector3(-ix, -hy, -iz), new Vector3( ix, -hy, -iz), new Vector3( ix, -hy,  iz), new Vector3(-ix, -hy,  iz), Vector3.down);
+
+        // 12 chamfered edges
+        AddQuad(new Vector3(-ix,  iy,  hz), new Vector3( ix,  iy,  hz), new Vector3( ix,  hy,  iz), new Vector3(-ix,  hy,  iz), new Vector3(0, 1, 1).normalized);
+        AddQuad(new Vector3( ix,  iy, -hz), new Vector3(-ix,  iy, -hz), new Vector3(-ix,  hy, -iz), new Vector3( ix,  hy, -iz), new Vector3(0, 1, -1).normalized);
+        AddQuad(new Vector3( hx,  iy,  iz), new Vector3( hx,  iy, -iz), new Vector3( ix,  hy, -iz), new Vector3( ix,  hy,  iz), new Vector3(1, 1, 0).normalized);
+        AddQuad(new Vector3(-hx,  iy, -iz), new Vector3(-hx,  iy,  iz), new Vector3(-ix,  hy,  iz), new Vector3(-ix,  hy, -iz), new Vector3(-1, 1, 0).normalized);
+
+        AddQuad(new Vector3( ix, -iy,  hz), new Vector3(-ix, -iy,  hz), new Vector3(-ix, -hy,  iz), new Vector3( ix, -hy,  iz), new Vector3(0, -1, 1).normalized);
+        AddQuad(new Vector3(-ix, -iy, -hz), new Vector3( ix, -iy, -hz), new Vector3( ix, -hy, -iz), new Vector3(-ix, -hy, -iz), new Vector3(0, -1, -1).normalized);
+        AddQuad(new Vector3( hx, -iy, -iz), new Vector3( hx, -iy,  iz), new Vector3( ix, -hy,  iz), new Vector3( ix, -hy, -iz), new Vector3(1, -1, 0).normalized);
+        AddQuad(new Vector3(-hx, -iy,  iz), new Vector3(-hx, -iy, -iz), new Vector3(-ix, -hy, -iz), new Vector3(-ix, -hy,  iz), new Vector3(-1, -1, 0).normalized);
+
+        AddQuad(new Vector3( ix, -iy,  hz), new Vector3( hx, -iy,  iz), new Vector3( hx,  iy,  iz), new Vector3( ix,  iy,  hz), new Vector3(1, 0, 1).normalized);
+        AddQuad(new Vector3(-hx, -iy,  iz), new Vector3(-ix, -iy,  hz), new Vector3(-ix,  iy,  hz), new Vector3(-hx,  iy,  iz), new Vector3(-1, 0, 1).normalized);
+        AddQuad(new Vector3( hx, -iy, -iz), new Vector3( ix, -iy, -hz), new Vector3( ix,  iy, -hz), new Vector3( hx,  iy, -iz), new Vector3(1, 0, -1).normalized);
+        AddQuad(new Vector3(-ix, -iy, -hz), new Vector3(-hx, -iy, -iz), new Vector3(-hx,  iy, -iz), new Vector3(-ix,  iy, -hz), new Vector3(-1, 0, -1).normalized);
+
+        // 8 watertight corner triangles
+        void AddTri(Vector3 a, Vector3 bPt, Vector3 c, Vector3 nrm)
+        {
+            int s = verts.Count;
+            verts.Add(a); verts.Add(bPt); verts.Add(c);
+            uvs.Add(new Vector2(a.x, a.z) * uvScale);
+            uvs.Add(new Vector2(bPt.x, bPt.z) * uvScale);
+            uvs.Add(new Vector2(c.x, c.z) * uvScale);
+            tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+        }
+        foreach (float sx in new[] { -1f, 1f })
+        foreach (float sy in new[] { -1f, 1f })
+        foreach (float sz in new[] { -1f, 1f })
+        {
+            Vector3 pX = new Vector3(sx * hx, sy * iy, sz * iz);
+            Vector3 pY = new Vector3(sx * ix, sy * hy, sz * iz);
+            Vector3 pZ = new Vector3(sx * ix, sy * iy, sz * hz);
+            Vector3 outDir = new Vector3(sx, sy, sz).normalized;
+            Vector3 cross = Vector3.Cross(pY - pX, pZ - pX);
+            if (Vector3.Dot(cross, outDir) >= 0f) AddTri(pX, pY, pZ, outDir);
+            else AddTri(pX, pZ, pY, outDir);
+        }
+
+        var m = new Mesh();
+        m.SetVertices(verts);
+        m.SetUVs(0, uvs);
+        m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        m.RecalculateTangents();
+        m.RecalculateBounds();
+        return m;
     }
 
     static GameObject CreateSolidBox(string name, Vector3 center, Vector3 size, Material mat, Transform parent, bool addCollider)

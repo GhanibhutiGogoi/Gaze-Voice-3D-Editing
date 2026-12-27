@@ -93,6 +93,62 @@ class PointingWordsTest(unittest.TestCase):
         words = [{"text": "this"}, {"text": "that", "start": 0.1, "end": 0.3}]
         self.assertEqual([w.text for w in pointing_words(words, 0.0)], ["that"])
 
+    def test_chinese_pointing_words_merged_char_by_char_traditional_and_mixed(self):
+        # Char-by-char tokens
+        chars = said(("把", 0.0, 0.1), ("这", 0.1, 0.2), ("个", 0.2, 0.3), ("花", 0.3, 0.4), ("瓶", 0.4, 0.5),
+                     ("变", 0.5, 0.6), ("大", 0.6, 0.7))
+        found = pointing_words(chars, 100.0)
+        self.assertEqual([w.text for w in found], ["这个"])
+        self.assertAlmostEqual(found[0].start, 100.1)
+        self.assertAlmostEqual(found[0].end, 100.3)
+
+        # Merged tokens with object + place word
+        merged = said(("把这个", 0.0, 0.4), ("移到这里", 0.4, 0.9))
+        found = pointing_words(merged, 50.0)
+        self.assertEqual([w.text for w in found], ["这个", "这里"])
+        self.assertGreater(found[1].start, found[0].end)
+
+        # Traditional Chinese
+        trad = said(("把這個", 0.0, 0.4), ("放到這裡", 0.4, 0.9))
+        self.assertEqual([w.text for w in pointing_words(trad, 0.0)], ["這個", "這裡"])
+
+        # Mixed CN + EN code-switching
+        mixed = said(("把这个", 0.0, 0.4), ("vase", 0.4, 0.6), ("放到", 0.6, 0.8), ("here", 0.8, 1.0))
+        self.assertEqual([w.text for w in pointing_words(mixed, 0.0)], ["这个", "here"])
+
+        # Non-deictic discourse words must NOT trigger gaze
+        discourse = said(("那么", 0.0, 0.2), ("这样", 0.2, 0.4), ("把那个", 0.4, 0.7), ("变大", 0.7, 0.9))
+        self.assertEqual([w.text for w in pointing_words(discourse, 0.0)], ["那个"])
+
+    def test_chinese_place_words_resolve_to_ground_and_workplane(self):
+        from gazevoice.voice.gaze import ground, ground_cast, is_place_word
+
+        self.assertTrue(is_place_word("这里"))
+        self.assertTrue(is_place_word("那里"))
+        self.assertTrue(is_place_word("這兒"))
+        self.assertFalse(is_place_word("这个"))
+
+        samples = [{"t": 100.0 + i * 0.05, "uid": 7, "name": "Floor", "point": [1.5, 0.0, 2.5],
+                    "normal": [0.0, 1.0, 0.0]} for i in range(20)]
+        res = ground_cast(pointing_words(said(("这里", 0.4, 0.6)), 100.0), samples)
+        self.assertEqual(res.status, "resolved")
+        self.assertEqual(res.misses[0].point, [1.5, 0.0, 2.5])
+
+        track = GazeTrack()
+        for i in range(20):
+            track.add(GazeSample(100.0 + i * 0.05, 0.5, 0.5, 1.0))
+        g = ground(
+            said(("把花瓶放到这里", 0.0, 0.8)),
+            100.0,
+            track,
+            (0.05, 0.05),
+            pick=lambda pts: [None] * len(pts),
+            piece=lambda c: None,
+            place=lambda u, v: {"point": [2.0, 0.0, 3.0], "plane": "y=0"},
+        )
+        self.assertEqual(g.status, "resolved")
+        self.assertEqual(g.misses[0].point, [2.0, 0.0, 3.0])
+
 
 class GazeTrackTest(unittest.TestCase):
     def test_the_track_forgets_old_samples(self):

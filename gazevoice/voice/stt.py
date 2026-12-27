@@ -101,7 +101,8 @@ class SpeechService:
                 except ValueError:
                     continue
 
-    def transcribe(self, audio: Path, prompt: str | None = None, timeout: float = 60.0) -> dict:
+    def transcribe(self, audio: Path, prompt: str | None = None, language: str | None = None,
+                   timeout: float = 60.0) -> dict:
         with self._lock:
             if not self.alive:
                 raise SpeechError(f"Speech-to-text isn't running: {self._stderr_tail()}")
@@ -109,6 +110,8 @@ class SpeechService:
             request = {"id": rid, "audio": str(audio)}
             if prompt:
                 request["prompt"] = prompt
+            if language in ("en", "zh"):
+                request["language"] = language
             try:
                 assert self.proc and self.proc.stdin
                 self.proc.stdin.write(json.dumps(request) + "\n")

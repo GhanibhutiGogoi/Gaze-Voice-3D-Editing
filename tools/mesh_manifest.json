@@ -2,7 +2,7 @@
   "generator": "tools/generate_study_meshes.py",
   "models_dir": "unity_study_project/Assets/StudyScene/Models",
   "coordinate_system": "Right-handed OBJ (+X right, +Y up, +Z front), CCW outward winding, UVs in [0,1]",
-  "mesh_count": 27,
+  "mesh_count": 28,
   "meshes": {
     "Credenza": {
       "min_x": -1.4,
@@ -450,6 +450,37 @@
         "ground_at_origin": false
       }
     },
+    "Tree_Canopy_Dense": {
+      "min_x": -2.232963,
+      "max_x": 2.617059,
+      "min_y": 2.407416,
+      "max_y": 5.132068,
+      "min_z": -2.334321,
+      "max_z": 2.276126,
+      "width_x": 4.850022,
+      "height_y": 2.724652,
+      "depth_z": 4.610448,
+      "tris": 5616,
+      "file": "unity_study_project/Assets/StudyScene/Models/Tree_Canopy_Dense.obj",
+      "size_kb": 523.6,
+      "metadata": {
+        "shared_local_origin": true,
+        "trunk_height_m": 4.3653,
+        "canopy_min_y_m": 2.4074,
+        "canopy_max_y_m": 4.8914,
+        "num_primary_limbs": 6,
+        "num_secondary_branches": 15,
+        "num_tertiary_branches": 12,
+        "num_sub_branches": 27,
+        "num_leaf_cards": 351,
+        "uv_mode": "full_[0,1]_per_card_for_alpha_cutout",
+        "albedo_texture_hint": "LeafCluster_Albedo.png",
+        "placement_note": "Place Tree_Trunk.obj and Tree_Canopy.obj at the EXACT same (x, 0, z) world position.",
+        "variant": "dense_layered_canopy",
+        "aligned_with": "Tree_Trunk.obj",
+        "ground_at_origin": false
+      }
+    },
     "MeadowTuft": {
       "min_x": -0.35,
       "max_x": 0.35,
@@ -554,7 +585,7 @@
       }
     }
   },
-  "total_tris": 56638,
-  "total_size_kb": 3828.1,
-  "total_size_mb": 3.74
+  "total_tris": 62254,
+  "total_size_kb": 4351.7,
+  "total_size_mb": 4.25
 }

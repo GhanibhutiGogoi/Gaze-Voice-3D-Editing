@@ -165,6 +165,12 @@ public class StudyDesktopWalk : MonoBehaviour
         _teleportEndPitch = targetPitch;
     }
 
+    public void SyncFromTransform()
+    {
+        _isTeleporting = false;
+        _yaw = transform.eulerAngles.y;
+    }
+
     private void InitializeDesktopRig()
     {
         if (cameraOffset == null)

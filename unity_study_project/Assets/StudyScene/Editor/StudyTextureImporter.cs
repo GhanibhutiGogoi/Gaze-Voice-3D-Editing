@@ -54,7 +54,8 @@ public class StudyTextureImporter : AssetPostprocessor
             importer.wrapMode = TextureWrapMode.Clamp;
         }
         else if (path.IndexOf("/Textures/", StringComparison.OrdinalIgnoreCase) >= 0
-                 && path.EndsWith("_MetallicSmoothness.png", StringComparison.OrdinalIgnoreCase))
+                 && (path.EndsWith("_MetallicSmoothness.png", StringComparison.OrdinalIgnoreCase)
+                     || path.EndsWith("_AO.png", StringComparison.OrdinalIgnoreCase)))
         {
             importer.textureType = TextureImporterType.Default;
             importer.sRGBTexture = false;

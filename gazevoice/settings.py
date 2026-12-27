@@ -12,9 +12,10 @@ from typing import Any, Mapping
 from .providers import THINKING, ProviderConfig
 from .platforms import is_windows
 
-BUILTIN_SOURCES = ("auto", "claude", "codex")  # "auto" = Claude Code when it's logged in, otherwise Codex
+BUILTIN_SOURCES = ("auto", "claude", "codex", "gemini")  # "auto" = Claude Code, Codex, then Antigravity (agy)
 API_THINKING = tuple(dict.fromkeys(value for values in THINKING.values() for value in values))
 STT_ENGINES = ("parakeet", "whisper")
+STT_LANGUAGES = ("auto", "en", "zh")  # bilingual EN+中文 by default
 GAZE_MODES = ("off", "shadow", "on")  # shadow = watch and record where you looked, but change nothing
 GAZE_SOURCES = ("camera", "mouse")  # the mouse stands in for the camera: no calibration, nearly exact
 # Unity VR is Unity with the person in a headset: Unity plays the scene to it, and a controller talks and points.
@@ -23,6 +24,12 @@ VOICE_HOSTS = ("blender", "unity", "unity_vr")
 CLAUDE_MODELS = ("default", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 EFFORTS = ("default", "low", "medium", "high", "xhigh", "max")  # how much Claude thinks (`claude --effort`)
 _RENAMED_MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+_LEGACY_GEMINI_MODELS = frozenset({
+    "gemini-2.5-pro",
+    "gemini-2.5-flash",
+    "gemini-3-pro-preview",
+    "gemini-3-flash-preview",
+})
 
 
 @dataclass(frozen=True)
@@ -33,6 +40,8 @@ class Settings:
     unity_project: str = ""  # "" = none yet; otherwise the absolute path of a Unity project
     unity_vr_project: str = ""  # Unity VR's own project, made from Unity's VR template; never the Unity one
     stt_engine: str = "parakeet"
+    stt_language: str = "auto"  # "auto" = bilingual English + Chinese, "en" = English, "zh" = Chinese
+    hands_free: bool = True  # always-on adaptive VAD listening (no button required)
     mic_device: str = ""  # "" = auto (prefer the built-in mic); otherwise an AVFoundation index
     camera_device: str = ""  # "" = auto (the Mac's own camera); otherwise the camera's name, since its number moves
     gaze_mode: str = "off"
@@ -42,11 +51,13 @@ class Settings:
     editor_source: str = "auto"
     editor_model: str = "default"
     editor_effort: str = "default"
+    editor_gemini_model: str = "default"
     editor_api_model: str = ""
     editor_api_thinking: str = "default"
     refiner_source: str = "auto"
     refiner_model: str = "claude-haiku-5-5"  # the cleanup step should be quick
     refiner_effort: str = "default"
+    refiner_gemini_model: str = "default"
     refiner_api_model: str = ""
     refiner_api_thinking: str = "off"  # on DeepSeek the default is long reasoning; cleanup should be quick
     providers: tuple = ()  # ProviderConfig.to_dict() per saved provider; keys live in the Keychain
@@ -107,6 +118,10 @@ def _check(key: str, value: Any) -> None:
         raise ValueError(f"{key} must be one of {', '.join(API_THINKING)}")
     if key == "stt_engine" and value not in STT_ENGINES:
         raise ValueError(f"stt_engine must be one of {', '.join(STT_ENGINES)}")
+    if key == "stt_language" and value not in STT_LANGUAGES:
+        raise ValueError(f"stt_language must be one of {', '.join(STT_LANGUAGES)}")
+    if key == "hands_free" and not isinstance(value, bool):
+        raise ValueError("hands_free must be true or false")
     if key == "gaze_mode" and value not in GAZE_MODES:
         raise ValueError(f"gaze_mode must be one of {', '.join(GAZE_MODES)}")
     if key == "gaze_source" and value not in GAZE_SOURCES:
@@ -118,6 +133,10 @@ def _check(key: str, value: Any) -> None:
         raise ValueError('mic_device must be "" (auto) or a valid device identifier from Routing')
     if key == "camera_device" and not (isinstance(value, str) and len(value) <= 200 and value.isprintable()):
         raise ValueError('camera_device must be "" (auto) or a camera name')
+    if key in ("editor_gemini_model", "refiner_gemini_model") and not (
+        isinstance(value, str) and 1 <= len(value) <= 120 and value.isprintable()
+    ):
+        raise ValueError(f"{key} must be 'default' or a Gemini model name")
     if key in ("editor_model", "refiner_model") and value not in CLAUDE_MODELS:
         raise ValueError(f"{key} must be one of {', '.join(CLAUDE_MODELS)}")
     if key in ("editor_effort", "refiner_effort") and value not in EFFORTS:
@@ -172,6 +191,8 @@ def load_settings(path: Path) -> Settings:
                 value = tuple(value)
             if f.name in ("editor_model", "refiner_model") and value in _RENAMED_MODELS:
                 value = _RENAMED_MODELS[value]  # saved before models were chosen by full name
+            if f.name in ("editor_gemini_model", "refiner_gemini_model") and value in _LEGACY_GEMINI_MODELS:
+                value = "default"  # migrated from deprecated npm gemini-cli slugs to Antigravity (agy)
             try:
                 settings = update_settings(settings, {f.name: value})
             except ValueError:

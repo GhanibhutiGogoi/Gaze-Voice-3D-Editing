@@ -18,6 +18,50 @@ from dataclasses import asdict, dataclass, field
 from typing import Callable, Sequence
 
 POINTING_WORDS = ("this", "that", "these", "those", "it", "them", "here", "there")
+# Simplified + Traditional Chinese pointing words (longest forms first for greedy matching).
+ZH_PLACE_WORDS = (
+    "这里", "这儿", "这边", "这块儿", "这块", "这处", "此处",
+    "這裡", "這兒", "這邊", "這塊兒", "這塊", "這處",
+    "那里", "那儿", "那边", "那块儿", "那块", "那处",
+    "那裡", "那裏", "那兒", "那邊", "那塊兒", "那塊", "那處",
+)
+ZH_OBJECT_WORDS = (
+    "这两个", "那两个", "这三个", "那三个", "這兩個", "那兩個", "這三個", "那三個",
+    "这俩", "那俩", "這倆", "那倆",
+    "这个", "那个", "这些", "那些", "它们", "他们", "她们",
+    "這個", "那個", "這些", "那些", "它們", "他們", "她們",
+    "这只", "那只", "这把", "那把", "这张", "那张", "这座", "那座",
+    "这盏", "那盏", "这件", "那件", "这排", "那排", "这组", "那组",
+    "這隻", "那隻", "這把", "那把", "這張", "那張", "這座", "那座",
+    "這盞", "那盞", "這件", "那件", "這排", "那排", "這組", "那組",
+    "这", "這", "那", "它", "牠",
+)
+_ZH_NON_DEICTIC = (
+    "这样子", "那样子", "這樣子", "那樣子",
+    "这时候", "那时候", "這時候", "那時候",
+    "那么说", "这么说", "那麼說", "這麼說",
+    "这样", "那样", "这么", "那么", "这种", "那种",
+    "這樣", "那樣", "這麼", "那麼", "這種", "那種",
+    "然后", "然後", "所以",
+)
+_ZH_PLACE_SET = frozenset(ZH_PLACE_WORDS)
+_ZH_NON_DEICTIC_SET = frozenset(_ZH_NON_DEICTIC)
+_ZH_TOKEN_RE = re.compile(
+    "|".join(
+        sorted(
+            set(_ZH_NON_DEICTIC) | set(ZH_PLACE_WORDS) | set(ZH_OBJECT_WORDS),
+            key=len,
+            reverse=True,
+        )
+    )
+)
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CJK_GAP_SECONDS = 0.45
+
+
+def is_place_word(word: str) -> bool:
+    """Whether a pointing word refers to a placement location ("here"/"there" or Chinese equivalents)."""
+    return word in ("here", "there") or word in _ZH_PLACE_SET
 BEFORE_WORD = 0.6  # seconds of gaze to read before a pointing word starts: people look, then speak
 AFTER_WORD = 0.2  # and a little after it ends
 MIN_SAMPLES = 5  # fewer good samples than this isn't a fixation
@@ -227,21 +271,63 @@ class PointingWord:
     end: float
 
 
+def _flush_cjk_run(chars: list[tuple[str, float, float]], clip_start: float, found: list[PointingWord]) -> None:
+    if not chars:
+        return
+    text = "".join(c for c, _, _ in chars)
+    for match in _ZH_TOKEN_RE.finditer(text):
+        token = match.group(0)
+        if token in _ZH_NON_DEICTIC_SET:
+            continue
+        start = chars[match.start()][1]
+        end = chars[match.end() - 1][2]
+        found.append(PointingWord(token, clip_start + start, clip_start + end))
+    chars.clear()
+
+
 def pointing_words(words: list[dict], clip_start: float) -> list[PointingWord]:
     """The pointing words among speech-to-text `words` ({"text", "start", "end"}, seconds into the clip).
 
-    `clip_start` is when the clip began on the `time.time()` clock. Case and punctuation don't matter.
+    Supports English and Simplified/Traditional Chinese (including character-by-character tokens,
+    merged tokens, and mixed CN+EN code-switching). `clip_start` is when the clip began on the
+    `time.time()` clock. Case and punctuation don't matter.
     """
-    found = []
+    found: list[PointingWord] = []
+    cjk_run: list[tuple[str, float, float]] = []
+    prev_end: float | None = None
+
     for word in words:
-        text = _EDGE_PUNCTUATION.sub("", str(word.get("text", "")).lower())
-        if text not in POINTING_WORDS:
+        raw = str(word.get("text", "")).strip()
+        if not raw:
             continue
         try:
             start, end = float(word["start"]), float(word["end"])
         except (KeyError, TypeError, ValueError):
             continue
-        found.append(PointingWord(text, clip_start + start, clip_start + end))
+        if end < start:
+            end = start
+        if _CJK_CHAR_RE.search(raw):
+            if prev_end is not None and start - prev_end > _CJK_GAP_SECONDS:
+                _flush_cjk_run(cjk_run, clip_start, found)
+            # Walk through mixed CJK/ASCII inside one STT token proportionally by character count.
+            total = max(1, len(raw))
+            dur = end - start
+            for idx, ch in enumerate(raw):
+                c_start = start + dur * (idx / total)
+                c_end = start + dur * ((idx + 1) / total)
+                if _CJK_CHAR_RE.match(ch):
+                    cjk_run.append((ch, c_start, c_end))
+                else:
+                    _flush_cjk_run(cjk_run, clip_start, found)
+            prev_end = end
+            continue
+        _flush_cjk_run(cjk_run, clip_start, found)
+        prev_end = end
+        text = _EDGE_PUNCTUATION.sub("", raw.lower())
+        if text in POINTING_WORDS:
+            found.append(PointingWord(text, clip_start + start, clip_start + end))
+
+    _flush_cjk_run(cjk_run, clip_start, found)
     return found
 
 
@@ -465,7 +551,7 @@ def ground(
         candidates = score_hits(points, list(hits))
         neighbor_is_clear = bool(candidates and candidates[0].score >= CONFIDENT_SCORE
                                  and is_clear(Target(word.text, word.start, candidates, fixation)))
-        empty_destination = word.text in ("here", "there") and hits[0] is None
+        empty_destination = is_place_word(word.text) and hits[0] is None
         if empty_destination and (prefer_empty_center or not neighbor_is_clear) and place is not None:
             try:
                 placement = place(*points[0])
@@ -562,7 +648,7 @@ def ground_cast(words: list[PointingWord], samples: Sequence[dict]) -> Grounding
             groups.setdefault(sample["uid"], []).append(sample)
         ranked = sorted(groups.values(), key=len, reverse=True)  # stable: a tie goes to the one looked at first
         best = ranked[0]
-        if word.text in ("here", "there") and _is_ground(best):
+        if is_place_word(word.text) and _is_ground(best):
             misses.append(Miss(word.text, word.start, _middle([_vec3(s["point"]) for s in best]), "surface",
                                str(best[0].get("name") or "") or None))
             continue

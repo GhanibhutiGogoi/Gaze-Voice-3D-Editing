@@ -383,7 +383,7 @@ class Unity(_UnityUnit):
                           details, actions)
 
     # --- one key, every step. Each step is skipped once it's done, so pressing it again carries on. --------
-    def _brew_install(self, job: Job, cask: str, name: str) -> None:
+    def _brew_install(self, job: Job, cask: str, name: str, *, reinstall: bool = False) -> None:
         if is_windows():
             if not self.runner.which("winget"):
                 raise JobError(NO_HOMEBREW)
@@ -393,10 +393,11 @@ class Unity(_UnityUnit):
             return
         if not self.runner.which("brew"):
             raise JobError(NO_HOMEBREW)
-        job.log(f"Installing {name} with Homebrew (brew install --cask {cask})…")
-        code = self.runner.stream(["brew", "install", "--cask", cask], job.log, timeout=BREW_SECONDS)
+        verb = "reinstall" if reinstall else "install"
+        job.log(f"{'Reinstalling' if reinstall else 'Installing'} {name} with Homebrew (brew {verb} --cask {cask})…")
+        code = self.runner.stream(["brew", verb, "--cask", cask], job.log, timeout=BREW_SECONDS)
         if code != 0:
-            raise JobError(f"Homebrew couldn't install {name} (exit {code}). See the log above.")
+            raise JobError(f"Homebrew couldn't {verb} {name} (exit {code}). See the log above.")
 
     def _install_editor(self, job: Job) -> UnityEditor:
         if is_windows():
@@ -424,6 +425,10 @@ class Unity(_UnityUnit):
         if cli is None:
             self._brew_install(job, CLI_CASK, "the Unity CLI")
             cli = find_cli(self.runner, self.cli_fallback)
+            if cli is None:
+                job.log(f"Homebrew reported {CLI_CASK} as already installed, but `unity` is missing — reinstalling…")
+                self._brew_install(job, CLI_CASK, "the Unity CLI", reinstall=True)
+                cli = find_cli(self.runner, self.cli_fallback)
             if cli is None:
                 raise JobError("The Unity CLI installed, but GazeVoice can't find its `unity` command.")
         job.log("Downloading the latest Unity LTS for Apple silicon. It's several GB, so this can take a while…")
@@ -468,6 +473,14 @@ class Unity(_UnityUnit):
     def action_setup(self, job: Job) -> dict:
         if not self.hub_app.exists():
             self._brew_install(job, HUB_CASK, "Unity Hub")
+            if not is_windows() and not self.hub_app.exists():
+                job.log(f"Homebrew reported {HUB_CASK} as already installed, but {tilde(self.hub_app)} is missing — reinstalling…")
+                self._brew_install(job, HUB_CASK, "Unity Hub", reinstall=True)
+            if not self.hub_app.exists():
+                hint = ("Install Unity Hub from unity.com/download, then press Set up Unity again."
+                        if is_windows()
+                        else f"Run `brew reinstall --cask {HUB_CASK}` in Terminal, then press Set up Unity again.")
+                raise JobError(f"Unity Hub finished installing, but {tilde(self.hub_app)} still isn't there. {hint}")
             self.open_hub()
             job.log("Unity Hub is open: sign in there and add the free Personal license while the rest installs.")
         editor = best_editor(self.editors(fresh=True)) or self._install_editor(job)

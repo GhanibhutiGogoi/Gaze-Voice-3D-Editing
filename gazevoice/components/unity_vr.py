@@ -1,8 +1,8 @@
 """The headset for Unity VR: a PC VR runtime such as Meta Quest Link, and a Unity project that can play to it.
 
-In Unity VR, Unity plays the scene to the headset. The GazeVoice package listens to the controllers' B and Y buttons
-for hold-to-talk and follows where the eyes look (the Quest Pro's eye tracking), or where the head points without
-it, so the person never needs the keyboard.
+In Unity VR, Unity plays the scene to the headset. The GazeVoice package runs completely hands-free (no controller
+button required) and follows where the eyes look (the Quest Pro's eye tracking), or where the head points without it,
+so the person never needs a button or keyboard.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from .unity_bridge import BRIDGE_PORT
 
 OPENXR_KEY = r"SOFTWARE\Khronos\OpenXR\1"
 LINK_PROCESS = "OVRServer_x64"  # Meta Quest Link's runtime; it runs while the Link app is open
-TALK_BUTTONS = "B or Y"  # matches TalkButtons in unity_package/Editor/GazeVoiceVR.cs
 NO_RUNTIME = ("No OpenXR runtime is set. Install Meta Quest Link (the Meta Horizon Link app) and make it the active "
               "OpenXR runtime in its settings.")
 NO_LINK = "Meta Quest Link isn't running. Open the Meta Horizon Link app and connect the headset."
@@ -60,7 +59,7 @@ def is_meta_runtime(name: str) -> bool:
 class UnityVR(Component):
     id = "unity_vr"
     name = "VR headset"
-    role = "Unity plays to it \u00b7 B or Y talks \u00b7 the eyes point"
+    role = "Unity plays to it \u00b7 hands-free voice \u00b7 the eyes point"
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -108,14 +107,13 @@ class UnityVR(Component):
         details.append(("XR plug-in", ", ".join(loaders)))
         details.append(("Scene", status.get("scene") or "none"))
         details.append(("Gaze", self._gaze_words(status)))
-        key = status.get("key") or TALK_BUTTONS
         test = ActionSpec("test", "Test")
         if status.get("active"):
             headset = status.get("headset") or "the headset"
             details.append(("Headset", headset))
             looks = "where you look" if status.get("eyes") else "where your head points"
-            return self.state(Health.READY, f"In VR on {headset}. Hold {key} to talk: {looks} is what \u201chere\u201d "
-                              "and \u201cthis\u201d mean.", details, [test, ActionSpec("leave_vr", "Leave VR")])
+            return self.state(Health.READY, f"In VR on {headset}. Hands-free voice is ready — just speak naturally: "
+                              f"{looks} is what \u201chere\u201d and \u201cthis\u201d mean.", details, [test, ActionSpec("leave_vr", "Leave VR")])
         if status.get("playing"):
             return self.state(Health.INSTALLED, "Unity is in Play mode, but not in the headset. Check that the headset "
                               "is connected over Link, then press Play again.", details,
@@ -124,8 +122,8 @@ class UnityVR(Component):
         if not status.get("vr_scene"):
             return self.state(Health.INSTALLED, "The project has no GazeVoice VR scene yet. Press Prepare VR scene: it "
                               "adds a plane to build on and the template's player rig, and turns on eye gaze.", details, actions)
-        return self.state(Health.READY, "Ready. Press Enter VR (or Play in Unity), put the headset on, and hold "
-                          f"{key} to talk. Edits made while playing are kept.", details, actions)
+        return self.state(Health.READY, "Ready. Press Enter VR (or Play in Unity), put the headset on, and just speak "
+                          "naturally — no controller button needed. Edits made while playing are kept.", details, actions)
 
     @staticmethod
     def _gaze_words(status: dict) -> str:
@@ -193,7 +191,7 @@ class UnityVR(Component):
 
     def action_enter_vr(self, job: Job) -> dict:
         self._request({"cmd": "vr_play"})
-        job.log(f"Unity is entering Play mode. Put the headset on, look where you mean, and hold {TALK_BUTTONS} to talk.")
+        job.log("Unity is entering Play mode. Put the headset on, look where you mean, and just speak naturally — no controller button needed.")
         return {"playing": True}
 
     def action_leave_vr(self, job: Job) -> dict:

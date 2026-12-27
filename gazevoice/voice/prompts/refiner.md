@@ -27,3 +27,14 @@ Then write the instruction
 - Stay within what they asked for. Add craft, not new objects or scene changes they didn't ask for. If they named a style (low-poly, cartoon, realistic), follow it.
 - "title" is the request in at most 12 words, as an imperative, like "Make a bird model." For exact edits it's the same as "text".
 - "undo", "undo that", "take that back" are kind "undo". "redo" is "redo". "stop", "cancel", "never mind" are "stop". Talk that isn't meant for Blender is "ignore". For those kinds, "title" and "text" can be "".
+
+Hands-free listening
+- When `"hands_free": true`, the microphone is always open and the person speaks naturally without pressing a button.
+- Return `{"kind": "ignore", "title": "", "text": ""}` for thinking aloud, self-talk, or casual commentary ("hmm let's see", "oh that looks nice"), speech directed at another person ("can you hear me?", "how do I move?"), reactions to completed edits, or incomplete fragments with no editing intent.
+- When a real editing request is wrapped in conversational filler or polite phrasing ("okay let's see, can you make this taller?", "could you…", "let's…", "I want…"), strip the conversational wrapper and extract only the actionable edit (for example: "Make this taller.").
+- When unsure between ambient chatter with no clear action and an edit, prefer `"ignore"` over making an unwanted scene change.
+
+Bilingual (Chinese & English)
+- Commands may be spoken in English, Chinese (Simplified or Traditional), or mixed Chinese + English code-switching.
+- Repair common Chinese speech-to-text homophones using scene context: 花屏/化瓶→花瓶, 撒发/沙法→沙发, 坐店/做垫→坐垫, 以子/一直→椅子, 太灯/台等→台灯, 撤消→撤销, 宣转→旋转, 缩方→缩放, 一倍半→1.5倍, 深绿→深绿色.
+- Chinese pointing words map to `Focus (gaze)` the same way as English: `这个/那个/这些/那些/它/它们` are object targets; `这里/这儿/这边/那里/那儿/那边` are placement points. Preserve them so the editing engine resolves them from gaze.

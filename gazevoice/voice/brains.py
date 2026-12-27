@@ -23,7 +23,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from ..components.brains import CLAUDE_ISOLATION, codex_mcp_args
+from ..components.brains import (
+    CLAUDE_ISOLATION,
+    agy_env,
+    agy_stream_argv,
+    codex_mcp_args,
+    extract_agy_tool_name,
+    write_agy_workspace,
+)
 
 
 INTERRUPT_GRACE = 8.0  # seconds a Claude turn gets to end after interrupt() before its process is stopped
@@ -448,3 +455,286 @@ class CodexSession:
 
     def close(self) -> None:
         self.interrupt()
+
+
+class GeminiSession:
+    """Warm persistent Antigravity CLI (`agy`) session over `--input-format stream-json --output-format stream-json`."""
+
+    def __init__(
+        self,
+        cwd: str | os.PathLike,
+        system_prompt_file: Path | None = None,
+        mcp_cmd: dict | None = None,
+        model: str | None = None,
+        command: Sequence[str] = ("agy",),
+        env: Mapping[str, str] | None = None,
+        mcp_server: str = "blender",
+    ):
+        self.cwd = Path(cwd)
+        self.system_prompt_file = system_prompt_file
+        self.mcp_cmd = mcp_cmd
+        self.model = model
+        self.mcp_server = mcp_server
+        self.command = [str(c) for c in command]
+        self.base_env = dict(env or {})
+        self.conversation_id: str | None = None
+        self.init: dict | None = None
+        self.turns = 0
+        self.proc: subprocess.Popen | None = None
+        self._events: queue.Queue[dict] = queue.Queue()
+        self._stderr: collections.deque[str] = collections.deque(maxlen=30)
+        self._threads: list[threading.Thread] = []
+        self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._in_turn = False
+        self._interrupted = False
+        self._timed_out = False
+
+    @property
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def _tail(self) -> str:
+        return " | ".join(line for line in list(self._stderr)[-5:] if line) or "no output"
+
+    @staticmethod
+    def _read_stdout(proc: subprocess.Popen, events: queue.Queue[dict]) -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict):
+                    events.put(event)
+
+    @staticmethod
+    def _read_stderr(proc: subprocess.Popen, stderr: collections.deque[str]) -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            stderr.append(line.rstrip())
+
+    def _spawn(self, *, resume: bool = False) -> None:
+        ws, settings_file = write_agy_workspace(
+            self.cwd,
+            system_prompt_file=self.system_prompt_file,
+            mcp_cmd=self.mcp_cmd,
+            server_name=self.mcp_server,
+        )
+        argv = agy_stream_argv(
+            settings_file,
+            model=self.model,
+            allow_tools=self.mcp_cmd is not None,
+            conversation_id=self.conversation_id if resume else None,
+            command=self.command,
+        )
+        try:
+            proc = spawn(
+                command_argv(argv),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                cwd=ws,
+                env=agy_env(self.base_env),
+                **process_options(),
+            )
+        except FileNotFoundError as exc:
+            raise BrainError("agy isn't installed.") from exc
+        except OSError as exc:
+            raise BrainError(f"agy could not start: {exc}") from exc
+        events: queue.Queue[dict] = queue.Queue()
+        stderr: collections.deque[str] = collections.deque(maxlen=30)
+        threads = [
+            threading.Thread(target=self._read_stdout, args=(proc, events), daemon=True, name="agy-out"),
+            threading.Thread(target=self._read_stderr, args=(proc, stderr), daemon=True, name="agy-err"),
+        ]
+        for thread in threads:
+            thread.start()
+        self._close_streams(self.proc, self._threads)
+        self.proc = proc
+        self._events = events
+        self._stderr = stderr
+        self._threads = threads
+
+    @staticmethod
+    def _close_streams(proc: subprocess.Popen | None, threads: list[threading.Thread]) -> None:
+        if proc is None:
+            return
+        for thread in threads:
+            thread.join(timeout=1)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def _write(self, proc: subprocess.Popen, message: dict) -> None:
+        assert proc.stdin is not None
+        with self._write_lock:
+            proc.stdin.write(json.dumps(message) + "\n")
+            proc.stdin.flush()
+
+    def start(self, warmup: str | None = None, timeout: float = 150.0, **_ignored) -> None:
+        self._spawn(resume=False)
+        if warmup:
+            turn = self.send(warmup, timeout=timeout)
+            if turn.is_error:
+                raise BrainError(f"Antigravity didn't answer its first question: {turn.text}")
+
+    def send(self, text: str, on_tool: Callable[[str], None] | None = None, timeout: float = 240.0) -> TurnResult:
+        with self._lock:
+            if not self.alive:
+                self._spawn(resume=bool(self.conversation_id))
+            proc = self.proc
+            events = self._events
+            threads = self._threads
+            assert proc is not None
+            began = time.monotonic()
+            deadline = began + timeout
+            self._interrupted = self._timed_out = False
+            self._in_turn = True
+            tools: list[str] = []
+            seen_steps: set[int] = set()
+            deltas: list[str] = []
+            try:
+                try:
+                    self._write(proc, {"event": "user", "message": {"content": text}})
+                except (OSError, ValueError) as exc:
+                    raise BrainError(f"Antigravity stopped: {self._tail()}") from exc
+
+                while True:
+                    event: dict | None = None
+                    try:
+                        event = events.get(timeout=0.1)
+                    except queue.Empty:
+                        if proc.poll() is not None:
+                            threads[0].join(timeout=0.5)
+                            try:
+                                event = events.get_nowait()
+                            except queue.Empty:
+                                seconds = round(time.monotonic() - began, 2)
+                                if self._interrupted:
+                                    self.turns += 1
+                                    return TurnResult("".join(deltas).strip(), True, tools, seconds, interrupted=True)
+                                if self._timed_out:
+                                    self.turns += 1
+                                    return TurnResult("Antigravity took too long to answer.", True, tools, seconds)
+                                raise BrainError(
+                                    f"Antigravity stopped mid-command (exit {proc.returncode}): {self._tail()}"
+                                ) from None
+                        elif time.monotonic() > deadline:
+                            self._timed_out = True
+                            _end_process(proc)
+                            self.turns += 1
+                            return TurnResult(
+                                "Antigravity took too long to answer.", True, tools, round(time.monotonic() - began, 2),
+                            )
+                    if event is None:
+                        continue
+                    kind = event.get("event")
+                    if kind == "init":
+                        cid = event.get("conversation_id")
+                        if isinstance(cid, str) and cid:
+                            self.conversation_id = cid
+                        init_info = event.get("init") if isinstance(event.get("init"), dict) else {}
+                        init_model = init_info.get("model")
+                        fallback_model = self.model if self.model and self.model != "default" else "Antigravity"
+                        self.init = {
+                            "model": init_model if isinstance(init_model, str) and init_model else fallback_model,
+                            "provider": "Antigravity",
+                        }
+                    elif kind == "step_update":
+                        update = event.get("step_update")
+                        if not isinstance(update, dict):
+                            continue
+                        step_type = update.get("step_type")
+                        if step_type == "tool":
+                            step_idx = update.get("step_index")
+                            if isinstance(step_idx, int) and step_idx in seen_steps:
+                                continue
+                            name = extract_agy_tool_name(update)
+                            if name is not None:
+                                if isinstance(step_idx, int):
+                                    seen_steps.add(step_idx)
+                                tools.append(name)
+                                if on_tool:
+                                    on_tool(name)
+                        elif step_type == "agent_response":
+                            delta = update.get("text_delta")
+                            if isinstance(delta, str):
+                                deltas.append(delta)
+                    elif kind == "result":
+                        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+                        cid = result.get("conversation_id") or event.get("conversation_id")
+                        if isinstance(cid, str) and cid:
+                            self.conversation_id = cid
+                        self.turns += 1
+                        seconds = round(time.monotonic() - began, 2)
+                        status = result.get("status")
+                        if status == "SUCCESS":
+                            res_text = result.get("response")
+                            final = res_text if isinstance(res_text, str) and res_text.strip() else "".join(deltas)
+                            return TurnResult(final.strip(), False, tools, seconds)
+                        err_obj = result.get("error")
+                        if isinstance(err_obj, str) and err_obj:
+                            err_text = err_obj
+                        elif err_obj:
+                            err_text = json.dumps(err_obj)
+                        else:
+                            err_text = f"status {status}"
+                        return TurnResult(
+                            f"Antigravity failed: {err_text}", True, tools, seconds, interrupted=self._interrupted,
+                        )
+            finally:
+                self._in_turn = False
+
+    def interrupt(self) -> None:
+        """End the running command; the next turn respawns and resumes the same conversation."""
+        proc = self.proc
+        if self._in_turn and proc is not None and proc.poll() is None:
+            self._interrupted = True
+            threading.Thread(target=_end_process, args=(proc,), daemon=True).start()
+
+    def kill(self) -> None:
+        """End the process now and everything it started. Safe from any thread, and twice."""
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            try:
+                signal_process_tree(proc, KILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def close(self) -> None:
+        proc = self.proc
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:
+                signal_process_tree(proc, KILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+        for thread in self._threads:
+            thread.join(timeout=1)
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass

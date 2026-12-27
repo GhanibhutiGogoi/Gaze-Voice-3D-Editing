@@ -3846,6 +3846,134 @@ def saved_record_text(root, record) -> str:
     return path.read_text(encoding="utf-8")
 
 
+class HandsFreeVoiceTest(VoiceTestBase):
+    @staticmethod
+    def _speech_chunk(duration_ms=100, amp=0.25):
+        count = 16000 * duration_ms // 1000
+        samples = []
+        for i in range(count):
+            t = i / 16000.0
+            wave = (
+                0.50 * math.sin(2.0 * math.pi * 240.0 * t)
+                + 0.30 * math.sin(2.0 * math.pi * 620.0 * t)
+                + 0.20 * math.sin(2.0 * math.pi * 1180.0 * t)
+            )
+            samples.append(max(-32767, min(32767, int(32767 * amp * wave))))
+        return struct.pack(f"<{count}h", *samples)
+
+    def _stream_utterance(self, start_t=1010.0, speech_ms=500, silence_ms=1000):
+        t = start_t
+        for _ in range(speech_ms // 100):
+            t += 0.1
+            self.mic.buffer.append(self._speech_chunk(100), t)
+            time.sleep(0.015)
+        for _ in range(silence_ms // 100):
+            t += 0.1
+            self.mic.buffer.append(b"\x00\x00" * 1600, t)
+            time.sleep(0.015)
+        return t
+
+    def test_vad_triggers_stt_refiner_with_hands_free_and_editor_without_ptt(self):
+        self.gaze = PointerTracker()
+        self.stt = FakeStt(
+            ["make this twice as tall"],
+            words=[
+                {"text": "make", "start": 0.1, "end": 0.3},
+                {"text": "this", "start": 0.35, "end": 0.55},
+                {"text": "twice", "start": 0.6, "end": 0.8},
+            ],
+        )
+        self.build(hands_free=True, gaze_mode="on", gaze_source="mouse").start()
+        self.assertTrue(self.service.snapshot()["hands_free"])
+        self.assertEqual(self.service.key, "hands-free")
+        # Seed mouse gaze samples during the utterance window (1010.0..1010.6)
+        for i in range(15):
+            self.gaze.feed(0.5, 0.5, 1009.9 + i * 0.05)
+        self._stream_utterance(start_t=1010.0, speech_ms=500, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "done")
+        record = self.last_record()
+        self.assertTrue(record["_auto"])
+        self.assertGreaterEqual(record["_t0"], 1010.0)
+        self.assertLessEqual(record["_t1"], 1010.7)
+        self.assertIn('"hands_free": true', self.refiner.sent[0])
+        self.assertIn("Command: Make this twice as tall.", self.editor.sent[0])
+        self.assertEqual(record["gaze"]["targets"][0]["candidates"][0]["uid"], EAGLE["uid"])
+
+    def test_ambient_noise_is_silently_ignored_before_refiner(self):
+        self.stt = FakeStt(["thank you."])
+        self.build(hands_free=True).start()
+        self._stream_utterance(start_t=1010.0, speech_ms=400, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "ignored")
+        record = self.last_record()
+        self.assertEqual(record["kind"], "ignore")
+        self.assertEqual(self.refiner.sent, [])
+        self.assertEqual(self.editor.sent, [])
+        self.assertFalse(any("didn't sound like" in s for s, _ in self.bridge.statuses))
+        self.assertFalse(any("✗" in s for s, _ in self.bridge.statuses))
+
+    def test_refiner_ignore_is_silent_in_hands_free_mode(self):
+        self.stt = FakeStt(["hmm I wonder where room two is"])
+        self.refiner = FakeSession([TurnResult(json.dumps({"kind": "ignore", "title": "", "text": ""}), False)])
+        self.build(hands_free=True).start()
+        self._stream_utterance(start_t=1010.0, speech_ms=500, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "ignored")
+        self.assertEqual(self.editor.sent, [])
+        self.assertFalse(any("didn't sound like" in s for s, _ in self.bridge.statuses))
+
+    def test_idle_wait_is_ignored_while_stop_during_edit_barges_in(self):
+        self.stt = FakeStt(["wait", "stop"])
+        self.editor = FakeSession(block=threading.Event())
+        self.build(hands_free=True).start()
+        # Idle "wait" is silently ignored.
+        t = self._stream_utterance(start_t=1010.0, speech_ms=300, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "ignored")
+        self.assertFalse(any("Nothing was running" in s for s, _ in self.bridge.statuses))
+        # Start an edit, then barge in with spoken "stop".
+        running = self.service.say("make it red")
+        wait_for(lambda: len(self.editor.sent) == 1)
+        self._stream_utterance(start_t=t + 0.2, speech_ms=300, silence_ms=700)
+        wait_for(lambda: self.record(running)["stage"] == "stopped")
+        self.assertTrue(self.editor.interrupted)
+
+    def test_mute_pauses_and_resumes_hands_free_listening(self):
+        self.stt = FakeStt(["make this red"])
+        self.build(hands_free=True).start()
+        snap = self.service.set_muted(True)
+        self.assertTrue(snap["muted"])
+        self.assertIn("Listening paused", self.bridge.statuses[-1][0])
+        t = self._stream_utterance(start_t=1010.0, speech_ms=400, silence_ms=900)
+        time.sleep(0.25)
+        self.assertEqual(list(self.service.recent), [])
+        snap = self.service.set_muted(False)
+        self.assertFalse(snap["muted"])
+        self._stream_utterance(start_t=t + 0.2, speech_ms=400, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "done")
+        self.assertEqual(self.editor.sent[0].splitlines()[0], "Command: Make this twice as tall.")
+
+    def test_hands_free_chinese_pointing_grounds_gaze_target(self):
+        self.gaze = PointerTracker()
+        self.stt = FakeStt(
+            ["把这个花瓶变高"],
+            words=[
+                {"text": "把", "start": 0.05, "end": 0.15},
+                {"text": "这", "start": 0.15, "end": 0.25},
+                {"text": "个", "start": 0.25, "end": 0.35},
+                {"text": "花瓶", "start": 0.35, "end": 0.65},
+                {"text": "变高", "start": 0.65, "end": 0.90},
+            ],
+        )
+        self.refiner = FakeSession([TurnResult(json.dumps({"kind": "command", "text": "把这个花瓶变高"}), False)])
+        self.build(hands_free=True, gaze_mode="on", gaze_source="mouse").start()
+        for i in range(20):
+            self.gaze.feed(0.5, 0.5, 1009.9 + i * 0.05)
+        self._stream_utterance(start_t=1010.0, speech_ms=500, silence_ms=900)
+        wait_for(lambda: self.service.recent and self.last_record()["stage"] == "done")
+        record = self.last_record()
+        self.assertEqual(record["gaze"]["targets"][0]["word"], "这个")
+        self.assertEqual(record["gaze"]["targets"][0]["candidates"][0]["uid"], EAGLE["uid"])
+        self.assertIn('Focus (gaze): "这个"', self.editor.sent[0])
+
+
 def wait_until_true(predicate, seconds=3.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end:

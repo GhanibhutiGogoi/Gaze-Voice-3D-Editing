@@ -18,7 +18,7 @@ def build_components(ctx: Context) -> list[Component]:
 def _component_classes() -> list[type[Component]]:
     from .blender import Blender
     from .blender_mcp import McpAddon, McpServer
-    from .brains import ClaudeCode, Codex
+    from .brains import ClaudeCode, Codex, GeminiCLI
     from .bridge import Bridge
     from .gaze import Gaze
     from .microphone import Microphone
@@ -28,5 +28,5 @@ def _component_classes() -> list[type[Component]]:
     from .unity_bridge import UnityBridge, UnityMcp
     from .unity_vr import UnityVR
 
-    return [Microphone, Speech, Gaze, ClaudeCode, Codex, Blender, McpAddon, McpServer, Bridge,
+    return [Microphone, Speech, Gaze, ClaudeCode, Codex, GeminiCLI, Blender, McpAddon, McpServer, Bridge,
             Unity, UnityProject, UnityMcp, UnityBridge, UnityVR, MLAgents]

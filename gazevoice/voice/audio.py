@@ -100,6 +100,11 @@ class RingBuffer:
                     parts.append(data[first * BYTES_PER_SAMPLE:last * BYTES_PER_SAMPLE])
         return b"".join(parts)
 
+    def read_since(self, after_time: float) -> list[tuple[float, bytes]]:
+        """All buffered (end_time, pcm) chunks newer than `after_time`, in chronological order."""
+        with self._lock:
+            return [(end, data) for end, data in self._chunks if end > after_time]
+
 
 class MicStream:
     """ffmpeg → RingBuffer, running in the background."""

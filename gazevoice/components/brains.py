@@ -1,12 +1,13 @@
-"""The brain: the local Claude Code or Codex CLI, on whatever login it already has.
+"""The brain: the local Claude Code, Codex or Antigravity CLI (`agy`), on whatever subscription login it already has.
 
-GazeVoice never asks for an API key. It only drives the `claude` and `codex`
-commands, so a subscription login or a key the CLI already holds both work.
+GazeVoice never asks for an API key. It only drives the `claude`, `codex` and `agy`
+commands; for Antigravity, API key variables are stripped so it always uses the Google subscription login.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -22,7 +23,7 @@ from .blender_mcp import ADDON_PORT, server_command, server_installed
 
 TEST_PROMPT = "Reply with exactly the word: ready"
 CONNECT_PROMPT = "Use the blender tools to count the objects in the open Blender scene. Reply with only the number."
-BRAIN_ORDER = ("claude", "codex")
+BRAIN_ORDER = ("claude", "codex", "gemini")
 
 # A headless Claude Code session that sees none of the user's global setup:
 # no built-in tools, no plugins/hooks/skills from ~/.claude, no other MCP servers.
@@ -46,6 +47,209 @@ _CODEX_LOGIN = re.compile(r"^Logged in using (?P<method>.+?)(?:\s+-\s+.*)?$", re
 
 def claude_headless_argv(prompt: str, extra: Sequence[str] = ()) -> list[str]:
     return ["claude", "-p", "--output-format", "json", *CLAUDE_ISOLATION, *extra, prompt]
+
+
+_AGY_LOGIN = re.compile(r"Signed in as (?P<account>\S+)(?:\s+\((?P<method>[^)]+)\))?", re.IGNORECASE)
+_AGY_INTERNAL_READ_TOOLS = frozenset({
+    "read_file",
+    "view_file",
+    "list_dir",
+    "find_by_name",
+    "grep_search",
+    "list_resources",
+    "read_resource",
+})
+
+
+def agy_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Environment for Antigravity CLI (`agy`): strips API keys so it uses the Google subscription login only."""
+    env = dict(os.environ)
+    if base:
+        env.update(base)
+    env.pop("GEMINI_API_KEY", None)
+    env.pop("GOOGLE_API_KEY", None)
+    return env
+
+
+def write_agy_workspace(
+    work_dir: Path,
+    system_prompt_file: Path | None = None,
+    mcp_cmd: dict | None = None,
+    server_name: str = "blender",
+) -> tuple[Path, Path]:
+    """Create an isolated Antigravity workspace with AGENTS.md, optional MCP config, and per-session settings."""
+    work_dir = Path(work_dir).resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    agents_md = work_dir / "AGENTS.md"
+    if system_prompt_file is not None:
+        instructions = Path(system_prompt_file).read_text(encoding="utf-8").strip()
+        if mcp_cmd is not None:
+            instructions += f"\n\nUse the `{server_name}` MCP server tools to inspect and edit the scene."
+        else:
+            instructions += "\n\nDo not call any tools. Reply directly in text."
+        agents_md.write_text(instructions + "\n", encoding="utf-8")
+    else:
+        agents_md.unlink(missing_ok=True)
+
+    mcp_path = work_dir / ".agents" / "mcp_config.json"
+    if mcp_cmd is not None:
+        mcp_path.parent.mkdir(parents=True, exist_ok=True)
+        mcp_path.write_text(
+            json.dumps({"mcpServers": {server_name: dict(mcp_cmd)}}, indent=2),
+            encoding="utf-8",
+        )
+    else:
+        mcp_path.unlink(missing_ok=True)
+
+    settings_file = work_dir / ".agy-settings.json"
+    settings_file.write_text(
+        json.dumps({"trustedWorkspaces": [str(work_dir)], "modelProvider": ""}, indent=2),
+        encoding="utf-8",
+    )
+    return work_dir, settings_file
+
+
+def agy_headless_argv(
+    prompt: str,
+    settings_file: Path,
+    *,
+    model: str | None = None,
+    allow_tools: bool = False,
+    extra: Sequence[str] = (),
+    command: Sequence[str] = ("agy",),
+) -> list[str]:
+    argv = [
+        *command,
+        "-p", prompt,
+        "--output-format", "stream-json",
+        "--disable-slash-commands",
+        "--settings", str(settings_file),
+    ]
+    if allow_tools:
+        argv.append("--dangerously-skip-permissions")
+    if model and model != "default":
+        argv += ["--model", model]
+    if extra:
+        argv += list(extra)
+    return argv
+
+
+def agy_stream_argv(
+    settings_file: Path,
+    *,
+    model: str | None = None,
+    allow_tools: bool = False,
+    conversation_id: str | None = None,
+    command: Sequence[str] = ("agy",),
+) -> list[str]:
+    argv = [
+        *command,
+        "--input-format", "stream-json",
+        "--output-format", "stream-json",
+        "--disable-slash-commands",
+        "--settings", str(settings_file),
+    ]
+    if allow_tools:
+        argv.append("--dangerously-skip-permissions")
+    if model and model != "default":
+        argv += ["--model", model]
+    if conversation_id:
+        argv += ["--conversation", conversation_id]
+    return argv
+
+
+def extract_agy_tool_name(update: Mapping[str, object]) -> str | None:
+    """Return the normalized tool name for an `agy` tool step_update, ignoring internal schema/file reads."""
+    tool_info = update.get("tool_info")
+    info_dict = tool_info if isinstance(tool_info, dict) else {}
+    raw = str(update.get("tool_name") or info_dict.get("name") or "")
+    if not raw:
+        return None
+    if raw == "call_mcp_tool":
+        params = info_dict.get("parameters")
+        if isinstance(params, dict):
+            unwrapped = params.get("ToolName") or params.get("tool_name")
+            if isinstance(unwrapped, str) and unwrapped.strip():
+                return unwrapped.strip()
+        return "call_mcp_tool"
+    if raw in _AGY_INTERNAL_READ_TOOLS:
+        return None
+    return raw.split("__")[-1] if raw.startswith("mcp__") else raw
+
+
+def parse_agy_stream_json(text: str) -> tuple[str | None, str | None, list[str], str | None]:
+    """Parse `agy --output-format stream-json` NDJSON -> (reply, conversation_id, tools, error)."""
+    conversation_id: str | None = None
+    tools: list[str] = []
+    seen_steps: set[int] = set()
+    deltas: list[str] = []
+    response: str | None = None
+    error: str | None = None
+
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("event")
+        if kind == "init":
+            cid = event.get("conversation_id")
+            if isinstance(cid, str) and cid:
+                conversation_id = cid
+        elif kind == "step_update":
+            update = event.get("step_update")
+            if not isinstance(update, dict):
+                continue
+            step_type = update.get("step_type")
+            if step_type == "tool":
+                step_idx = update.get("step_index")
+                if isinstance(step_idx, int) and step_idx in seen_steps:
+                    continue
+                name = extract_agy_tool_name(update)
+                if name is not None:
+                    if isinstance(step_idx, int):
+                        seen_steps.add(step_idx)
+                    tools.append(name)
+            elif step_type == "agent_response":
+                delta = update.get("text_delta")
+                if isinstance(delta, str):
+                    deltas.append(delta)
+        elif kind == "result":
+            result = event.get("result")
+            if not isinstance(result, dict):
+                continue
+            cid = result.get("conversation_id") or event.get("conversation_id")
+            if isinstance(cid, str) and cid:
+                conversation_id = cid
+            status = result.get("status")
+            if status == "SUCCESS":
+                res_text = result.get("response")
+                if isinstance(res_text, str):
+                    response = res_text
+            else:
+                err_obj = result.get("error")
+                if isinstance(err_obj, str) and err_obj:
+                    error = err_obj
+                elif err_obj:
+                    error = json.dumps(err_obj)
+                elif error is None:
+                    error = f"Antigravity failed with status {status}"
+    final = response if response is not None and response.strip() else "".join(deltas)
+    reply = final.strip() if final.strip() else None
+    return reply, conversation_id, tools, error
+
+
+def parse_agy_login_status(text: str) -> tuple[str | None, str | None]:
+    """Parse `agy login --status` output -> (account, method)."""
+    match = _AGY_LOGIN.search(text)
+    if not match:
+        return None, None
+    return match.group("account"), match.group("method")
 
 
 def codex_exec_argv(prompt: str, extra: Sequence[str] = ()) -> list[str]:
@@ -270,3 +474,69 @@ class Codex(_Brain):
         extra = codex_mcp_args(self.server_cmd())
         job.log("Asking Codex to count the scene's objects through the Blender tools (experimental)…")
         return self._ask(job, CONNECT_PROMPT, extra, timeout=240)
+
+
+class GeminiCLI(_Brain):
+    id = "gemini"
+    name = "Gemini (Antigravity)"
+    role = "Brain · Antigravity subscription"
+    connect_label = "Connect to Blender (experimental)"
+
+    def check(self) -> ComponentState:
+        if not self.runner.which("agy"):
+            return self.state(
+                Health.MISSING,
+                "Install Antigravity CLI (antigravity.google), then run `agy login` once.",
+            )
+        version = _first_token(self.probe(["agy", "--version"], ttl=600).stdout)
+        details: list[tuple[str, str]] = [("Version", version or "unknown")]
+        status = self.probe(["agy", "login", "--status"], timeout=15)
+        combined = f"{status.stdout}\n{status.stderr}"
+        account, method = parse_agy_login_status(combined)
+        if status.ok and (account or "signed in" in combined.lower()):
+            if account:
+                details.append(("Account", account))
+            summary = f"Logged in · {method}" if method else "Logged in · Antigravity"
+            return self.state(Health.READY, summary, details, self.brain_actions())
+        if "could not verify" in combined.lower():
+            return self.state(
+                Health.INSTALLED,
+                "Couldn't verify Antigravity login right now. Click Refresh to retry, or run `agy login` in Terminal.",
+                details,
+            )
+        return self.state(
+            Health.INSTALLED,
+            "Not logged in. Run `agy login` in Terminal and choose Continue with Google.",
+            details,
+        )
+
+    def _ask(self, job: Job, prompt: str, *, mcp_cmd: dict | None = None, server_name: str = "blender",
+             timeout: float = 180) -> dict:
+        ws, settings_file = write_agy_workspace(
+            self.paths.work / "agy-check",
+            mcp_cmd=mcp_cmd,
+            server_name=server_name,
+        )
+        started = time.monotonic()
+        result = self.runner.run(
+            agy_headless_argv(prompt, settings_file, allow_tools=mcp_cmd is not None),
+            timeout=timeout,
+            cwd=ws,
+            env=agy_env(),
+        )
+        seconds = round(time.monotonic() - started, 2)
+        reply, _cid, _tools, error = parse_agy_stream_json(result.stdout)
+        if error:
+            raise JobError(f"Antigravity reported an error: {error}")
+        if reply is None:
+            raise JobError(f"Antigravity didn't answer: {_tail(result.stderr or result.stdout)}")
+        job.log(f"Antigravity replied {reply!r} in {seconds}s")
+        return {"reply": reply, "seconds": seconds}
+
+    def action_test(self, job: Job) -> dict:
+        job.log('Asking Antigravity to reply "ready" (uses your Google subscription)…')
+        return self._ask(job, TEST_PROMPT)
+
+    def action_connect_blender(self, job: Job) -> dict:
+        job.log("Asking Antigravity to count the scene's objects through the Blender tools (experimental)…")
+        return self._ask(job, CONNECT_PROMPT, mcp_cmd=self.server_cmd(), server_name="blender", timeout=240)

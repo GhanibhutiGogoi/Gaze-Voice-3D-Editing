@@ -2750,6 +2750,30 @@ def main() -> None:
 
     easel_mb, easel_meta = build_instruction_easel()
     tree_trunk, tree_canopy, tree_meta = build_tree_pair()
+    # Second fuller organic canopy variant for multi-species outdoor variety.
+    tree_canopy_dense = MeshBuilder("Tree_Canopy_Dense")
+    for idx in range(len(tree_canopy._pos)):
+        tree_canopy_dense._pos.append(tree_canopy._pos[idx].copy())
+        tree_canopy_dense._nrm.append(tree_canopy._nrm[idx].copy())
+        tree_canopy_dense._uv.append(tree_canopy._uv[idx].copy())
+    tree_canopy_dense._tris = list(tree_canopy._tris)
+    base_count = len(tree_canopy._pos)
+    c_mn, c_mx = tree_canopy.bounds()
+    c_mid_y = 0.5 * (c_mn[1] + c_mx[1])
+    ang = math.radians(52.0)
+    ca, sa = math.cos(ang), math.sin(ang)
+    for idx in range(base_count):
+        p = tree_canopy._pos[idx]
+        n = tree_canopy._nrm[idx]
+        rx = (p[0] * ca - p[2] * sa) * 0.88
+        rz = (p[0] * sa + p[2] * ca) * 0.88
+        ry = c_mid_y + (p[1] - c_mid_y) * 0.92 + 0.34
+        rn = _normalize(np.array([n[0] * ca - n[2] * sa, n[1], n[0] * sa + n[2] * ca]))
+        tree_canopy_dense._pos.append(np.array([rx, ry, rz], dtype=np.float64))
+        tree_canopy_dense._nrm.append(rn)
+        tree_canopy_dense._uv.append(tree_canopy._uv[idx].copy())
+    for (i0, i1, i2) in tree_canopy._tris:
+        tree_canopy_dense._tris.append((i0 + base_count, i1 + base_count, i2 + base_count))
     plant_pot, plant_leaves, plant_meta = build_indoor_plant_pair()
     meadow_tuft, meadow_meta = build_meadow_tuft()
     garden_shrub, shrub_meta = build_garden_shrub()
@@ -2805,6 +2829,7 @@ def main() -> None:
         ("PracticeBowl", build_practice_bowl(), {"diameter_m": 0.36, "height_m": 0.16}),
         ("Tree_Trunk", tree_trunk, tree_meta),
         ("Tree_Canopy", tree_canopy, {**tree_meta, "aligned_with": "Tree_Trunk.obj", "ground_at_origin": False}),
+        ("Tree_Canopy_Dense", tree_canopy_dense, {**tree_meta, "variant": "dense_layered_canopy", "aligned_with": "Tree_Trunk.obj", "ground_at_origin": False}),
         ("MeadowTuft", meadow_tuft, meadow_meta),
         ("GardenShrub", garden_shrub, shrub_meta),
         ("GardenBoulder", garden_boulder, boulder_meta),

@@ -352,5 +352,39 @@ class ChoiceNumberSoundsLikeTest(unittest.TestCase):
                 self.assertIsNone(choice_number(said))
 
 
+class ChineseSupportTest(unittest.TestCase):
+    def test_chinese_meta_commands(self):
+        cases = {
+            "撤销": "undo",
+            "撤回一下": "undo",
+            "帮我撤销上一步": "undo",
+            "撤銷": "undo",
+            "重做": "redo",
+            "停止": "stop",
+            "算了": "stop",
+            "等一下": "stop",
+        }
+        for spoken, expected in cases.items():
+            with self.subTest(spoken=spoken):
+                self.assertEqual(meta_command(spoken), expected)
+        self.assertIsNone(meta_command("把这个花瓶变大"))
+
+    def test_chinese_choice_numbers(self):
+        cases = {"一": 1, "二": 2, "两": 2, "第二个": 2, "选三": 3, "第1个": 1, "2号": 2, "十": 10}
+        for spoken, expected in cases.items():
+            with self.subTest(spoken=spoken):
+                self.assertEqual(choice_number(spoken), expected)
+        self.assertIsNone(choice_number("两个花瓶"))
+
+    def test_bilingual_vocabulary_prompt(self):
+        auto_p = vocabulary_prompt(["Vase_Middle"], host="unity", language="auto")
+        zh_p = vocabulary_prompt(["Vase_Middle"], host="unity", language="zh")
+        en_p = vocabulary_prompt(["Vase_Middle"], host="unity", language="en")
+        self.assertIn("花瓶", auto_p)
+        self.assertIn("花瓶", zh_p)
+        self.assertNotIn("花瓶", en_p)
+        self.assertIn("Vase_Middle", auto_p)
+
+
 if __name__ == "__main__":
     unittest.main()

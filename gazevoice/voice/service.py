@@ -56,6 +56,7 @@ from .commands import (
     choice_number,
     editor_message,
     in_play_mode,
+    is_ambient_noise,
     meta_command,
     parse_refined,
     refiner_message,
@@ -87,6 +88,7 @@ from .gaze import (
 )
 from .picture import PICTURE_SECONDS, PICTURE_SIZE, SentPictures, needs_picture
 from .stt import SpeechError
+from .vad import SpeechCancel, SpeechEnd, SpeechSegmenter, SpeechStart
 
 PREROLL = 0.35  # seconds of audio kept from before the key went down
 TAIL = 0.15  # and after it came up
@@ -107,10 +109,10 @@ EDIT_SECONDS = 600.0  # a detailed build can take minutes; "stop" still ends it 
 REFINE_SECONDS = 90.0
 REFINER_WARMUP = '{"heard": "hello", "focus": {}, "scene_objects": [], "previous_commands": []}'
 EDITOR_WARMUP = "Warm-up, not a command: don't use any tools and don't change anything. Reply with exactly: ready"
-READ_ONLY_TOOLS = ("get_", "search_", "render_viewport_to_path")
+READ_ONLY_TOOLS = ("get_", "search_", "render_viewport_to_path", "walk_to")
 POINTER_RADIUS = (0.02, 0.03)  # a mouse is nearly exact: the rays cover this share of the viewport's width and height
 GAZE_LOST = "Gaze lost, using your selection"
-VR_KEY = "B or Y on a controller"  # TalkButtons in unity_package/Editor/VR/GazeVoiceVR.cs
+VR_KEY = "hands-free"  # Unity VR is always hands-free (no controller button required)
 VR_GAZE_LOST = "Couldn't tell where you looked"
 NO_VR = ("This Unity project can't play to a headset with GazeVoice. Open the Unity VR project (it has OpenXR), "
          "or update the GazeVoice Bridge on its unit.")
@@ -128,13 +130,20 @@ BRIDGE_REPLY_SECONDS = 2.0  # the longest Blender is given to answer one crop re
 COULDNT_TELL = "Couldn't tell what you meant. Select it or say its name."
 _NO_NEWS = object()  # a poll that says nothing about the marker leaves it as it is
 _UNKNOWN = object()  # what Blender was last told about the marker, when it may not have heard
-_COULDNT = re.compile(r"(?:could(?:n['’]t| not)|can(?:['’]t|not))\b", re.IGNORECASE)  # the editor saying it failed
+_COULDNT = re.compile(
+    r"(?:(?:could(?:n['’]t| not)|can(?:['’]t|not))\b|无法|不能|找不到|未能|没找到|没有找到)",
+    re.IGNORECASE,
+)  # the editor saying it failed
 _UNRESOLVED_OBJECT = re.compile(
     r"\b(?:make|set|change|move|rotate|scale|resize|delete|remove|duplicate|rename|select|color|colour|paint|edit)"
     r"\s+(?:the\s+)?(?P<pronoun>this|that|these|those|it|them)\b",
     re.IGNORECASE,
 )
 _CREATE_THING = re.compile(r"\b(?:make|create|add|build|spawn)\s+(?:me\s+)?(?:a|an|some|new|two|three|four|five)\s+\w+", re.I)
+_ZH_UNRESOLVED_OBJECT = re.compile(
+    r"(?:把|将|给|让|使|放大|缩小|移动|旋转|缩放|变大|变小|变高|变矮|删除|删掉|移除|复制|重命名|选中|选择|改色|涂成|变成|修改|编辑)\s*(?:这个|那个|这些|那些|它|它们)"
+)
+_ZH_CREATE_THING = re.compile(r"(?:创建|新建|生成|添加|放一个|加一个|做一个|建一个)")
 
 
 def changes_scene(tools: list[str]) -> bool:
@@ -253,14 +262,18 @@ class VoiceService:
         camera=None,
         overlay=None,
         vr: bool = False,
+        hands_free: bool | None = None,
+        language: str = "auto",
     ):
         self.logs_dir = Path(logs_dir)
         self.bus = bus
         self.factories = factories
         self.engine = engine
+        self.language = language
         self.brain = brain
         self.host = host
-        self.vr = vr  # Unity VR: Unity plays to a headset, and a controller talks and points
+        self.vr = vr  # Unity VR: Unity plays to a headset, hands-free voice and eye/head gaze
+        self.hands_free = bool(vr) if hands_free is None else bool(hands_free)
         self.gaze_mode = gaze_mode  # "off", "shadow" (record only) or "on" (tell the brains)
         self.gaze_source = gaze_source
         # A CameraClaim shared with gaze calibration, passed only when voice opens the camera: held from start to stop.
@@ -281,6 +294,8 @@ class VoiceService:
         self._lock = threading.RLock()
         self._run: _Run | None = None
         self._listening = False
+        self._muted = False
+        self._vad_active = False
         self._down_t = 0.0
         self._stt_busy = False
         self._clips_coming = 0  # held long enough to be a command, and not heard to the end yet
@@ -319,6 +334,8 @@ class VoiceService:
                 "engine": self.engine,
                 "host": self.host,
                 "vr": self.vr,
+                "hands_free": self.hands_free,
+                "muted": self._muted,
                 "key": self.key,
                 "listening": self._listening,
                 "host_connected": self.host_connected,
@@ -385,6 +402,12 @@ class VoiceService:
         return self.gaze_source == "camera" and gaze is not None and bool(gaze.alive)
 
     def _idle_hint(self) -> str:
+        if self.hands_free:
+            if self._muted:
+                return "Listening paused · resume in dashboard"
+            if self.vr:
+                return "Hands-free · just speak · look where you mean" if self.gaze_mode != "off" else "Hands-free · just speak"
+            return "Hands-free · just speak · gaze on" if self._camera_on() else "Hands-free · just speak"
         hint = f"Ready · hold {self.key} to talk"
         if self.vr:
             return f"{hint} · look where you mean" if self.gaze_mode != "off" else hint
@@ -426,6 +449,8 @@ class VoiceService:
                 raise VoiceError(CAMERA_BUSY)
             run = self._run = _Run()
             self._reset_pending = False
+            self._muted = False
+            self._vad_active = False
             self._conversation_since = self.clock()
             self._clips_coming = 0
             self._gaze_problem = ""
@@ -447,6 +472,10 @@ class VoiceService:
                         threading.Thread(target=self._stt_loop, args=(run,), daemon=True, name="voice-stt"),
                         threading.Thread(target=self._edit_loop, args=(run,), daemon=True, name="voice-edit"),
                     ]
+                    if self.hands_free:
+                        run.threads.append(
+                            threading.Thread(target=self._vad_loop, args=(run,), daemon=True, name="voice-vad")
+                        )
                     for thread in run.threads:
                         thread.start()
                     self.state, self.reason = "ready", ""
@@ -471,7 +500,7 @@ class VoiceService:
             ) from exc
         if self.vr and not hello.get("vr"):
             raise VoiceError(NO_VR)
-        self.key = VR_KEY if self.vr else hello.get("key") or DEFAULT_KEY
+        self.key = "hands-free" if self.hands_free else (VR_KEY if self.vr else hello.get("key") or DEFAULT_KEY)
         self.host_connected = True
         self._step(run, "Opening the microphone…")
         mic = self._attach(run, "_mic", self.factories.mic())
@@ -765,6 +794,20 @@ class VoiceService:
             _end(old)
         return True
 
+    def set_muted(self, muted: bool) -> dict:
+        """Pause or resume hands-free listening without stopping voice."""
+        self._require_on()
+        with self._lock:
+            self._muted = bool(muted)
+            if self._muted and self._vad_active:
+                self._listening = False
+                self._vad_active = False
+            editing = self._edit_stage is not None
+        self._publish_state()
+        if not editing:
+            self._status(self._idle_hint(), "idle")
+        return self.snapshot()
+
     def say(self, text: str) -> dict:
         """A typed command: skips speech-to-text and the refiner."""
         run = self._require_on()
@@ -918,6 +961,22 @@ class VoiceService:
         self._status(f"✗ {message}", "error", revert=True)
         self._finish(record, "failed")
 
+    def _ignore_silently(self, record: dict, *, drop_from_recent: bool = False) -> None:
+        """Discard ambient/non-command speech without flashing an error banner on the host HUD."""
+        record["kind"] = "ignore"
+        record["reply"] = "Ignored (not a command)."
+        if drop_from_recent:
+            with self._lock:
+                try:
+                    self.recent.remove(record)
+                except ValueError:
+                    pass
+        self._finish(record, "ignored")
+        with self._lock:
+            restore = self._edit_stage is None and not self._listening
+        if restore:
+            self._status(self._idle_hint(), "idle")
+
     def _stopped(self, record: dict, reply: str, run: _Run) -> None:
         pushed = self._push_undo(record, run, " (stopped)") if self.host == "unity" or changes_scene(record["tools"]) else False
         if pushed:
@@ -933,13 +992,88 @@ class VoiceService:
         record["undo_step"] = bool(reply and reply.get("ok") and reply.get("pushed", True))
         return record["undo_step"]
 
-    # --- the three loops --------------------------------------------------------------------------
+    # --- the loops --------------------------------------------------------------------------------
+    def _vad_loop(self, run: _Run) -> None:
+        """Continuously watch the mic ring buffer for natural speech turns (hands-free mode)."""
+        segmenter = SpeechSegmenter()
+        mic = self._mic
+        cursor = mic.buffer.latest_time if mic is not None else 0.0
+        while not run.stop.is_set():
+            try:
+                if self._muted or not self.host_connected:
+                    for _ in segmenter.reset():
+                        with self._lock:
+                            if self._vad_active:
+                                self._listening = False
+                                self._vad_active = False
+                        self._publish_state()
+                    mic = self._mic
+                    if mic is not None:
+                        cursor = max(cursor, mic.buffer.latest_time)
+                    run.stop.wait(0.05)
+                    continue
+                mic = self._mic
+                if mic is None or not mic.alive:
+                    if not self._ensure_mic(run):
+                        run.stop.wait(0.5)
+                        continue
+                    segmenter.reset()
+                    mic = self._mic
+                    cursor = mic.buffer.latest_time if mic is not None else 0.0
+                    run.stop.wait(0.05)
+                    continue
+                chunks = mic.buffer.read_since(cursor)
+                for end_time, pcm in chunks:
+                    if end_time <= cursor:
+                        continue
+                    cursor = end_time
+                    busy = self._edit_stage is not None
+                    for ev in segmenter.feed(pcm, end_time, busy=busy):
+                        if isinstance(ev, SpeechStart):
+                            with self._lock:
+                                if self._listening:
+                                    continue
+                                self._listening = True
+                                self._vad_active = True
+                                self._down_t = ev.t0
+                                editing = self._edit_stage is not None
+                            self._publish_state()
+                            self._refresh_pictures()
+                            if not editing:
+                                self._status("● Listening…", "listening")
+                        elif isinstance(ev, SpeechCancel):
+                            with self._lock:
+                                if not self._vad_active:
+                                    continue
+                                self._listening = False
+                                self._vad_active = False
+                                editing = self._edit_stage is not None
+                            self._publish_state()
+                            if not editing:
+                                self._status(self._idle_hint(), "idle")
+                        elif isinstance(ev, SpeechEnd):
+                            with self._lock:
+                                self._listening = False
+                                self._vad_active = False
+                                self._clips_coming += 1
+                            self._publish_state()
+                            record = self._new_record("voice")
+                            record["_t0"], record["_t1"] = ev.t0, ev.t1
+                            record["_auto"] = True
+                            self._capture_context(record)
+                            run.audio_q.put(record)
+            except Exception as exc:  # noqa: BLE001 - a bad audio chunk must not stop hands-free listening
+                print(f"GazeVoice: VAD loop error: {exc!r}", file=sys.stderr)
+                run.stop.wait(0.1)
+                continue
+            run.stop.wait(0.025)
+
     def _poll_loop(self, run: _Run) -> None:
         ack, boot = 0, None
         while not run.stop.is_set():
             try:
                 ack, boot = self._poll_once(run, ack, boot)
-                if self._listening and self.clock() - self._down_t > MAX_HOLD:
+                if self._listening and not self._vad_active and self.clock() - self._down_t > MAX_HOLD:
                     self.ptt("cancel", reason="too_long")
             except Exception as exc:  # noqa: BLE001 - host events only reach us through this loop
                 print(f"GazeVoice: polling {self.host_label} failed: {exc!r}", file=sys.stderr)
@@ -957,6 +1091,8 @@ class VoiceService:
             request["gaze_mode"], request["gaze_source"] = self.gaze_mode, self.gaze_source
             request["gaze_live"] = self._gaze is not None and bool(self._gaze.alive)
             request["vr"] = self.vr
+            request["listening"] = self._listening
+            request["hands_free"] = self.hands_free
         news = self._marker_news()
         if news is not _NO_NEWS:  # the marker rides on this poll: there is no other request or thread for it
             request["marker"] = None if news is None else list(news)
@@ -1114,18 +1250,28 @@ class VoiceService:
         if is_digital_silence(pcm):
             self._fail(record, SILENCE_HELP)
             return
+        auto = bool(record.get("_auto"))
         audio = write_wav(self._record_dir(record) / "audio.wav", pcm)
         record["audio"] = str(audio)
         record["stage"] = "transcribing"
         self._update(record)
-        self._status("Transcribing…", "working")
+        if not (auto and self._edit_stage is not None):
+            self._status("Transcribing…", "working")
         stt = self._speech(record, run)
         if stt is None:
             return
-        prompt = vocabulary_prompt(record["names"], self.host) if self.engine == "whisper" else None
+        prompt = (
+            vocabulary_prompt(record["names"], self.host, language=self.language)
+            if self.engine in ("whisper", "faster-whisper")
+            else None
+        )
+        lang_arg = self.language if self.language in ("en", "zh") else None
         began = time.monotonic()
         try:
-            result = stt.transcribe(audio, prompt=prompt)
+            if lang_arg is not None:
+                result = stt.transcribe(audio, prompt=prompt, language=lang_arg)
+            else:
+                result = stt.transcribe(audio, prompt=prompt)
         except SpeechError as exc:
             self._fail(record, str(exc))
             return
@@ -1133,9 +1279,20 @@ class VoiceService:
         record["heard"] = (result.get("text") or "").strip()
         record["words"] = result.get("words") or []
         if not record["heard"]:
+            if auto:
+                self._ignore_silently(record, drop_from_recent=True)
+                return
             self._fail(record, "Didn't catch that. Hold the key while you speak.")
             return
-        self._status(f"Heard: {record['heard']}", "working")
+        if auto:
+            meta = meta_command(record["heard"])
+            with self._lock:
+                in_choice = self._choice is not None and choice_number(record["heard"]) is not None
+            if not meta and not in_choice and is_ambient_noise(record["heard"]):
+                self._ignore_silently(record)
+                return
+        if not (auto and self._edit_stage is not None):
+            self._status(f"Heard: {record['heard']}", "working")
         self._update(record)
         self._route(record, run)
 
@@ -1269,8 +1426,15 @@ class VoiceService:
             for waiting in queued:
                 self._stopped(waiting, "Stopped before it started.", run)
             stopped = running is not None or bool(queued)
+            if self.host == "unity":
+                walk_reply = self._bridge_call({"cmd": "walk_stop"})
+                if walk_reply and walk_reply.get("stopped"):
+                    stopped = True
             if not stopped and stops_training(record["heard"], self._editor_notice()):
                 self._send_on(record, run, STOP_TRAINING)  # nothing to cancel, and a run is going: "stop it" means that
+                return
+            if not stopped and record.get("_auto"):
+                self._ignore_silently(record)
                 return
             record["reply"] = "Stopped." if stopped else "Nothing was running."
             self._done(record, "■ Stopped" if stopped else record["reply"])
@@ -1405,7 +1569,10 @@ class VoiceService:
         command = record.get("prompt") or record.get("refined") or ""
         reference = _UNRESOLVED_OBJECT.search(command)
         if not reference:
-            return False
+            zh_ref = _ZH_UNRESOLVED_OBJECT.search(command)
+            if not zh_ref:
+                return False
+            return not any(m.end() <= zh_ref.start() for m in _ZH_CREATE_THING.finditer(command))
         # "Make a cube and put it there" refers to the newly-created cube, not a missing focus object.
         if reference.group("pronoun").casefold() in {"it", "them"}:
             return not any(match.end() <= reference.start() for match in _CREATE_THING.finditer(command))
@@ -1725,7 +1892,7 @@ class VoiceService:
         try:
             refiner = self._session("_refiner", self.factories.refiner, run)
             turn = refiner.send(refiner_message(record["heard"], record["focus"], record["names"], previous,
-                                                record["_notice"]),
+                                                record["_notice"], hands_free=bool(record.get("_auto"))),
                                 timeout=REFINE_SECONDS)
             reply = "" if turn.is_error else turn.text
             if turn.interrupted:
@@ -1767,8 +1934,14 @@ class VoiceService:
                 self._meta(refined.kind, record, run)
                 return
             if refined.kind == "ignore":
+                if record.get("_auto"):
+                    self._ignore_silently(record)
+                    return
                 record["reply"] = f"That didn't sound like a {self.host_label} command, so nothing changed."
                 self._done(record, record["reply"])
+                return
+            if record.get("_auto") and refined.fallback and record.get("refine_error"):
+                self._fail(record, f"Cleanup AI error: {record['refine_error']}")
                 return
         else:
             record["refined"] = record["prompt"] = record["heard"]

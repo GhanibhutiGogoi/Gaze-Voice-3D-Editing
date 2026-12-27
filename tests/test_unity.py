@@ -39,6 +39,10 @@ class SetupRunner(FakeRunner):
         self.create_log = ""
         self.install_code = 0
         self.install_leaves_editor = True
+        self.hub_install_leaves_app = True
+        self.hub_reinstall_leaves_app = True
+        self.cli_install_leaves_bin = True
+        self.cli_reinstall_leaves_bin = True
 
     def run(self, argv, *, timeout=30.0, env=None, cwd=None, input_text=None):
         args = tuple(str(a) for a in argv)
@@ -68,12 +72,26 @@ class SetupRunner(FakeRunner):
         if args == ("brew", "install", "--cask", HUB_CASK):
             with self._lock:
                 self.calls.append(args)
-            self.env.hub.mkdir(parents=True)
+            if self.hub_install_leaves_app:
+                self.env.hub.mkdir(parents=True)
+            return 0
+        if args == ("brew", "reinstall", "--cask", HUB_CASK):
+            with self._lock:
+                self.calls.append(args)
+            if self.hub_reinstall_leaves_app:
+                self.env.hub.mkdir(parents=True)
             return 0
         if args == ("brew", "install", "--cask", CLI_CASK):
             with self._lock:
                 self.calls.append(args)
-            self._which["unity"] = UNITY_CLI
+            if self.cli_install_leaves_bin:
+                self._which["unity"] = UNITY_CLI
+            return 0
+        if args == ("brew", "reinstall", "--cask", CLI_CASK):
+            with self._lock:
+                self.calls.append(args)
+            if self.cli_reinstall_leaves_bin:
+                self._which["unity"] = UNITY_CLI
             return 0
         return super().stream(argv, on_line, timeout=timeout, env=env, cwd=cwd)
 
@@ -437,6 +455,37 @@ class SetupTest(unittest.TestCase):
         with self.assertRaises(JobError) as caught:
             self.setup_unity()
         self.assertIn("2022.3.62f3", str(caught.exception))
+
+    def test_a_stale_hub_cask_reinstalls_unity_hub_before_opening(self):
+        self.runner.hub_install_leaves_app = False
+        self.add_open(self.env.projects / "GazeVoice")
+        self.setup_unity()
+        self.assertTrue(self.env.hub.exists())
+        install_call = ("brew", "install", "--cask", HUB_CASK)
+        reinstall_call = ("brew", "reinstall", "--cask", HUB_CASK)
+        open_hub_call = ("open", "-a", str(self.env.hub))
+        self.assertIn(install_call, self.runner.calls)
+        self.assertIn(reinstall_call, self.runner.calls)
+        self.assertIn(open_hub_call, self.runner.calls)
+        self.assertLess(self.runner.calls.index(install_call), self.runner.calls.index(reinstall_call))
+        self.assertLess(self.runner.calls.index(reinstall_call), self.runner.calls.index(open_hub_call))
+
+    def test_if_hub_is_still_missing_after_reinstall_it_stops_without_opening(self):
+        self.runner.hub_install_leaves_app = False
+        self.runner.hub_reinstall_leaves_app = False
+        with self.assertRaises(JobError) as caught:
+            self.setup_unity()
+        self.assertIn(f"brew reinstall --cask {HUB_CASK}", str(caught.exception))
+        self.assertNotIn("hub_opened", self.steps())
+
+    def test_a_stale_cli_cask_reinstalls_unity_cli(self):
+        self.env.hub.mkdir()
+        self.runner.cli_install_leaves_bin = False
+        project = self.env.projects / "GazeVoice"
+        self.add_open(project)
+        result = self.setup_unity()
+        self.assertIn(("brew", "reinstall", "--cask", CLI_CASK), self.runner.calls)
+        self.assertEqual(result["project"], str(project))
 
 
 class ProjectUnitTest(unittest.TestCase):
