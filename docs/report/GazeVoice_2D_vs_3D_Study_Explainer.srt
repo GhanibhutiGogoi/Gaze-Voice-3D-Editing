@@ -1,0 +1,91 @@
+1
+00:00:00,450 --> 00:00:11,798
+In our between-subjects GazeVoice user study, 24 participants will compare 3D scene editing using gaze and voice in two environments: 2D Desktop Unity versus 3D Unity VR.
+
+2
+00:00:11,798 --> 00:00:18,941
+Let's walk through the study design, the four room tasks, our statistical tests, and the two testing modes.
+
+3
+00:00:19,291 --> 00:00:26,780
+We split 24 participants into two balanced independent groups of 12—each containing 6 beginners and 6 experienced 3D users.
+
+4
+00:00:26,780 --> 00:00:32,261
+Group A uses our 2D testing mode inside Desktop Unity with webcam or mouse gaze and voice.
+
+5
+00:00:32,261 --> 00:00:40,482
+Group B uses our 3D testing mode inside Unity VR with headset gaze and voice, with finished edits saved straight back to Desktop Unity.
+
+6
+00:00:40,482 --> 00:00:44,013
+Everyone sees neutral before-and-after picture cards only.
+
+7
+00:00:44,513 --> 00:00:52,277
+Both groups complete the exact same four room tasks inside one studio apartment, in balanced Latin-Square order.
+
+8
+00:00:52,277 --> 00:01:00,457
+Task 1 tests precision in tight clutter: three completely identical white vases sit side by side on a wooden credenza.
+
+9
+00:01:00,757 --> 00:01:08,502
+The goal is to rotate only the middle vase 90 degrees and scale it one-and-a-half times taller, leaving both neighbors untouched.
+
+10
+00:01:08,502 --> 00:01:21,711
+Looking straight at the middle vase and saying, 'Turn this vase 90 degrees and make it 1.5 times bigger,' tests whether 3D spatial depth makes selecting among identical neighbors faster and cleaner than a flat 2D screen.
+
+11
+00:01:22,211 --> 00:01:31,726
+Task 2 tests multi-part material editing on a single piece of furniture: a plain light-grey modular sofa with three separate seat cushions inside one outer frame.
+
+12
+00:01:32,026 --> 00:01:39,224
+The goal is to color the three seat cushions red, yellow, and blue, and turn the rest of the sofa deep green.
+
+13
+00:01:39,224 --> 00:01:52,101
+Sweeping your gaze while saying, 'Color this part red, this part yellow, this part blue, and the rest green,' lets us compare multi-part targeting speed and accuracy between 2D Desktop and 3D VR.
+
+14
+00:01:52,601 --> 00:01:57,000
+Task 3 tests spatial layout and furniture arrangement across the room.
+
+15
+00:01:57,000 --> 00:02:04,665
+Two warm-beige chairs and two dark-blue chairs sit around the dining table, leaving an open rug space by the coffee table.
+
+16
+00:02:04,965 --> 00:02:12,935
+The goal is to move only the two beige chairs over to flank and face the coffee table, keeping both blue chairs untouched.
+
+17
+00:02:12,935 --> 00:02:22,341
+Saying, 'Move this chair and that chair to face the coffee table,' directly tests how human-scale 3D depth compares against flat 2D perspective.
+
+18
+00:02:22,841 --> 00:02:33,993
+Task 4 tests creating and placing a brand-new 3D prop cleanly into an empty spot: the study desk has a monitor, keyboard, red mug, and an open wooden right corner.
+
+19
+00:02:34,293 --> 00:02:41,814
+The goal is to create a small warm modern desk lamp resting flush on that open right corner, with no floating or clipping.
+
+20
+00:02:41,814 --> 00:02:52,604
+Looking right at the corner and saying, 'Build a small warm desk lamp right here'—with spoken 'stop' or 'undo' ready anytime—tests surface placement precision in 2D versus 3D.
+
+21
+00:02:53,104 --> 00:03:13,195
+Because each participant tests only one environment, every session stays a light 35 minutes: a 3-minute background form, 7-minute calibration and warm-up, 12 minutes for the four tasks, one 26-item survey on usability, workload, experience, and comfort, plus three single-mode ratings and a short exit chat.
+
+22
+00:03:13,195 --> 00:03:32,370
+To validate the results, we compare both independent groups with Welch's t-tests, Mann-Whitney U tests, and Fisher's exact tests—plus a 2×4 Mixed ANOVA across tasks and an exploratory 2×2 Factorial ANOVA across 3D experience—all logged automatically to CSV by our test-2d and test-3d commands.
+
+23
+00:03:32,820 --> 00:03:42,962
+Twenty-four participants, two balanced Unity groups, four identical room tasks, and one clean 35-minute protocol—ready to launch in 2D or 3D testing mode.
