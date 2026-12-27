@@ -18,6 +18,7 @@ from ..probes import ProbeCache
 from ..runner import CommandRunner
 from ..platforms import app_data, install_command, is_windows, launch_app, process_running
 from ..settings import project_key, save_settings, unity_project_of, update_settings
+from ..study import bundled_study_project
 from ..unity_install import add_bridge, bridge_current
 from .base import ActionSpec, Component, Health
 
@@ -199,6 +200,35 @@ def is_running(runner: CommandRunner, probes: ProbeCache | None = None) -> bool:
     return process_running(runner, "Unity", probes, windows=is_windows())
 
 
+def _ensure_study_scene_setup(project: Path) -> None:
+    """Seed Library/LastSceneManagerSetup.txt so Unity opens the 5-room study scene on frame 0."""
+    study_scene = project / "Assets" / "Scenes" / "GazeVoice VR.unity"
+    if not study_scene.is_file():
+        return
+    setup_file = project / "Library" / "LastSceneManagerSetup.txt"
+    if setup_file.is_file():
+        try:
+            text = setup_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        if "GazeVoice VR.unity" in text:
+            return
+        if "sceneSetups: []" not in text and "SampleScene.unity" not in text:
+            return
+    try:
+        setup_file.parent.mkdir(parents=True, exist_ok=True)
+        setup_file.write_text(
+            "sceneSetups:\n"
+            "- path: Assets/Scenes/GazeVoice VR.unity\n"
+            "  isLoaded: 1\n"
+            "  isActive: 1\n"
+            "  isSubScene: 0\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
 def project_is_open(project: Path, running: bool) -> bool:
     """Unity keeps this lockfile while it has the project open; a crash can leave one behind."""
     return running and (Path(project) / "Temp" / "UnityLockfile").exists()
@@ -218,6 +248,10 @@ class _UnityUnit(Component):
         self.cli_fallback = CLI_FALLBACK
 
     @property
+    def is_study_mode(self) -> bool:
+        return self.ctx.app_mode in ("test_2d", "test_3d")
+
+    @property
     def vr(self) -> bool:
         """Unity VR has a project of its own, made from Unity's VR template."""
         return self.settings.voice_host == "unity_vr"
@@ -230,6 +264,12 @@ class _UnityUnit(Component):
     def project(self) -> Path | None:
         project = unity_project_of(self.settings)
         return Path(project) if project else None
+
+    def _is_bundled_study(self, project: Path | None) -> bool:
+        if project is None:
+            return False
+        bundled = bundled_study_project()
+        return bundled is not None and project.resolve() == bundled
 
     def editors(self, fresh: bool = False) -> list[UnityEditor]:
         """`fresh` skips the shared cache, for actions that have just installed something."""
@@ -245,9 +285,39 @@ class _UnityUnit(Component):
         version = project_version(project)
         return next((editor for editor in editors if editor.version == version), None)
 
+    def open_editor_for(self, project: Path, editors: Sequence[UnityEditor]) -> UnityEditor | None:
+        """Exact editor match, or same-major fallback for the bundled study project / study modes."""
+        exact = self.editor_for(project, editors)
+        if exact is not None:
+            return exact
+        if not (self.is_study_mode or self._is_bundled_study(project)):
+            return None
+        parsed = parse_unity_version(project_version(project) or "")
+        if parsed is None:
+            return None
+        same_major = [e for e in editors if (parse_unity_version(e.version) or (0,))[0] == parsed[0]]
+        return best_editor(same_major)
+
     def remember(self, project: Path) -> None:
         self.ctx.settings = update_settings(self.ctx.settings, {project_key(self.settings.voice_host): str(project)})
-        save_settings(self.paths.settings_file, self.ctx.settings)
+        if not self.is_study_mode:
+            save_settings(self.paths.settings_file, self.ctx.settings)
+
+    def _open_project(self, job: Job, project: Path, editor: UnityEditor) -> None:
+        if project_is_open(project, is_running(self.runner)):
+            job.log(f"{project.name} is already open in Unity.")
+            return
+        _ensure_study_scene_setup(project)
+        job.log(f"Opening {project.name} in Unity {editor.version}…")
+        if is_windows():
+            try:
+                launch_app(self.runner, editor.binary, ["-projectPath", str(project)])
+            except OSError as exc:
+                raise JobError(f"Couldn't open Unity: {exc}") from exc
+            return
+        result = self.runner.run(["open", "-n", "-a", editor.app, "--args", "-projectPath", project], timeout=30)
+        if not result.ok:
+            raise JobError(f"Couldn't open Unity: {result.stderr.strip() or result.returncode}")
 
     def open_hub(self) -> None:
         if is_windows():
@@ -377,8 +447,9 @@ class Unity(_UnityUnit):
         details = [("Version", editor.version), ("Location", tilde(editor.app)), *details,
                    ("Running", "yes" if running else "no")]
         project = self.project
-        if not steps and not project_is_open(project, running) and self.editor_for(project, editors):
-            actions.append(ActionSpec("launch", "Open project"))
+        if (project is not None and project_problem(project) is None and bridge_current(project)
+                and not project_is_open(project, running) and self.open_editor_for(project, editors) is not None):
+            actions.insert(0, ActionSpec("launch", "Open project"))
         return self.state(Health.READY, f"Unity {editor.version} · {'running' if running else 'not running'}",
                           details, actions)
 
@@ -455,21 +526,6 @@ class Unity(_UnityUnit):
             return default
         return self.make_project(job, editor)
 
-    def _open_project(self, job: Job, project: Path, editor: UnityEditor) -> None:
-        if project_is_open(project, is_running(self.runner)):
-            job.log(f"{project.name} is already open in Unity.")
-            return
-        job.log(f"Opening {project.name} in Unity {editor.version}…")
-        if is_windows():
-            try:
-                launch_app(self.runner, editor.binary, ["-projectPath", str(project)])
-            except OSError as exc:
-                raise JobError(f"Couldn't open Unity: {exc}") from exc
-            return
-        result = self.runner.run(["open", "-n", "-a", editor.app, "--args", "-projectPath", project], timeout=30)
-        if not result.ok:
-            raise JobError(f"Couldn't open Unity: {result.stderr.strip() or result.returncode}")
-
     def action_setup(self, job: Job) -> dict:
         if not self.hub_app.exists():
             self._brew_install(job, HUB_CASK, "Unity Hub")
@@ -485,7 +541,7 @@ class Unity(_UnityUnit):
             job.log("Unity Hub is open: sign in there and add the free Personal license while the rest installs.")
         editor = best_editor(self.editors(fresh=True)) or self._install_editor(job)
         project = self._pick_project(job, editor)
-        editor = self.editor_for(project, self.editors(fresh=True))
+        editor = self.open_editor_for(project, self.editors(fresh=True))
         if editor is None:
             raise JobError(f"{project.name} uses Unity {project_version(project)}, which isn't installed. "
                            "Install that version in Unity Hub, then press Set up Unity again.")
@@ -498,7 +554,7 @@ class Unity(_UnityUnit):
 
     def action_launch(self, job: Job) -> dict:
         project = self.project
-        editor = self.editor_for(project, self.editors(fresh=True)) if project else None
+        editor = self.open_editor_for(project, self.editors(fresh=True)) if project else None
         if editor is None:
             raise JobError("There's no project to open. Press Set up Unity first.")
         self._open_project(job, project, editor)
@@ -515,13 +571,30 @@ class UnityProject(_UnityUnit):
     role = "The project GazeVoice edits"
 
     def check(self):
+        project = self.project
+        if self.is_study_mode and project is not None and project_problem(project) is None:
+            version = project_version(project)
+            details = [("Path", tilde(project)), ("Unity", version)]
+            editors = self.editors()
+            open_editor = self.open_editor_for(project, editors)
+            running = is_running(self.runner, self.ctx.probes)
+            study_actions = [ActionSpec("choose", "Choose…")]
+            if open_editor is not None and not project_is_open(project, running):
+                study_actions.insert(0, ActionSpec("launch", "Open in Unity"))
+            if open_editor is None:
+                return self.state(Health.ERROR, f"This project uses Unity {version}, which isn't installed. "
+                                  "Install a compatible Unity editor in Unity Hub.", details, study_actions)
+            if open_editor.version != version:
+                details.append(("Using Unity", open_editor.version))
+            label = f"{project.name} (Study scene) · Unity {version}" if self._is_bundled_study(project) else f"{project.name} · Unity {version}"
+            return self.state(Health.READY, label, details, study_actions)
+
         actions = [
             ActionSpec("create", "New project",
                        confirm=f"Make a new {'Unity VR' if self.vr else 'Unity'} project at "
                                f"{tilde(next_project_path(self.projects_dir, self.project_name))}?"),
             ActionSpec("choose", "Choose…"),
         ]
-        project = self.project
         if project is None:
             return self.state(Health.MISSING, "No project yet. Set up Unity makes one, or make or pick one here.",
                               actions=actions)
@@ -534,6 +607,14 @@ class UnityProject(_UnityUnit):
             return self.state(Health.ERROR, f"This project uses Unity {version}, which isn't installed. "
                               "Install that version in Unity Hub.", details, actions)
         return self.state(Health.READY, f"{project.name} · Unity {version}", details, actions)
+
+    def action_launch(self, job: Job) -> dict:
+        project = self.project
+        editor = self.open_editor_for(project, self.editors(fresh=True)) if project else None
+        if editor is None or project is None:
+            raise JobError("No compatible Unity editor found for this project.")
+        self._open_project(job, project, editor)
+        return {"project": str(project), "unity": editor.version}
 
     def action_create(self, job: Job) -> dict:
         editor = best_editor(self.editors(fresh=True))

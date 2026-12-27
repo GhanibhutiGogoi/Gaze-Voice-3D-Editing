@@ -400,17 +400,35 @@ def normalize_cli_mode(raw: str | None) -> str:
     return mapping[raw]
 
 
-def apply_mode_settings(settings: Settings, app_mode: str) -> Settings:
-    """Return effective Settings with testing-mode host & gaze locks applied (never mutating caller)."""
+def bundled_study_project(repo_root: Path | None = None) -> Path | None:
+    """Return the pre-built study Unity project path if present in this checkout."""
+    candidate = (repo_root or Path(__file__).resolve().parents[1]) / "unity_study_project"
+    if (candidate / "Assets").is_dir() and (candidate / "ProjectSettings" / "ProjectVersion.txt").is_file():
+        return candidate.resolve()
+    return None
+
+
+def _is_valid_unity_project(path: Path) -> bool:
+    return (path / "Assets").is_dir() and (path / "ProjectSettings" / "ProjectVersion.txt").is_file()
+
+
+def apply_mode_settings(settings: Settings, app_mode: str, *, study_project: Path | None = None) -> Settings:
+    """Return effective Settings with testing-mode host, gaze locks, and bundled study project applied."""
     if app_mode not in MODE_SPECS:
         raise ValueError(f"Unknown app mode: {app_mode}")
     spec = MODE_SPECS[app_mode]
     if not spec["testing"]:
         return settings
-    return update_settings(settings, {
+    updates: dict[str, Any] = {
         "voice_host": spec["voice_host"],
         "gaze_mode": spec["gaze_mode"],
-    })
+    }
+    project = study_project if study_project is not None else bundled_study_project()
+    if project is not None and _is_valid_unity_project(project):
+        resolved = str(project.resolve())
+        key = "unity_vr_project" if app_mode == "test_3d" else "unity_project"
+        updates[key] = resolved
+    return update_settings(settings, updates)
 
 
 def detect_build_version() -> str:
@@ -781,8 +799,10 @@ class StudyTracker:
                     "summary": self._summary(s, now),
                 }
             def_2d, def_3d = default_devices(self.app_mode)
+            proj = bundled_study_project()
             return {
                 "mode": dict(MODE_SPECS[self.app_mode]),
+                "study_project": str(proj) if proj is not None else None,
                 "tasks": [_public_task(t) for t in STUDY_TASKS],
                 "orders": [list(o) for o in LATIN_SQUARE_ORDERS],
                 "withdraw_stages": list(WITHDRAW_STAGES),

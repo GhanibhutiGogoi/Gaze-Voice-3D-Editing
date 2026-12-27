@@ -637,7 +637,29 @@ function renderStudy() {
         h("label", { class: "study-check" }, recCheck, h("span", { text: "Record screen (720p H.264)" })),
         h("label", { class: "study-check" }, recAudioCheck, h("span", { text: "Audio (AAC 64k)" }))));
 
+      const unityComp = component("unity");
+      const vrComp = component("unity_vr");
+      const canLaunchUnity = Boolean(unityComp && (unityComp.actions || []).some((a) => a.id === "launch"));
+      const canEnterVr = Boolean(is3d && vrComp && (vrComp.actions || []).some((a) => a.id === "enter_vr"));
       const actions = h("div", { class: "study-actions" });
+      if (canLaunchUnity) {
+        actions.append(h("button", {
+          class: "key",
+          type: "button",
+          disabled: isBusy("unity") || null,
+          "data-focus-key": "study-open-unity",
+          onclick: () => runAction("unity", "launch"),
+        }, "Open Unity"));
+      }
+      if (canEnterVr) {
+        actions.append(h("button", {
+          class: "key",
+          type: "button",
+          disabled: isBusy("unity_vr") || null,
+          "data-focus-key": "study-enter-vr",
+          onclick: () => runAction("unity_vr", "enter_vr"),
+        }, "Enter VR"));
+      }
       if (session && session.ended_at) {
         actions.append(
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export Trials CSV"),
@@ -652,6 +674,10 @@ function renderStudy() {
         }));
       }
     } else {
+      const unityComp = component("unity");
+      const vrComp = component("unity_vr");
+      const canLaunchUnity = Boolean(unityComp && (unityComp.actions || []).some((a) => a.id === "launch"));
+      const canEnterVr = Boolean(is3d && vrComp && (vrComp.actions || []).some((a) => a.id === "enter_vr"));
       panel.append(h("div", { class: "study-bar" },
         h("div", { class: "study-session-id" },
           h("span", {}, h("b", { text: "Cond " }), (session.condition || session.group).toUpperCase()),
@@ -660,6 +686,20 @@ function renderStudy() {
           session.experimenter_id ? h("span", {}, h("b", { text: "Exp " }), session.experimenter_id) : null,
           h("span", {}, h("b", { text: "Order " }), session.task_order.join(" → "))),
         h("div", { class: "study-actions" },
+          canLaunchUnity ? h("button", {
+            class: "key",
+            type: "button",
+            disabled: isBusy("unity") || null,
+            "data-focus-key": "study-open-unity",
+            onclick: () => runAction("unity", "launch"),
+          }, "Open Unity") : null,
+          canEnterVr ? h("button", {
+            class: "key",
+            type: "button",
+            disabled: isBusy("unity_vr") || null,
+            "data-focus-key": "study-enter-vr",
+            onclick: () => runAction("unity_vr", "enter_vr"),
+          }, "Enter VR") : null,
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Trials CSV"),
           h("a", { class: "key", href: "/api/study/export_goals.csv", download: "gazevoice_study_goals.csv" }, "Goals CSV"),
           h("button", {

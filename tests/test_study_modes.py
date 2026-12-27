@@ -27,6 +27,7 @@ from gazevoice.study import (
     LATIN_SQUARE_ORDERS,
     StudyTracker,
     apply_mode_settings,
+    bundled_study_project,
     normalize_cli_mode,
 )
 
@@ -509,10 +510,106 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertEqual(state["settings"]["voice_host"], "unity_vr")
                 self.assertEqual(state["settings"]["gaze_mode"], "on")
                 self.assertEqual(state["mode_info"]["badge"], "3D TEST · GROUP B")
+                bundled = bundled_study_project()
+                if bundled is not None:
+                    self.assertEqual(state["settings"]["unity_vr_project"], str(bundled))
+                    self.assertEqual(state["study"]["study_project"], str(bundled))
+                    self.assertEqual(load_settings(t.paths.settings_file).unity_vr_project, "")
             finally:
                 server.shutdown()
                 center.shutdown()
                 server.server_close()
+        finally:
+            t.cleanup()
+
+    def test_test_2d_preselects_bundled_study_project_without_mutating_disk(self):
+        t = TempCtx()
+        try:
+            persisted = Settings(voice_host="blender", gaze_mode="off")
+            save_settings(t.paths.settings_file, persisted)
+            effective = apply_mode_settings(persisted, "test_2d")
+            bundled = bundled_study_project()
+            if bundled is not None:
+                self.assertEqual(effective.unity_project, str(bundled))
+                self.assertEqual(load_settings(t.paths.settings_file).unity_project, "")
+        finally:
+            t.cleanup()
+
+    def test_study_mode_unity_project_offers_direct_launch_and_same_major_fallback(self):
+        from gazevoice.components.unity import Unity, UnityProject
+        from gazevoice.runner import FakeRunner
+        from .helpers import fake_unity_editor
+
+        bundled = bundled_study_project()
+        if bundled is None:
+            self.skipTest("unity_study_project not present")
+
+        t = TempCtx()
+        try:
+            runner = FakeRunner()
+            runner.add(["pgrep", "-x", "Unity"], returncode=1)
+            editors = t.root / "Editors"
+            editors.mkdir()
+            fake_unity_editor(editors, "6000.3.7f1")  # same major (6000) as study project (6000.7.1f1)
+            t.ctx.runner = runner
+            t.ctx.app_mode = "test_3d"
+            t.ctx.settings = apply_mode_settings(Settings(), "test_3d")
+
+            unity_unit = Unity(t.ctx)
+            unity_unit.roots = (editors,)
+            unity_unit.hub_app = t.root / "Unity Hub.app"
+            unity_unit.hub_config = t.root / "UnityHub"
+            proj_unit = UnityProject(t.ctx)
+            proj_unit.roots = (editors,)
+
+            # Patch editors() so mdfind isn't required in the fake env.
+            found = [e for e in unity_unit.editors(fresh=True)]
+            with mock.patch.object(Unity, "editors", return_value=found), \
+                 mock.patch.object(UnityProject, "editors", return_value=found):
+                u_state = unity_unit.check()
+                p_state = proj_unit.check()
+
+            self.assertEqual(u_state.health, Health.READY)
+            self.assertTrue(u_state.offers("launch"))
+            self.assertFalse(u_state.offers("setup"))  # no template setup detour needed!
+            self.assertEqual(p_state.health, Health.READY)
+            self.assertIn("Study scene", p_state.summary)
+            self.assertTrue(p_state.offers("launch"))
+            self.assertFalse(p_state.offers("create"))  # no blank New project detour!
+            self.assertEqual(p_state.detail("Using Unity"), "6000.3.7f1")
+        finally:
+            t.cleanup()
+
+    def test_ensure_study_scene_setup_seeds_empty_or_sample_only(self):
+        from gazevoice.components.unity import _ensure_study_scene_setup
+
+        t = TempCtx()
+        try:
+            proj = t.root / "study_proj"
+            scenes = proj / "Assets" / "Scenes"
+            scenes.mkdir(parents=True)
+            (scenes / "GazeVoice VR.unity").write_text("%YAML 1.1\n", encoding="utf-8")
+            setup = proj / "Library" / "LastSceneManagerSetup.txt"
+
+            # Missing file -> seeded
+            _ensure_study_scene_setup(proj)
+            self.assertIn("Assets/Scenes/GazeVoice VR.unity", setup.read_text(encoding="utf-8"))
+
+            # Empty sceneSetups: [] -> seeded
+            setup.write_text("sceneSetups: []\n", encoding="utf-8")
+            _ensure_study_scene_setup(proj)
+            self.assertIn("Assets/Scenes/GazeVoice VR.unity", setup.read_text(encoding="utf-8"))
+
+            # SampleScene.unity -> replaced with study scene
+            setup.write_text("sceneSetups:\n- path: Assets/Scenes/SampleScene.unity\n", encoding="utf-8")
+            _ensure_study_scene_setup(proj)
+            self.assertIn("Assets/Scenes/GazeVoice VR.unity", setup.read_text(encoding="utf-8"))
+
+            # Custom user scene -> preserved untouched
+            custom = "sceneSetups:\n- path: Assets/Scenes/CustomRoom.unity\n  isActive: 1\n"
+            setup.write_text(custom, encoding="utf-8")
+            _ensure_study_scene_setup(proj)
+            self.assertEqual(setup.read_text(encoding="utf-8"), custom)
         finally:
             t.cleanup()
 

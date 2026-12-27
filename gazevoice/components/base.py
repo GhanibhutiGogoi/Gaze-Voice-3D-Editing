@@ -108,6 +108,7 @@ class Context:
     probes: ProbeCache = field(default_factory=ProbeCache)
     camera: CameraClaim = field(default_factory=CameraClaim)
     training: Training | None = None  # the one ML-Agents training run; made here when not given
+    app_mode: str = "product"
 
     def __post_init__(self) -> None:
         if self.training is None:

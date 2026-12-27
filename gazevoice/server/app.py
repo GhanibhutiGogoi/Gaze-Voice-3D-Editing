@@ -42,8 +42,8 @@ from ..providers import (
     preset,
 )
 from ..screen_recorder import ScreenRecorder
-from ..settings import Settings, save_settings, update_settings
-from ..study import APP_MODES, MODE_SPECS, StudyTracker, apply_mode_settings
+from ..settings import Settings, project_key, save_settings, update_settings
+from ..study import APP_MODES, MODE_SPECS, StudyTracker, apply_mode_settings, bundled_study_project
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
 from ..workflow import WorkflowCheck, workflow_stages
@@ -102,6 +102,7 @@ class ControlCenter:
             raise ValueError(f"Unknown app mode: {app_mode}")
         self.ctx = ctx
         self.app_mode = app_mode
+        self.ctx.app_mode = app_mode
         self._persisted_settings = persisted_settings or ctx.settings
         self.ctx.settings = apply_mode_settings(self._persisted_settings, app_mode)
         self.components = {c.id: c for c in components}
@@ -453,7 +454,16 @@ class ControlCenter:
     def _save_settings(self, updated) -> None:
         self._persisted_settings = updated
         save_settings(self.ctx.paths.settings_file, updated)
-        effective = apply_mode_settings(updated, self.app_mode)
+        study_override: Path | None = None
+        if self.app_mode in ("test_2d", "test_3d"):
+            key = project_key(self.ctx.settings.voice_host)
+            current_proj = getattr(self.ctx.settings, key, "")
+            bundled = bundled_study_project()
+            if current_proj:
+                cand = Path(current_proj)
+                if cand.is_dir() and (bundled is None or cand.resolve() != bundled):
+                    study_override = cand
+        effective = apply_mode_settings(updated, self.app_mode, study_project=study_override)
         self.ctx.settings = effective
         self.bus.publish("settings.updated", effective.to_dict())
 

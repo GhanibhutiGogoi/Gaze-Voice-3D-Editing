@@ -26,7 +26,7 @@ def build_center(paths: AppPaths | None = None, app_mode: str = "product") -> Co
     paths.ensure()
     persisted = load_settings(paths.settings_file)
     effective = apply_mode_settings(persisted, app_mode)
-    ctx = Context(runner=CommandRunner(), paths=paths, settings=effective)
+    ctx = Context(runner=CommandRunner(), paths=paths, settings=effective, app_mode=app_mode)
     return ControlCenter(ctx, build_components(ctx), app_mode=app_mode, persisted_settings=persisted)
 
 
