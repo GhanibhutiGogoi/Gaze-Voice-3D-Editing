@@ -1,4 +1,4 @@
-"""Start the GazeVoice control center: `python3 -m gazevoice`."""
+"""Start the GazeVoice control center: `python3 -m gazevoice [test-2d | test-3d]`."""
 
 from __future__ import annotations
 
@@ -14,31 +14,57 @@ from .paths import AppPaths, default_paths
 from .runner import CommandRunner
 from .server.app import ControlCenter, make_server
 from .settings import load_settings
+from .study import APP_MODES, MODE_SPECS, apply_mode_settings, normalize_cli_mode
 
 DEFAULT_PORT = 8977
 
 
-def build_center(paths: AppPaths | None = None) -> ControlCenter:
+def build_center(paths: AppPaths | None = None, app_mode: str = "product") -> ControlCenter:
+    if app_mode not in APP_MODES:
+        raise ValueError(f"Unknown app mode: {app_mode}")
     paths = paths or default_paths()
     paths.ensure()
-    ctx = Context(runner=CommandRunner(), paths=paths, settings=load_settings(paths.settings_file))
-    return ControlCenter(ctx, build_components(ctx))
+    persisted = load_settings(paths.settings_file)
+    effective = apply_mode_settings(persisted, app_mode)
+    ctx = Context(runner=CommandRunner(), paths=paths, settings=effective)
+    return ControlCenter(ctx, build_components(ctx), app_mode=app_mode, persisted_settings=persisted)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gazevoice", description="GazeVoice control center")
+    parser.add_argument(
+        "mode_pos",
+        nargs="?",
+        choices=("product", "test-2d", "test-3d"),
+        default=None,
+        metavar="MODE",
+        help="optional mode: product (default), test-2d (Unity Desktop), or test-3d (Unity VR)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("product", "test-2d", "test-3d"),
+        default=None,
+        help="run in product, test-2d (Group A: Unity Desktop), or test-3d (Group B: Unity VR) mode",
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to serve on (default {DEFAULT_PORT})")
     parser.add_argument("--no-browser", action="store_true", help="don't open the dashboard in a browser")
     args = parser.parse_args(argv)
 
-    center = build_center()
+    if args.mode_pos is not None and args.mode is not None and args.mode_pos != args.mode:
+        parser.error(f"Conflicting modes: {args.mode_pos!r} vs --mode {args.mode!r}")
+    app_mode = normalize_cli_mode(args.mode if args.mode is not None else args.mode_pos)
+
+    center = build_center() if app_mode == "product" else build_center(app_mode=app_mode)
     try:
         server = make_server(center, port=args.port)
     except OSError as exc:
         print(f"Couldn't start on port {args.port}: {exc}. Is GazeVoice already running? Try --port.", file=sys.stderr)
         return 1
     url = f"http://127.0.0.1:{server.server_address[1]}"
-    print(f"GazeVoice control center → {url}   (Ctrl+C to stop)", flush=True)
+    if app_mode == "product":
+        print(f"GazeVoice control center → {url}   (Ctrl+C to stop)", flush=True)
+    else:
+        print(f"GazeVoice [{MODE_SPECS[app_mode]['label']}] → {url}   (Ctrl+C to stop)", flush=True)
     if not args.no_browser:
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()
 
@@ -69,6 +95,18 @@ def main(argv: list[str] | None = None) -> int:
         center.shutdown()
         server.server_close()
     return 0
+
+
+def main_test_2d(argv: list[str] | None = None) -> int:
+    """Start GazeVoice in Group A 2D Testing Mode (Unity Desktop + Gaze & Voice)."""
+    extra = sys.argv[1:] if argv is None else list(argv)
+    return main(["--mode", "test-2d", *extra])
+
+
+def main_test_3d(argv: list[str] | None = None) -> int:
+    """Start GazeVoice in Group B 3D Testing Mode (Unity VR + Gaze & Voice)."""
+    extra = sys.argv[1:] if argv is None else list(argv)
+    return main(["--mode", "test-3d", *extra])
 
 
 if __name__ == "__main__":

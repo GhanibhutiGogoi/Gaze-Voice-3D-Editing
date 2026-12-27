@@ -390,6 +390,18 @@ To run the automated, zero-human-interference live-host A/B benchmarks (**Withou
 
 Optional flags: `--reps 1` for a quick smoke run, `--experiments csharp` for the zero-token C# vs. domain-reload benchmark only, `--backends claude,deepseek` to compare multiple configured brains, or `--plot-only <path/to/ab_results.json>` to re-plot saved results. See [docs/report_figures/benchmarks/README.md](docs/report_figures/benchmarks/README.md) for details.
 
+## User study testing modes (2D vs. 3D Unity)
+
+For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unity), GazeVoice ships two locked Unity testing modes alongside the main product. Neither mode overwrites your saved `settings.json` host or gaze choice:
+
+| Mode | Command | What it locks |
+|---|---|---|
+| Main product | `python3 -m gazevoice` (or `gazevoice`) | Full control center (unchanged) |
+| Group A · 2D Testing | `python3 -m gazevoice test-2d` (or `--mode test-2d` / `gazevoice-test-2d`) | Unity Desktop (`unity`) + Gaze **ON** + Study Bench CSV logger |
+| Group B · 3D Testing | `python3 -m gazevoice test-3d` (or `--mode test-3d` / `gazevoice-test-3d`) | Unity VR (`unity_vr`) + Gaze **ON** + Study Bench CSV logger |
+
+Each testing dashboard adds a **Study bench** panel above Voice for participant ID, 3D skill (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), live task timer, pass/fail, wrong-object edit counter, automatic voice command / undo / stop attribution, and CSV export (`GET /api/study/export.csv` plus saved files under `<app_data>/logs/studies/`).
+
 ## Develop
 
 ```bash

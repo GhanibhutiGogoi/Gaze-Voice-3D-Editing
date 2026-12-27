@@ -50,14 +50,26 @@ class EventBus:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._subscriptions: list[Subscription] = []
+        self._listeners: list = []
         self._seq = itertools.count(1)
+
+    def add_listener(self, callback) -> None:
+        """Register a lightweight in-process callback invoked on every published event (outside the lock)."""
+        with self._lock:
+            self._listeners.append(callback)
 
     def publish(self, kind: str, data: dict) -> Event:
         with self._lock:
             event = Event(kind, data, next(self._seq))
             subscriptions = list(self._subscriptions)
+            listeners = list(self._listeners)
         for subscription in subscriptions:
             subscription._offer(event)
+        for listener in listeners:
+            try:
+                listener(event)
+            except Exception:  # noqa: BLE001 - a listener must not break event publishing
+                pass
         return event
 
     def subscribe(self, maxsize: int = 1000) -> Subscription:

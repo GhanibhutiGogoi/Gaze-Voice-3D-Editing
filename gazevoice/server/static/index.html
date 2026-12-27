@@ -18,8 +18,11 @@ FORM: Direction 3 of 7: console channel strip plus outboard rack.
 <body>
   <header class="desk-head">
     <div class="nameplate">
-      <span class="brand">GazeVoice</span>
-      <span class="brand-sub">Control center</span>
+      <div class="nameplate-top">
+        <span class="brand">GazeVoice</span>
+        <span class="tape mode-badge" id="mode-badge" hidden></span>
+      </div>
+      <span class="brand-sub" id="brand-sub">Control center</span>
     </div>
 
     <div class="chain-readout" id="chain-readout" role="status">
@@ -48,6 +51,14 @@ FORM: Direction 3 of 7: console channel strip plus outboard rack.
         <p class="section-note">Your voice travels left to right. Every stage has to be ready before you can talk.</p>
       </div>
       <ol class="chain" id="chain"></ol>
+    </section>
+
+    <section class="study" id="study" aria-labelledby="study-h" hidden>
+      <div class="section-head">
+        <h2 id="study-h">Study bench</h2>
+        <p class="section-note" id="study-note">Between-subjects trial tracker and CSV logger.</p>
+      </div>
+      <div class="unit transport study-unit" id="study-panel"></div>
     </section>
 
     <section class="voice" aria-labelledby="voice-h">

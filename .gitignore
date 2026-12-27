@@ -15,10 +15,12 @@ __pycache__/
 # Conference submissions, local LaTeX reports, presentations, and private notes
 submission/
 docs/report/*
-!docs/report/GazeVoice_4_Room_Tasks_Explainer.mp4
-!docs/report/GazeVoice_4_Room_Tasks_Explainer.srt
-!docs/report/GazeVoice_DIS2027_Explainer.mp4
-!docs/report/GazeVoice_DIS2027_Explainer.srt
+!docs/report/GazeVoice_Simple_Study_Overview.pdf
+!docs/report/GazeVoice_Study_OnePager.pdf
+!docs/report/GazeVoice_Study_Questionnaires_OnePager.pdf
+!docs/report/GazeVoice_Study_Analysis_OnePager.pdf
+!docs/report/GazeVoice_2D_vs_3D_Study_Explainer.mp4
+!docs/report/GazeVoice_2D_vs_3D_Study_Explainer.srt
 docs/reference_papers/*
 !docs/reference_papers/*.pdf
 docs/Template.docx

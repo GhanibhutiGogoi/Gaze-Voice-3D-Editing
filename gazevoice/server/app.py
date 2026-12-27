@@ -41,7 +41,8 @@ from ..providers import (
     custom_id,
     preset,
 )
-from ..settings import save_settings, update_settings
+from ..settings import Settings, save_settings, update_settings
+from ..study import APP_MODES, MODE_SPECS, StudyTracker, apply_mode_settings
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
 from ..workflow import WorkflowCheck, workflow_stages
@@ -93,11 +94,19 @@ class ControlCenter:
         sse_ping: float = 15.0,
         voice_factory=None,
         keys: KeyStore | None = None,
+        app_mode: str = "product",
+        persisted_settings: Settings | None = None,
     ):
+        if app_mode not in APP_MODES:
+            raise ValueError(f"Unknown app mode: {app_mode}")
         self.ctx = ctx
+        self.app_mode = app_mode
+        self._persisted_settings = persisted_settings or ctx.settings
+        self.ctx.settings = apply_mode_settings(self._persisted_settings, app_mode)
         self.components = {c.id: c for c in components}
         self.order = [c.id for c in components]
         self.bus = bus or EventBus()
+        self.study = StudyTracker(ctx.paths.logs / "studies", app_mode, self.bus)
         self.jobs = jobs or JobManager(self.bus)
         self.check_timeout = check_timeout
         self.sse_ping = sse_ping
@@ -209,6 +218,9 @@ class ControlCenter:
         sources = self.sources(states)
         return {
             "version": __version__,
+            "app_mode": self.app_mode,
+            "mode_info": dict(MODE_SPECS[self.app_mode]),
+            "study": self.study.snapshot(),
             "platform": system_info(),
             "speech_engine": engine_for(self.ctx.settings.stt_engine).__dict__,
             "components": [states[cid].to_dict() for cid in self.order if cid in states],
@@ -427,9 +439,11 @@ class ControlCenter:
 
     # --- API providers ---------------------------------------------------------------------
     def _save_settings(self, updated) -> None:
+        self._persisted_settings = updated
         save_settings(self.ctx.paths.settings_file, updated)
-        self.ctx.settings = updated
-        self.bus.publish("settings.updated", updated.to_dict())
+        effective = apply_mode_settings(updated, self.app_mode)
+        self.ctx.settings = effective
+        self.bus.publish("settings.updated", effective.to_dict())
 
     def reload_components(self) -> None:
         """Rebuild the provider units after one is added, changed or removed; other units stay as they are."""
@@ -528,10 +542,18 @@ class ControlCenter:
         return {"models": models}
 
     def update_settings(self, changes: dict) -> dict:
+        spec = MODE_SPECS[self.app_mode]
+        locked = set(spec["locked_settings"])
+        if locked:
+            for key in locked:
+                if key in changes and changes[key] != spec[key]:
+                    raise ValueError(f"{spec['label']} locks {key} to {spec[key]}.")
+            base_changes = {k: v for k, v in changes.items() if k not in locked}
+            updated_persisted = update_settings(self._persisted_settings, base_changes) if base_changes else self._persisted_settings
+            self._save_settings(updated_persisted)
+            return self.ctx.settings.to_dict()
         updated = update_settings(self.ctx.settings, changes)
-        save_settings(self.ctx.paths.settings_file, updated)
-        self.ctx.settings = updated
-        self.bus.publish("settings.updated", updated.to_dict())
+        self._save_settings(updated)
         return updated.to_dict()
 
 
@@ -692,6 +714,16 @@ class _Handler(BaseHTTPRequestHandler):
             return self._picture(picture.group(1), int(picture.group(2)))
         if path == "/api/voice":
             return self._json(200, self.center.voice_snapshot())
+        if path == "/api/study":
+            return self._json(200, self.center.study.snapshot())
+        if path == "/api/study/export.csv":
+            csv_bytes = self.center.study.export_csv().encode("utf-8")
+            return self._send(
+                200,
+                csv_bytes,
+                "text/csv; charset=utf-8",
+                {"Content-Disposition": 'attachment; filename="gazevoice_study_trials.csv"'},
+            )
         if path == "/api/mlagents":
             try:
                 return self._json(200, self.center.mlagents_status())
@@ -771,6 +803,34 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(409, str(exc))
         return self._error(404, "Not found")
 
+    def _study_post(self, path: str, body: dict) -> None:
+        study = self.center.study
+        try:
+            if path == "/api/study/session":
+                if body.get("action") == "end":
+                    return self._json(200, study.end_session())
+                snap = study.start_session(
+                    participant_id=str(body.get("participant_id", "")),
+                    experience=str(body.get("experience", "novice")),
+                    order_index=body.get("order_index", 0),
+                )
+                return self._json(200, snap)
+            if path == "/api/study/task":
+                action = body.get("action")
+                task_id = body.get("task_id")
+                if not isinstance(action, str) or not isinstance(task_id, str):
+                    return self._error(400, "Send {\"action\": \"…\", \"task_id\": \"…\"}")
+                snap = study.task_action(
+                    action,
+                    task_id,
+                    wrong_object_edits=body.get("wrong_object_edits"),
+                    notes=body.get("notes"),
+                )
+                return self._json(200, snap)
+        except ValueError as exc:
+            return self._error(400, str(exc))
+        return self._error(404, "Not found")
+
     def do_POST(self) -> None:  # noqa: N802
         if not self._host_ok() or not self._write_ok():
             return self._reject_write()
@@ -783,6 +843,11 @@ class _Handler(BaseHTTPRequestHandler):
             if body is None:
                 return self._error(400, "Send a JSON object")
             return self._voice_post(path, body)
+        if path.startswith("/api/study/"):
+            body = self._parse_json(raw)
+            if body is None:
+                return self._error(400, "Send a JSON object")
+            return self._study_post(path, body)
         if path.startswith("/api/mlagents/"):
             body = self._parse_json(raw)
             if body is None:

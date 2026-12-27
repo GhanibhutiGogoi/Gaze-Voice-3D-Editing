@@ -8,6 +8,8 @@ dependencies = []
 
 [project.scripts]
 gazevoice = "gazevoice.__main__:main"
+gazevoice-test-2d = "gazevoice.__main__:main_test_2d"
+gazevoice-test-3d = "gazevoice.__main__:main_test_3d"
 
 [build-system]
 requires = ["setuptools>=68"]

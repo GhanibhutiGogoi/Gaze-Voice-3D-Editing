@@ -88,6 +88,11 @@ const S = {
   spotlight: null,
   voice: null, // the latest voice snapshot (from /api/state, then live events)
   voiceError: null,
+  study: null, // the latest study snapshot (in test_2d / test_3d modes)
+  studyError: null,
+  studyDraft: { participant_id: "P01", experience: "novice", order_index: 0 },
+  studySelectedTask: null,
+  studyTimer: null,
   typed: "", // the unsent "type a command" draft survives re-renders
   talkHeld: false,
   talkListeners: null, // ends the listeners a dashboard hold-to-talk added
@@ -320,9 +325,339 @@ function actionLabel(cid, aid) {
   return spec ? spec.label : aid;
 }
 
+// ---------- testing modes & study bench ----------
+
+function appMode() {
+  return (S.state && S.state.app_mode) || "product";
+}
+
+function modeInfo() {
+  return (S.state && S.state.mode_info) || { id: "product", label: "Control center", badge: "", testing: false };
+}
+
+function isTesting() {
+  return appMode() !== "product";
+}
+
+function studyState() {
+  return S.study || (S.state && S.state.study) || null;
+}
+
+function fmtElapsed(seconds) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(s / 60);
+  const rem = s - mins * 60;
+  return `${String(mins).padStart(2, "0")}:${rem.toFixed(1).padStart(4, "0")}`;
+}
+
+function taskLed(status) {
+  if (status === "running") return "rec";
+  if (status === "passed") return "live";
+  if (status === "failed") return "fault";
+  return "off";
+}
+
+function liveTaskElapsed(trial) {
+  if (!trial) return 0;
+  if (trial.status === "running" && trial.started_at) {
+    return Math.max(0, Date.now() / 1000 - trial.started_at);
+  }
+  return Number(trial.elapsed_s) || 0;
+}
+
+function syncStudyTimer() {
+  const st = studyState();
+  const running = Boolean(isTesting() && st && st.session && st.session.active_task_id);
+  if (running && !S.studyTimer && !SNAPSHOT) {
+    S.studyTimer = setInterval(() => {
+      const s = studyState();
+      if (!s || !s.session || !s.session.active_task_id) {
+        clearInterval(S.studyTimer);
+        S.studyTimer = null;
+        return;
+      }
+      const tid = s.session.active_task_id;
+      const elapsed = liveTaskElapsed(s.session.trials[tid]);
+      const clockEl = $("study-timer");
+      if (clockEl && S.studySelectedTask === tid) clockEl.textContent = fmtElapsed(elapsed);
+      const chipEl = document.querySelector(`[data-task-time="${CSS.escape(tid)}"]`);
+      if (chipEl) chipEl.textContent = fmtElapsed(elapsed);
+    }, 250);
+  } else if (!running && S.studyTimer) {
+    clearInterval(S.studyTimer);
+    S.studyTimer = null;
+  }
+}
+
+async function studyPost(path, body) {
+  S.studyError = null;
+  let response;
+  try {
+    response = await send("POST", path, body);
+  } catch {
+    S.studyError = "Couldn't reach the control center.";
+    renderStudy();
+    return null;
+  }
+  if (!response.ok) {
+    S.studyError = (response.data && response.data.error) || `Request failed (HTTP ${response.status}).`;
+    renderStudy();
+    return null;
+  }
+  S.study = response.data;
+  if (S.state) S.state.study = response.data;
+  renderStudy();
+  return response.data;
+}
+
+function renderStudy() {
+  const section = $("study");
+  const panel = $("study-panel");
+  if (!section || !panel) return;
+  const testing = isTesting();
+  section.hidden = !testing;
+  if (!testing) {
+    syncStudyTimer();
+    return;
+  }
+  const info = modeInfo();
+  const st = studyState();
+  $("study-note").textContent = info.subtitle || "Between-subjects trial tracker and CSV logger.";
+  preservingFocus(() => {
+    panel.replaceChildren();
+    if (!st) {
+      panel.append(h("p", { class: "route-note", text: "Loading study bench…" }));
+      return;
+    }
+    const session = st.session;
+    const tasks = st.tasks || [];
+    const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
+    const orders = st.orders || [["T1", "T2", "T3", "T4"]];
+    const orderIds = session ? ["W0", ...session.task_order] : ["W0", ...orders[S.studyDraft.order_index || 0]];
+
+    if (!S.studySelectedTask || !byId[S.studySelectedTask]) {
+      S.studySelectedTask = (session && session.active_task_id) || orderIds[0] || "W0";
+    }
+
+    // Top bar: participant setup or active session summary + export
+    if (!session || session.ended_at) {
+      const pidInput = h("input", {
+        class: "study-input",
+        type: "text",
+        value: S.studyDraft.participant_id,
+        placeholder: "P01",
+        maxlength: "32",
+        "aria-label": "Participant ID",
+        "data-focus-key": "study-pid",
+        oninput: (e) => { S.studyDraft.participant_id = e.target.value; },
+      });
+      const expSelect = h("select", {
+        class: "select",
+        "aria-label": "3D experience group",
+        "data-focus-key": "study-exp",
+        onchange: (e) => { S.studyDraft.experience = e.target.value; },
+      },
+      h("option", { value: "novice", selected: S.studyDraft.experience === "novice" || null, text: "Novice (≤2 h)" }),
+      h("option", { value: "experienced", selected: S.studyDraft.experience === "experienced" || null, text: "Experienced (≥20 h)" }));
+      const orderSelect = h("select", {
+        class: "select",
+        "aria-label": "Latin-Square task order",
+        "data-focus-key": "study-order",
+        onchange: (e) => { S.studyDraft.order_index = Number(e.target.value); renderStudy(); },
+      }, orders.map((ord, idx) => h("option", {
+        value: String(idx),
+        selected: idx === Number(S.studyDraft.order_index) || null,
+        text: `Order ${idx + 1} · ${ord.join("-")}`,
+      })));
+
+      const form = h("form", {
+        class: "study-form",
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const snap = await studyPost("/api/study/session", {
+            participant_id: S.studyDraft.participant_id.trim(),
+            experience: S.studyDraft.experience,
+            order_index: Number(S.studyDraft.order_index),
+          });
+          if (snap && snap.session) {
+            S.studySelectedTask = "W0";
+            renderStudy();
+          }
+        },
+      },
+      h("label", { class: "study-field" }, h("span", { text: "Participant ID" }), pidInput),
+      h("label", { class: "study-field" }, h("span", { text: "3D Experience" }), expSelect),
+      h("label", { class: "study-field" }, h("span", { text: "Task Order" }), orderSelect),
+      h("button", { class: "key key-primary", type: "submit", "data-focus-key": "study-start" }, "Start session"));
+
+      const actions = h("div", { class: "study-actions" });
+      if (session && session.ended_at) {
+        actions.append(h("a", {
+          class: "key",
+          href: "/api/study/export.csv",
+          download: "gazevoice_study_trials.csv",
+        }, "Export CSV"));
+      }
+      panel.append(h("div", { class: "study-bar" }, form, actions));
+      if (session && session.ended_at) {
+        panel.append(h("p", {
+          class: "route-note",
+          text: `Saved session ${session.participant_id} (${session.group.toUpperCase()}) → ${session.csv_path}`,
+        }));
+      }
+    } else {
+      panel.append(h("div", { class: "study-bar" },
+        h("div", { class: "study-session-id" },
+          h("span", {}, h("b", { text: "Group " }), session.group.toUpperCase()),
+          h("span", {}, h("b", { text: "Participant " }), session.participant_id),
+          h("span", {}, h("b", { text: "Skill " }), session.experience),
+          h("span", {}, h("b", { text: "Order " }), session.task_order.join(" → "))),
+        h("div", { class: "study-actions" },
+          h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export CSV"),
+          h("button", {
+            class: "key",
+            type: "button",
+            "data-focus-key": "study-end",
+            onclick: () => studyPost("/api/study/session", { action: "end" }),
+          }, "End & save"))));
+    }
+
+    if (S.studyError) panel.append(h("p", { class: "study-error", text: S.studyError }));
+
+    // Channel buttons for W0 + T1-T4 in Latin-Square order
+    const taskRow = h("div", { class: "study-tasks", role: "tablist", "aria-label": "Room tasks" },
+      orderIds.map((tid) => {
+        const task = byId[tid];
+        if (!task) return null;
+        const trial = session ? session.trials[tid] : null;
+        const status = trial ? trial.status : "pending";
+        const selected = S.studySelectedTask === tid;
+        return h("button", {
+          class: "study-task-btn",
+          type: "button",
+          role: "tab",
+          "aria-selected": String(selected),
+          "data-selected": String(selected),
+          "data-focus-key": `study-task-${tid}`,
+          onclick: () => { S.studySelectedTask = tid; renderStudy(); },
+        },
+        h("div", { class: "study-task-top" },
+          h("span", { class: "study-task-code", text: task.scored ? task.id : `${task.id} · Practice` }),
+          h("span", { class: "led", "data-led": taskLed(status), "aria-hidden": "true" })),
+        h("span", { class: "study-task-name", text: task.short }),
+        h("span", { class: "study-task-time", "data-task-time": tid, text: trial ? fmtElapsed(liveTaskElapsed(trial)) : "00:00.0" }));
+      }));
+    panel.append(taskRow);
+
+    // Selected task readout + moderator controls
+    const activeTask = byId[S.studySelectedTask] || tasks[0];
+    const activeTrial = session && activeTask ? session.trials[activeTask.id] : null;
+    if (activeTask) {
+      panel.append(h("div", { class: "study-active" },
+        h("div", { class: "study-active-copy" },
+          h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` }),
+          h("p", { class: "study-active-goal", text: activeTask.goal }),
+          h("p", { class: "study-active-check", text: `Pass check: ${activeTask.acceptance}` })),
+        h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(liveTaskElapsed(activeTrial)) : "00:00.0" })));
+    }
+
+    if (session && !session.ended_at && activeTrial) {
+      const running = activeTrial.status === "running";
+      const otherRunning = session.active_task_id && session.active_task_id !== activeTrial.task_id;
+      const noteInput = h("input", {
+        class: "study-note-input",
+        type: "text",
+        value: activeTrial.notes || "",
+        placeholder: "Optional moderator note for this task…",
+        "aria-label": "Task note",
+        "data-focus-key": `study-note-${activeTrial.task_id}`,
+        onchange: (e) => studyPost("/api/study/task", { action: "adjust", task_id: activeTrial.task_id, notes: e.target.value }),
+      });
+      panel.append(h("div", { class: "study-controls" },
+        h("div", { class: "study-btn-row" },
+          h("button", {
+            class: "key key-primary",
+            type: "button",
+            disabled: running || otherRunning || null,
+            title: otherRunning ? `Finish or reset ${session.active_task_id} first` : "",
+            "data-focus-key": "study-task-start",
+            onclick: () => studyPost("/api/study/task", { action: "start", task_id: activeTrial.task_id }),
+          }, running ? "Running…" : "Start task"),
+          h("button", {
+            class: "key",
+            type: "button",
+            "data-focus-key": "study-task-pass",
+            onclick: () => studyPost("/api/study/task", { action: "complete", task_id: activeTrial.task_id }),
+          }, "Mark pass"),
+          h("button", {
+            class: "key",
+            type: "button",
+            "data-focus-key": "study-task-fail",
+            onclick: () => studyPost("/api/study/task", { action: "fail", task_id: activeTrial.task_id }),
+          }, "Mark fail"),
+          h("button", {
+            class: "key key-quiet",
+            type: "button",
+            "data-focus-key": "study-task-reset",
+            onclick: () => studyPost("/api/study/task", { action: "reset", task_id: activeTrial.task_id }),
+          }, "Reset"),
+          h("span", { class: "study-stepper" },
+            "Wrong-obj:",
+            h("button", {
+              class: "key",
+              type: "button",
+              "aria-label": "Decrease wrong-object edits",
+              disabled: activeTrial.wrong_object_edits <= 0 || null,
+              onclick: () => studyPost("/api/study/task", {
+                action: "adjust",
+                task_id: activeTrial.task_id,
+                wrong_object_edits: Math.max(0, activeTrial.wrong_object_edits - 1),
+              }),
+            }, "−"),
+            h("strong", { text: String(activeTrial.wrong_object_edits) }),
+            h("button", {
+              class: "key",
+              type: "button",
+              "aria-label": "Increase wrong-object edits",
+              onclick: () => studyPost("/api/study/task", {
+                action: "adjust",
+                task_id: activeTrial.task_id,
+                wrong_object_edits: activeTrial.wrong_object_edits + 1,
+              }),
+            }, "+"))),
+        noteInput));
+    }
+
+    if (session && session.summary) {
+      const sm = session.summary;
+      panel.append(h("div", { class: "study-summary" },
+        h("span", {}, "Scored: ", h("strong", { text: `${sm.completed}/${sm.scored_total}` })),
+        h("span", {}, "Passed: ", h("strong", { text: String(sm.passed) })),
+        h("span", {}, "Mean time: ", h("strong", { text: sm.mean_time_s !== null ? `${sm.mean_time_s.toFixed(1)} s` : "—" })),
+        h("span", {}, "Voice cmds: ", h("strong", { text: String(sm.total_commands) })),
+        h("span", {}, "Undos: ", h("strong", { text: String(sm.total_undos) })),
+        h("span", {}, "Stops: ", h("strong", { text: String(sm.total_stops) })),
+        h("span", {}, "Wrong-obj edits: ", h("strong", { text: String(sm.total_wrong_edits) }))));
+    }
+  });
+  syncStudyTimer();
+}
+
 // ---------- header ----------
 
 function renderHeader() {
+  const mode = modeInfo();
+  const testing = isTesting();
+  document.body.dataset.mode = appMode();
+  const badge = $("mode-badge");
+  if (badge) {
+    badge.hidden = !testing || !mode.badge;
+    badge.textContent = mode.badge || "";
+  }
+  const brandSub = $("brand-sub");
+  if (brandSub) brandSub.textContent = testing ? mode.label : "Control center";
+  document.title = testing ? `GazeVoice · ${mode.label}` : "GazeVoice · Control center";
+
   const led = $("chain-led");
   const title = $("chain-title");
   const sub = $("chain-sub");
@@ -476,14 +811,16 @@ function renderRack() {
   const offShelves = host === "unity_vr" ? ["Blender"] : host === "unity" ? ["Blender", "Unity VR"] : ["Unity", "Unity VR"];
   // ML-Agents trains in Unity mode only, so Unity VR leaves it off its Unity shelf.
   const offUnits = host === "unity_vr" ? ["mlagents"] : [];
+  const testingOff = appMode() === "test_3d" ? ["mlagents", "gaze"] : appMode() === "test_2d" ? ["mlagents"] : [];
   for (const group of GROUPS.filter((item) => !offShelves.includes(item.label))) {
     const ids = group.providers ? [...group.ids, ...components().filter((c) => c.provider).map((c) => c.id)] : group.ids;
-    const units = ids.filter((id) => !offUnits.includes(id)).map(component).filter(Boolean);
+    const units = ids.filter((id) => !offUnits.includes(id)).map(component).filter(Boolean).filter((c) => !testingOff.includes(c.id));
     if (!units.length) continue;
     units.forEach((c) => placed.add(c.id));
     rack.append(shelf(group.label, group.hint, units));
   }
   const hidden = new Set([...GROUPS.filter((item) => offShelves.includes(item.label)).flatMap((item) => item.ids), ...offUnits]);
+  testingOff.forEach((id) => hidden.add(id));
   const others = components().filter((c) => !placed.has(c.id) && c.id !== "workflow" && !hidden.has(c.id));
   if (others.length) rack.append(shelf("Other", "", others));
 }
@@ -793,9 +1130,13 @@ function renderVoice() {
     const vr = v.vr ?? S.state?.settings?.voice_host === "unity_vr";
     const hostName = vr ? "Unity VR" : v.host === "unity" ? "Unity" : "Blender";
     const word = v.state === "editing" ? `Working in ${hostName}…` : defaultWord;
-    $("voice-note").textContent = vr
-      ? "Press Play in Unity and put the headset on. Look where you mean, hold B or Y on a controller, say what you want, and let go. Edits made while playing are kept."
-      : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
+    $("voice-note").textContent = appMode() === "test_2d"
+      ? `2D Testing (Unity Desktop): look or point in Unity SceneView, hold ${key}, speak the task edit, and let go.`
+      : appMode() === "test_3d"
+        ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, hold B or Y, speak, and let go. Edits stay saved in Unity."
+        : vr
+          ? "Press Play in Unity and put the headset on. Look where you mean, hold B or Y on a controller, say what you want, and let go. Edits made while playing are kept."
+          : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
     let reason = v.reason;
     if (!reason && v.state === "ready") reason = `Hold ${key} in ${hostName}, speak, and let go.`;
     if (!reason && v.state === "off") reason = `Turn voice on to start talking to ${hostName}.`;
@@ -1211,14 +1552,35 @@ function renderRouting() {
     box.append(h("p", { class: "route-note", text: "Loading settings…" }));
     return;
   }
+  const mode = appMode();
+  const hostLockNote = mode === "test_2d"
+    ? h("div", { class: "route-row" },
+      h("span", { class: "route-label", text: "Testing mode" }),
+      h("span", { class: "route-locked", text: "2D Testing · Unity Desktop · Gaze ON" }))
+    : mode === "test_3d"
+      ? h("div", { class: "route-row" },
+        h("span", { class: "route-label", text: "Testing mode" }),
+        h("span", { class: "route-locked", text: "3D Testing · Unity VR · Gaze ON" }))
+      : routeRow("3D host", "voice_host", settings.voice_host, [["blender", "Blender"], ["unity", "Unity"], ["unity_vr", "Unity VR"]]);
+  const gazeSection = mode === "test_2d"
+    ? [
+      routeRow("Gaze source", "gaze_source", settings.gaze_source, [["camera", "Camera"], ["mouse", "Mouse"]]),
+      h("p", { class: "route-note", text: "2D Testing locks Gaze ON. Choose calibrated Camera tracking or Mouse stand-in over Unity SceneView." }),
+    ]
+    : mode === "test_3d"
+      ? [
+        h("p", { class: "route-note", text: "3D Testing locks Gaze ON inside the headset (Quest Pro eye tracking when active, otherwise head direction)." }),
+      ]
+      : settings.voice_host === "unity_vr" ? vrGazeRows(settings) : [cameraRow(settings.camera_device), ...gazeRows(settings)];
   box.append(
     h("p", { class: "route-note", text: `System: ${S.state?.platform?.name || "Detecting…"} · Speech: ${S.state?.speech_engine?.label || "Detecting…"}` }),
-    routeRow("3D host", "voice_host", settings.voice_host, [["blender", "Blender"], ["unity", "Unity"], ["unity_vr", "Unity VR"]]),
+    hostLockNote,
     ...(S.state?.speech_engine?.key === "faster-whisper" ? [] :
       [routeRow("Speech engine", "stt_engine", settings.stt_engine, [["parakeet", "Parakeet"], ["whisper", "Whisper"]])]),
     ...(settings.voice_host === "unity" || settings.voice_host === "unity_vr" ? unityMcpRows(settings) : []),
     inputRow(settings.mic_device),
-    ...(settings.voice_host === "unity_vr" ? vrGazeRows(settings) : [cameraRow(settings.camera_device), ...gazeRows(settings)]),
+    ...(mode === "test_2d" ? [cameraRow(settings.camera_device)] : []),
+    ...gazeSection,
     stepRow("editor", settings),
     stepRow("refiner", settings),
     h("p", { class: "route-note", text: "Auto uses Claude Code when it's logged in, otherwise Codex. More thinking can make big builds better, but each command takes longer." }),
@@ -1810,6 +2172,11 @@ function connectEvents() {
     upsertCommand(JSON.parse(event.data));
     renderVoice();
   });
+  source.addEventListener("study.updated", (event) => {
+    S.study = JSON.parse(event.data);
+    if (S.state) S.state.study = S.study;
+    renderStudy();
+  });
   source.addEventListener("component.updated", (event) => {
     onComponentUpdated(JSON.parse(event.data));
   });
@@ -1841,6 +2208,7 @@ function refresh(fresh = false) {
     try {
       S.state = await getJSON(fresh ? "/api/state?fresh=1" : "/api/state");
       S.voice = S.state.voice || null;
+      S.study = S.state.study || null;
       S.offline = false;
     } catch {
       S.offline = true;
@@ -1867,6 +2235,7 @@ function renderAll() {
   preservingFocus(() => {
     renderHeader();
     renderChain();
+    renderStudy();
     renderVoice();
     renderRack();
     renderRouting();
