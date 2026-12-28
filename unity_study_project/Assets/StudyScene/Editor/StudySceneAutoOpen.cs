@@ -53,11 +53,21 @@ internal static class StudySceneAutoOpen
     static bool FrameRoomW0()
     {
         var sv = SceneView.lastActiveSceneView;
-        if (sv == null || StudyDesktopWalk.RoomViewpoints.Length == 0)
+        if (sv == null)
+            return false;
+        var walk = UnityEngine.Object.FindAnyObjectByType<StudyDesktopWalk>();
+        if (walk != null && walk.useHomeViewpoint)
+        {
+            Vector3 eye = walk.homePosition + new Vector3(0f, walk.eyeHeight, 0f);
+            sv.LookAtDirect(walk.homeLookTarget, Quaternion.LookRotation(walk.homeLookTarget - eye), Vector3.Distance(eye, walk.homeLookTarget));
+            sv.Repaint();
+            return true;
+        }
+        if (StudyDesktopWalk.RoomViewpoints.Length == 0)
             return false;
         var vp = StudyDesktopWalk.RoomViewpoints[0];
-        Vector3 eye = vp.Position + new Vector3(0f, 1.62f, 0f);
-        sv.LookAtDirect(vp.LookTarget, Quaternion.LookRotation(vp.LookTarget - eye), Vector3.Distance(eye, vp.LookTarget));
+        Vector3 fallbackEye = vp.Position + new Vector3(0f, 1.62f, 0f);
+        sv.LookAtDirect(vp.LookTarget, Quaternion.LookRotation(vp.LookTarget - fallbackEye), Vector3.Distance(fallbackEye, vp.LookTarget));
         sv.Repaint();
         return true;
     }

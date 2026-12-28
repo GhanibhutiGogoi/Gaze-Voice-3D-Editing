@@ -8,6 +8,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/GazeVoice VR.unity
     guid: 430728ec9fa3049d7b41fdbbd1da9150
+  - enabled: 1
+    path: Assets/Scenes/Study_T1_Vases.unity
+    guid: b4e8bf690b12f4488bd794ee938ebe01
+  - enabled: 1
+    path: Assets/Scenes/Study_T2_Sofa.unity
+    guid: 07729e556d2424f0383ffaad10208a93
+  - enabled: 1
+    path: Assets/Scenes/Study_T3_Chairs.unity
+    guid: 7b887db5f395d4c22979769e82678dc2
+  - enabled: 1
+    path: Assets/Scenes/Study_T4_Desk.unity
+    guid: fcaee2fce5964453fbca2a527c918b6a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 4639eba46a678421d9f2dc6e6ed6e096, type: 2}

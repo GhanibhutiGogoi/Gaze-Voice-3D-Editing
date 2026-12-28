@@ -645,5 +645,104 @@ class StudyDashboardTest(unittest.TestCase):
         })
 
 
+class SplitScenesTest(unittest.TestCase):
+    def test_tasks_map_to_distinct_standalone_scenes(self):
+        from gazevoice.study import STUDY_TASKS
+        from gazevoice.unity_install import bridge_current
+
+        expected = {
+            "W0": "Assets/Scenes/GazeVoice VR.unity",
+            "T1": "Assets/Scenes/Study_T1_Vases.unity",
+            "T2": "Assets/Scenes/Study_T2_Sofa.unity",
+            "T3": "Assets/Scenes/Study_T3_Chairs.unity",
+            "T4": "Assets/Scenes/Study_T4_Desk.unity",
+        }
+        actual = {t["id"]: t["scene_path"] for t in STUDY_TASKS}
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(set(actual.values())), 5)
+        proj = bundled_study_project()
+        if proj is not None:
+            self.assertTrue(bridge_current(proj))
+
+    def test_study_scene_endpoint_and_task_auto_switch(self):
+        from gazevoice.server import app as server_app
+
+        t = TempCtx()
+        try:
+            center = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, "unity")], app_mode="test_3d")
+            server = make_server(center, "127.0.0.1", 0)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def post(path, payload):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        path,
+                        body=json.dumps(payload),
+                        headers={"Content-Type": "application/json", "X-GazeVoice": "1"},
+                    )
+                    resp = conn.getresponse()
+                    data = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    return resp.status, data
+
+                # Invalid task_id rejected
+                code, data = post("/api/study/scene", {"task_id": "T99"})
+                self.assertEqual(code, 400)
+
+                # Bridge offline returns 503 cleanly
+                with mock.patch.object(server_app, "port_open", return_value=False):
+                    code, data = post("/api/study/scene", {"task_id": "T1", "reset": True})
+                    self.assertEqual(code, 503)
+                    self.assertFalse(data["ok"])
+
+                # Bridge online forwards open_scene payload
+                calls = []
+                def fake_bridge(req, port=None, timeout=None):
+                    calls.append(req)
+                    return {"ok": True, "scene": req["scene"], "queued": False}
+
+                with mock.patch.object(server_app, "port_open", return_value=True), \
+                     mock.patch.object(server_app, "bridge_request", side_effect=fake_bridge):
+                    code, data = post("/api/study/scene", {"task_id": "T2", "reset": True})
+                    self.assertEqual(code, 200)
+                    self.assertEqual(data["scene_path"], "Assets/Scenes/Study_T2_Sofa.unity")
+                    self.assertEqual(calls[-1], {
+                        "cmd": "open_scene",
+                        "scene": "Assets/Scenes/Study_T2_Sofa.unity",
+                        "reset": True,
+                        "only_if_different": False,
+                    })
+
+                    # Start session -> start T3 (only_if_different=True, reset=False) -> reset T3 (reset=True)
+                    code, _ = post("/api/study/session", {"participant_id": "P10", "experience": "novice", "order_index": 0})
+                    self.assertEqual(code, 200)
+                    code, snap = post("/api/study/task", {"action": "start", "task_id": "T3"})
+                    self.assertEqual(code, 200)
+                    self.assertEqual(snap["session"]["trials"]["T3"]["scene_path"], "Assets/Scenes/Study_T3_Chairs.unity")
+                    self.assertEqual(calls[-1], {
+                        "cmd": "open_scene",
+                        "scene": "Assets/Scenes/Study_T3_Chairs.unity",
+                        "reset": False,
+                        "only_if_different": True,
+                    })
+                    code, _ = post("/api/study/task", {"action": "reset", "task_id": "T3"})
+                    self.assertEqual(code, 200)
+                    self.assertEqual(calls[-1], {
+                        "cmd": "open_scene",
+                        "scene": "Assets/Scenes/Study_T3_Chairs.unity",
+                        "reset": True,
+                        "only_if_different": False,
+                    })
+            finally:
+                server.shutdown()
+                server.server_close()
+                center.shutdown()
+        finally:
+            t.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main()

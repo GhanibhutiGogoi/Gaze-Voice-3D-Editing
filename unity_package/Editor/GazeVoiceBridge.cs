@@ -11,7 +11,9 @@ using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Unity VR lives in its own assembly (Editor/VR), which only compiles in projects that have OpenXR.
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("GazeVoice.Bridge.VR.Editor")]
@@ -69,6 +71,9 @@ internal static class GazeVoiceBridge
     static string packageError;
     static string cscPath;
     static string dotnetPath;
+    static string pendingOpenScene;
+    static bool pendingResetScene;
+    static bool openSceneHooked;
 
     sealed class LogLine
     {
@@ -96,6 +101,9 @@ internal static class GazeVoiceBridge
         public bool? vr;
         public bool? listening;
         public bool? hands_free;
+        public string scene;
+        public bool? reset;
+        public bool? only_if_different;
     }
 
     static GazeVoiceBridge()
@@ -551,8 +559,118 @@ internal static class GazeVoiceBridge
                 return new { ok = true };
             case "walk_stop":
                 return GazeVoiceMove.Stop();
+            case "open_scene":
+                return OpenScene(request.scene, request.reset ?? false, request.only_if_different ?? false);
             default:
                 return new { ok = false, error = "unknown command" };
+        }
+    }
+
+    static object OpenScene(string rawPath, bool reset, bool onlyIfDifferent)
+    {
+        if (String.IsNullOrWhiteSpace(rawPath))
+            return new { ok = false, error = "Missing scene path." };
+        var scenePath = rawPath.Replace('\\', '/').Trim();
+        if (!scenePath.StartsWith("Assets/Scenes/", StringComparison.OrdinalIgnoreCase)
+            || !scenePath.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)
+            || scenePath.Contains(".."))
+            return new { ok = false, error = "Scene path must be under Assets/Scenes/ and end with .unity." };
+        if (!File.Exists(scenePath))
+            return new { ok = false, error = "Scene not found: " + scenePath };
+
+        var activePath = SceneManager.GetActiveScene().path.Replace('\\', '/');
+        if (onlyIfDifferent && !reset && String.Equals(activePath, scenePath, StringComparison.OrdinalIgnoreCase))
+            return new { ok = true, scene = scenePath, already_open = true, queued = false };
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            pendingOpenScene = scenePath;
+            pendingResetScene = reset;
+            if (!openSceneHooked)
+            {
+                openSceneHooked = true;
+                EditorApplication.playModeStateChanged += OnPlayModeOpenScene;
+            }
+            EditorApplication.ExitPlaymode();
+            return new { ok = true, scene = scenePath, already_open = false, queued = true };
+        }
+
+        return PerformOpenScene(scenePath, reset);
+    }
+
+    static void OnPlayModeOpenScene(PlayModeStateChange change)
+    {
+        if (change != PlayModeStateChange.EnteredEditMode) return;
+        var scenePath = pendingOpenScene;
+        var reset = pendingResetScene;
+        pendingOpenScene = null;
+        pendingResetScene = false;
+        if (String.IsNullOrEmpty(scenePath)) return;
+        EditorApplication.delayCall += () => PerformOpenScene(scenePath, reset);
+    }
+
+    static object PerformOpenScene(string scenePath, bool reset)
+    {
+        try
+        {
+            var resetApplied = false;
+            if (reset)
+            {
+                var fileName = Path.GetFileName(scenePath);
+                var pristine = "Assets/Scenes/Pristine/" + fileName;
+                if (!File.Exists(pristine) && String.Equals(scenePath, "Assets/Scenes/GazeVoice VR.unity", StringComparison.OrdinalIgnoreCase))
+                    pristine = "Assets/Scenes/StudyExperiment_Pristine.unity";
+                if (File.Exists(pristine))
+                {
+                    // Avoid restoring stale VR Play-mode edits onto the freshly reset scene.
+                    const string pendingVrFile = "Library/GazeVoice/vr-pending.json";
+                    if (File.Exists(pendingVrFile))
+                    {
+                        try
+                        {
+                            var text = File.ReadAllText(pendingVrFile);
+                            if (text.IndexOf(scenePath, StringComparison.OrdinalIgnoreCase) >= 0)
+                                File.Delete(pendingVrFile);
+                        }
+                        catch { }
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(scenePath));
+                    File.Copy(pristine, scenePath, overwrite: true);
+                    AssetDatabase.ImportAsset(scenePath, ImportAssetOptions.ForceUpdate);
+                    resetApplied = true;
+                }
+            }
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            FrameLoadedSceneHome();
+            return new { ok = true, scene = scenePath, reset_applied = resetApplied, already_open = false, queued = false };
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+            return new { ok = false, error = ex.Message, scene = scenePath };
+        }
+    }
+
+    static void FrameLoadedSceneHome()
+    {
+        var sv = SceneView.lastActiveSceneView;
+        if (sv == null) return;
+        foreach (var comp in Resources.FindObjectsOfTypeAll<MonoBehaviour>())
+        {
+            if (comp == null || !comp.gameObject.scene.IsValid()) continue;
+            var t = comp.GetType();
+            if (t.Name != "StudyDesktopWalk") continue;
+            var useHomeField = t.GetField("useHomeViewpoint");
+            if (useHomeField == null || !(useHomeField.GetValue(comp) is bool useHome) || !useHome) continue;
+            var posObj = t.GetField("homePosition")?.GetValue(comp);
+            var lookObj = t.GetField("homeLookTarget")?.GetValue(comp);
+            var eyeObj = t.GetField("eyeHeight")?.GetValue(comp);
+            if (!(posObj is Vector3 pos) || !(lookObj is Vector3 look)) continue;
+            float eyeH = eyeObj is float f ? f : 1.62f;
+            var eye = pos + new Vector3(0f, eyeH, 0f);
+            sv.LookAtDirect(look, Quaternion.LookRotation(look - eye), Vector3.Distance(eye, look));
+            sv.Repaint();
+            return;
         }
     }
 

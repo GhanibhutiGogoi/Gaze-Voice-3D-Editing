@@ -60,7 +60,7 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
 }
 
 EXPERIENCES = ("novice", "experienced")
-SCENE_VERSION = "pavilion_v2_baked_gi"
+SCENE_VERSION = "split_scenes_v3_baked_gi"
 WITHDRAW_STAGES = ("", "consent", "warmup", "T1", "T2", "T3", "T4", "questionnaire", "other")
 
 # 4x4 balanced Latin Square so task order is counterbalanced within each n=12 group (3 people per order).
@@ -75,6 +75,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "W0",
         "room_id": "W0_WarmUp",
+        "scene_path": "Assets/Scenes/GazeVoice VR.unity",
         "short": "Warm-Up",
         "title": "Practice Selection & Undo (Not Scored)",
         "scored": False,
@@ -104,6 +105,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "T1",
         "room_id": "T1_Vases",
+        "scene_path": "Assets/Scenes/Study_T1_Vases.unity",
         "short": "Resize Vase",
         "title": "Resize & Rotate Only the Middle Vase",
         "scored": True,
@@ -142,6 +144,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "T2",
         "room_id": "T2_Sofa",
+        "scene_path": "Assets/Scenes/Study_T2_Sofa.unity",
         "short": "Recolor Sofa",
         "title": "Recolor Modular Sofa Cushions & Frame",
         "scored": True,
@@ -189,6 +192,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "T3",
         "room_id": "T3_Chairs",
+        "scene_path": "Assets/Scenes/Study_T3_Chairs.unity",
         "short": "Move Chairs",
         "title": "Move Both Beige Chairs to Coffee Table",
         "scored": True,
@@ -227,6 +231,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "T4",
         "room_id": "T4_Desk",
+        "scene_path": "Assets/Scenes/Study_T4_Desk.unity",
         "short": "Add Lamp",
         "title": "Create & Place a Modern Desk Lamp",
         "scored": True,
@@ -506,6 +511,7 @@ def _fresh_trial(
     return {
         "task_id": task["id"],
         "room_id": task.get("room_id", task["id"]),
+        "scene_path": task.get("scene_path", ""),
         "task_name": task.get("title", task.get("short", task["id"])),
         "trial_index": trial_index,
         "scored": bool(task["scored"]),
@@ -665,6 +671,7 @@ class StudyTracker:
         return {
             "task_id": trial["task_id"],
             "room_id": trial["room_id"],
+            "scene_path": trial.get("scene_path", ""),
             "task_name": trial["task_name"],
             "trial_index": trial["trial_index"],
             "scored": trial["scored"],

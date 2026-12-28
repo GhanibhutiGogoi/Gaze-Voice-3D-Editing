@@ -727,17 +727,40 @@ function renderStudy() {
       const elapsedNow = activeTrial ? liveTaskElapsed(activeTrial) : 0;
       const aiWaitNow = activeTrial ? Number(activeTrial.ai_wait_time_s) || 0 : 0;
       const activeUserNow = Math.max(0, elapsedNow - aiWaitNow);
+      const sceneFile = (activeTask.scene_path || "").split("/").pop();
       panel.append(h("div", { class: "study-active" },
         h("div", { class: "study-active-copy" },
           h("div", { class: "study-active-head" },
             h("p", { class: "study-active-title", text: `${activeTask.id}: ${activeTask.title}` })),
           h("p", { class: "study-active-goal", text: activeTask.goal }),
           h("p", { class: "study-active-check", text: `Pass check: ${activeTask.acceptance}` }),
-          activeTrial ? h("div", { class: "study-timing-strip" },
-            h("span", {}, "Active user: ", h("strong", { id: "study-active-user", text: `${activeUserNow.toFixed(1)} s` })),
-            h("span", {}, "AI wait: ", h("strong", { text: `${aiWaitNow.toFixed(1)} s` })),
-            h("span", {}, "Mean latency: ", h("strong", { text: activeTrial.latency_ms !== null ? `${activeTrial.latency_ms.toFixed(0)} ms` : "—" })),
-            h("span", {}, "Room: ", h("strong", { text: activeTrial.room_id }))) : null),
+          h("div", { class: "study-timing-strip" },
+            activeTrial ? h("span", {}, "Active user: ", h("strong", { id: "study-active-user", text: `${activeUserNow.toFixed(1)} s` })) : null,
+            activeTrial ? h("span", {}, "AI wait: ", h("strong", { text: `${aiWaitNow.toFixed(1)} s` })) : null,
+            activeTrial ? h("span", {}, "Mean latency: ", h("strong", { text: activeTrial.latency_ms !== null ? `${activeTrial.latency_ms.toFixed(0)} ms` : "—" })) : null,
+            h("span", {}, "Room: ", h("strong", { text: activeTask.room_id || (activeTrial ? activeTrial.room_id : activeTask.id) })),
+            sceneFile ? h("span", {}, "Scene: ", h("strong", { text: sceneFile })) : null,
+            h("button", {
+              class: "key key-quiet",
+              type: "button",
+              "data-focus-key": "study-load-scene",
+              title: "Open this task's clean pristine Unity scene",
+              onclick: async () => {
+                S.studyError = "";
+                try {
+                  const res = await fetch("/api/study/scene", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-GazeVoice": "1" },
+                    body: JSON.stringify({ task_id: activeTask.id, reset: true }),
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) S.studyError = data.error || "Couldn't open scene in Unity.";
+                } catch (err) {
+                  S.studyError = err.message || "Couldn't open scene in Unity.";
+                }
+                renderStudy();
+              },
+            }, "Load scene"))),
         h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(elapsedNow) : "00:00.0" })));
     }
 

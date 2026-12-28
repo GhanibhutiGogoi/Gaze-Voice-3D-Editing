@@ -18,6 +18,11 @@ public class StudyInstancedFoliage : MonoBehaviour
     public Material flowerMaterial;
     public Material scatterMaterial;
 
+    [Header("Standalone Single-Room Mode")]
+    public bool singleRoomMode = false;
+    public float roomExcludeHalfX = 6.2f;
+    public float roomExcludeHalfZ = 6.2f;
+
     private struct Batch
     {
         public Mesh mesh;
@@ -85,10 +90,19 @@ public class StudyInstancedFoliage : MonoBehaviour
         }
     }
 
-    private static float SampleMeadowHeight(float x, float z)
+    private float SampleMeadowHeight(float x, float z)
     {
-        float dx = Mathf.Max(0f, Mathf.Abs(x) - 15.0f);
-        float dz = z < 0f ? Mathf.Max(0f, -z - 17.0f) : Mathf.Max(0f, z - 15.0f);
+        float dx, dz;
+        if (singleRoomMode)
+        {
+            dx = Mathf.Max(0f, Mathf.Abs(x) - 8.5f);
+            dz = Mathf.Max(0f, Mathf.Abs(z) - 8.5f);
+        }
+        else
+        {
+            dx = Mathf.Max(0f, Mathf.Abs(x) - 15.0f);
+            dz = z < 0f ? Mathf.Max(0f, -z - 17.0f) : Mathf.Max(0f, z - 15.0f);
+        }
         float dist = Mathf.Sqrt(dx * dx + dz * dz);
         float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(dist / 22.0f));
         float hills = 3.2f * (Mathf.Sin(x * 0.055f + 0.4f) * 0.5f + 0.5f)
@@ -97,8 +111,10 @@ public class StudyInstancedFoliage : MonoBehaviour
         return -0.05f + blend * hills;
     }
 
-    private static bool InsidePavilionOrApron(float x, float z)
+    private bool InsidePavilionOrApron(float x, float z)
     {
+        if (singleRoomMode)
+            return Mathf.Abs(x) < roomExcludeHalfX && Mathf.Abs(z) < roomExcludeHalfZ;
         if (Mathf.Abs(x) < 13.4f && z > -7.9f && z < 12.9f) return true;
         if (Mathf.Abs(x) < 6.4f && z > -15.4f && z <= -7.9f) return true;
         return false;
@@ -186,36 +202,59 @@ public class StudyInstancedFoliage : MonoBehaviour
         if (flowerMaterial != null)
             AddChunkedBatches(flowerMesh, flowerMaterial, flowerMats, new Color(0.96f, 0.92f, 0.80f), ShadowCastingMode.Off);
 
-        // 180 courtyard groundcover / clover / fallen-leaf scatter clusters around planters, pool & gravel apron
+        // Groundcover / clover / fallen-leaf scatter strictly outside building footprints
         var scatterMats = new List<Matrix4x4>(200);
-        Vector2[] planterCenters =
+        if (singleRoomMode)
         {
-            new Vector2(-2.55f, -4.6f), new Vector2(2.55f, -4.6f),
-            new Vector2(-2.55f, 4.2f),  new Vector2(2.55f, 4.2f),
-        };
-        for (int p = 0; p < planterCenters.Length; p++)
-        {
-            Vector2 c = planterCenters[p];
-            for (int i = 0; i < 18; i++)
+            float padX = roomExcludeHalfX + 0.25f;
+            float padZ = roomExcludeHalfZ + 0.25f;
+            for (int i = 0; i < 96; i++)
             {
-                float r = 0.14f + (float)rng.NextDouble() * 0.34f;
-                float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                int side = i % 4;
+                float u = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float off = (float)rng.NextDouble() * 0.95f;
+                float x, z;
+                if (side == 0) { x = u * padX; z = padZ + off; }
+                else if (side == 1) { x = u * padX; z = -padZ - off; }
+                else if (side == 2) { x = padX + off; z = u * padZ; }
+                else { x = -padX - off; z = u * padZ; }
                 scatterMats.Add(Matrix4x4.TRS(
-                    new Vector3(c.x + Mathf.Cos(a) * r, 0.435f, c.y + Mathf.Sin(a) * r),
+                    new Vector3(x, SampleMeadowHeight(x, z) + 0.01f, z),
                     Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f),
-                    Vector3.one * (0.55f + (float)rng.NextDouble() * 0.55f)));
+                    Vector3.one * (0.65f + (float)rng.NextDouble() * 0.70f)));
             }
         }
-        for (int i = 0; i < 108; i++)
+        else
         {
-            // Keep courtyard flagstones spotless — place scatter strictly along the outer gravel curb blending into meadow.
-            float x = (float)(rng.NextDouble() * 26.8 - 13.4);
-            float z = (i % 2 == 0) ? (12.68f + (float)rng.NextDouble() * 0.65f) : (-7.85f - (float)rng.NextDouble() * 0.45f);
-            if (Mathf.Abs(x) < 6.4f && z < -7.5f) z = -15.25f - (float)rng.NextDouble() * 0.45f;
-            scatterMats.Add(Matrix4x4.TRS(
-                new Vector3(x, -0.025f, z),
-                Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f),
-                Vector3.one * (0.65f + (float)rng.NextDouble() * 0.70f)));
+            Vector2[] planterCenters =
+            {
+                new Vector2(-2.55f, -4.6f), new Vector2(2.55f, -4.6f),
+                new Vector2(-2.55f, 4.2f),  new Vector2(2.55f, 4.2f),
+            };
+            for (int p = 0; p < planterCenters.Length; p++)
+            {
+                Vector2 c = planterCenters[p];
+                for (int i = 0; i < 18; i++)
+                {
+                    float r = 0.14f + (float)rng.NextDouble() * 0.34f;
+                    float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                    scatterMats.Add(Matrix4x4.TRS(
+                        new Vector3(c.x + Mathf.Cos(a) * r, 0.435f, c.y + Mathf.Sin(a) * r),
+                        Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f),
+                        Vector3.one * (0.55f + (float)rng.NextDouble() * 0.55f)));
+                }
+            }
+            for (int i = 0; i < 108; i++)
+            {
+                // Keep courtyard flagstones spotless — place scatter strictly along the outer gravel curb blending into meadow.
+                float x = (float)(rng.NextDouble() * 26.8 - 13.4);
+                float z = (i % 2 == 0) ? (12.68f + (float)rng.NextDouble() * 0.65f) : (-7.85f - (float)rng.NextDouble() * 0.45f);
+                if (Mathf.Abs(x) < 6.4f && z < -7.5f) z = -15.25f - (float)rng.NextDouble() * 0.45f;
+                scatterMats.Add(Matrix4x4.TRS(
+                    new Vector3(x, -0.025f, z),
+                    Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f),
+                    Vector3.one * (0.65f + (float)rng.NextDouble() * 0.70f)));
+            }
         }
         if (scatterMaterial != null)
             AddChunkedBatches(scatterMesh, scatterMaterial, scatterMats, new Color(0.45f, 0.49f, 0.31f), ShadowCastingMode.Off);

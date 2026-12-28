@@ -23,11 +23,13 @@ from typing import Sequence
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import __version__
+from ..blender_socket import bridge_request, port_open
 from ..platforms import system_info
 from ..components.speech import engine_for
 from ..components.base import Component, ComponentState, Context, Health
 from ..components.brains import resolve_sources, sources_pending
 from ..components.gaze import camera_gaze_installed
+from ..components.unity_bridge import BRIDGE_PORT
 from ..events import EventBus
 from ..jobs import Job, JobAlreadyRunning, JobError, JobManager
 from ..mlagents import TrainingError, recent_runs
@@ -43,7 +45,7 @@ from ..providers import (
 )
 from ..screen_recorder import ScreenRecorder
 from ..settings import Settings, project_key, save_settings, update_settings
-from ..study import APP_MODES, MODE_SPECS, StudyTracker, apply_mode_settings, bundled_study_project
+from ..study import APP_MODES, MODE_SPECS, TASK_BY_ID, StudyTracker, apply_mode_settings, bundled_study_project
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
 from ..workflow import WorkflowCheck, workflow_stages
@@ -839,9 +841,45 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(409, str(exc))
         return self._error(404, "Not found")
 
+    def _open_study_scene(self, task_id: str, *, reset: bool = False, only_if_different: bool = False) -> dict:
+        task = TASK_BY_ID.get(task_id)
+        scene_path = (task or {}).get("scene_path") or ""
+        if not scene_path:
+            raise ValueError(f"Unknown task_id: {task_id}")
+        if not port_open("127.0.0.1", BRIDGE_PORT):
+            return {"ok": False, "offline": True, "error": "Unity isn't connected yet. Open the project in Unity first."}
+        try:
+            reply = bridge_request(
+                {
+                    "cmd": "open_scene",
+                    "scene": scene_path,
+                    "reset": bool(reset),
+                    "only_if_different": bool(only_if_different),
+                },
+                port=BRIDGE_PORT,
+                timeout=15.0,
+            )
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "offline": True, "error": f"Unity didn't answer: {exc}"}
+        if not isinstance(reply, dict):
+            return {"ok": False, "error": "Unexpected reply from Unity bridge."}
+        return reply
+
     def _study_post(self, path: str, body: dict) -> None:
         study = self.center.study
         try:
+            if path == "/api/study/scene":
+                task_id = body.get("task_id")
+                if not isinstance(task_id, str) or task_id not in TASK_BY_ID:
+                    return self._error(400, "Send {\"task_id\": \"W0\"|\"T1\"|\"T2\"|\"T3\"|\"T4\"}")
+                reset = bool(body.get("reset", False))
+                only_if_different = bool(body.get("only_if_different", False))
+                reply = self._open_study_scene(task_id, reset=reset, only_if_different=only_if_different)
+                scene_path = TASK_BY_ID[task_id]["scene_path"]
+                if not reply.get("ok"):
+                    status = 503 if reply.get("offline") else 400
+                    return self._json(status, {"ok": False, "task_id": task_id, "scene_path": scene_path, **reply})
+                return self._json(200, {"ok": True, "task_id": task_id, "scene_path": scene_path, **reply})
             if path == "/api/study/session":
                 action = body.get("action")
                 if action == "end":
@@ -907,6 +945,16 @@ class _Handler(BaseHTTPRequestHandler):
                     if k in body
                 }
                 snap = study.task_action(action, task_id, **task_kwargs)
+                if action == "start":
+                    try:
+                        self._open_study_scene(task_id, reset=False, only_if_different=True)
+                    except Exception:  # noqa: BLE001 - never block trial timing if Unity is offline
+                        pass
+                elif action == "reset":
+                    try:
+                        self._open_study_scene(task_id, reset=True, only_if_different=False)
+                    except Exception:  # noqa: BLE001
+                        pass
                 return self._json(200, snap)
             if path == "/api/study/recording":
                 action = body.get("action")

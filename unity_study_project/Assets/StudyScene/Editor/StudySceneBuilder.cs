@@ -12,13 +12,19 @@ using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// Builds and maintains the realistic 5-room + sunlit courtyard pavilion experiment scene
-/// for the Gaze-Voice 3D Editing VR user study.
+/// Builds and maintains the 5 standalone sunlit pavilion scenes (W0 warm-up + T1–T4 tasks)
+/// for the Gaze-Voice 3D Editing user study.
 /// </summary>
 public static class StudySceneBuilder
 {
     public const string ScenePath = "Assets/Scenes/GazeVoice VR.unity";
     public const string PristineScenePath = "Assets/Scenes/StudyExperiment_Pristine.unity";
+    public const string PristineDir = "Assets/Scenes/Pristine";
+    public const string SceneW0Path = "Assets/Scenes/GazeVoice VR.unity";
+    public const string SceneT1Path = "Assets/Scenes/Study_T1_Vases.unity";
+    public const string SceneT2Path = "Assets/Scenes/Study_T2_Sofa.unity";
+    public const string SceneT3Path = "Assets/Scenes/Study_T3_Chairs.unity";
+    public const string SceneT4Path = "Assets/Scenes/Study_T4_Desk.unity";
     public const string StudyRoot = "Assets/StudyScene";
     public const string ModelsDir = StudyRoot + "/Models";
     public const string TexturesDir = StudyRoot + "/Textures";
@@ -27,7 +33,63 @@ public static class StudySceneBuilder
     public const string SettingsDir = StudyRoot + "/Settings";
     public const string PostProcessPath = SettingsDir + "/StudyPostProcessProfile.asset";
     public const string SkyboxMatPath = MaterialsDir + "/Mat_StudySkybox.mat";
-    public const string QaOutputDir = "/Users/ghanibhutigogoi/.gemini/antigravity/brain/407b2cdb-ae27-474a-a302-1d77e7aeb4c0/scratch/qa";
+
+    public static string GetQaOutputDir()
+    {
+        string env = Environment.GetEnvironmentVariable("GAZEVOICE_QA_DIR");
+        return !string.IsNullOrWhiteSpace(env) ? env : Path.Combine(Path.GetTempPath(), "gazevoice_study_qa");
+    }
+
+    public readonly struct SceneSpec
+    {
+        public readonly string Id;
+        public readonly string ScenePath;
+        public readonly string PristinePath;
+        public readonly float HalfX;
+        public readonly float HalfZ;
+        public readonly Vector3 SpawnPos;
+        public readonly Vector3 LookTarget;
+        public readonly string QaFileName;
+        public readonly Vector3 QaCamPos;
+        public readonly Vector3 QaCamTarget;
+        public readonly float QaFov;
+
+        public SceneSpec(string id, string scenePath, float halfX, float halfZ,
+            Vector3 spawnPos, Vector3 lookTarget, string qaFileName,
+            Vector3 qaCamPos, Vector3 qaCamTarget, float qaFov)
+        {
+            Id = id;
+            ScenePath = scenePath;
+            PristinePath = $"{PristineDir}/{Path.GetFileName(scenePath)}";
+            HalfX = halfX;
+            HalfZ = halfZ;
+            SpawnPos = spawnPos;
+            LookTarget = lookTarget;
+            QaFileName = qaFileName;
+            QaCamPos = qaCamPos;
+            QaCamTarget = qaCamTarget;
+            QaFov = qaFov;
+        }
+    }
+
+    public static readonly SceneSpec[] StudyScenes =
+    {
+        new SceneSpec("W0", SceneW0Path, 4.5f, 3.7f,
+            new Vector3(0.0f, 0f, -2.5f), new Vector3(0.0f, 1.10f, 1.4f),
+            "qa_w0.png", new Vector3(0.0f, 1.62f, -2.75f), new Vector3(0.0f, 1.10f, 1.4f), 64f),
+        new SceneSpec("T1", SceneT1Path, 4.1f, 4.1f,
+            new Vector3(2.0f, 0f, 0.0f), new Vector3(-2.0f, 1.05f, 0.0f),
+            "qa_t1.png", new Vector3(2.35f, 1.48f, 0.65f), new Vector3(-2.0f, 1.05f, 0.15f), 58f),
+        new SceneSpec("T2", SceneT2Path, 4.1f, 4.1f,
+            new Vector3(0.0f, 0f, -2.7f), new Vector3(0.0f, 0.72f, 1.0f),
+            "qa_t2.png", new Vector3(0.55f, 1.54f, -3.15f), new Vector3(0.10f, 0.88f, 0.90f), 64f),
+        new SceneSpec("T3", SceneT3Path, 4.1f, 4.1f,
+            new Vector3(0.0f, 0f, -3.1f), new Vector3(0.0f, 0.65f, 1.0f),
+            "qa_t3.png", new Vector3(0.0f, 1.78f, -3.55f), new Vector3(0.15f, 0.72f, 1.0f), 66f),
+        new SceneSpec("T4", SceneT4Path, 4.1f, 4.1f,
+            new Vector3(-1.6f, 0f, 0.0f), new Vector3(1.9f, 0.90f, 0.0f),
+            "qa_t4.png", new Vector3(-1.75f, 1.52f, -0.55f), new Vector3(1.9f, 0.90f, -0.10f), 60f),
+    };
 
     const float WallH = 3.60f;
     const float WallT = 0.24f;
@@ -59,11 +121,11 @@ public static class StudySceneBuilder
     {
         try
         {
-            BuildSceneInternal(savePristine: true);
+            BuildAllScenesInternal(savePristine: true, qaOutputDir: GetQaOutputDir());
             InvokeGazeVoiceVRSetup();
+            RegisterAllScenesInBuildSettings();
             AssetDatabase.SaveAssets();
-            RenderQAShots(QaOutputDir);
-            Debug.Log("[StudySceneBuilder] BuildAndRenderQABatch completed cleanly.");
+            Debug.Log("[StudySceneBuilder] BuildAndRenderQABatch completed cleanly for all 5 standalone scenes.");
         }
         catch (Exception ex)
         {
@@ -77,9 +139,15 @@ public static class StudySceneBuilder
     {
         try
         {
-            if (File.Exists(ScenePath))
-                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            RenderQAShots(QaOutputDir);
+            string outDir = GetQaOutputDir();
+            foreach (var spec in StudyScenes)
+            {
+                if (!File.Exists(spec.ScenePath)) continue;
+                EditorSceneManager.OpenScene(spec.ScenePath, OpenSceneMode.Single);
+                RenderSingleRoomQA(spec, outDir);
+            }
+            if (File.Exists(SceneW0Path))
+                EditorSceneManager.OpenScene(SceneW0Path, OpenSceneMode.Single);
             Debug.Log("[StudySceneBuilder] RenderQABatch completed cleanly.");
         }
         catch (Exception ex)
@@ -94,61 +162,57 @@ public static class StudySceneBuilder
     // Menu Items
     // -------------------------------------------------------------------------
 
-    [MenuItem("GazeVoice Study/Rebuild Experiment Scene", priority = 10)]
+    [MenuItem("GazeVoice Study/Rebuild All 5 Study Scenes", priority = 10)]
     public static void MenuRebuild()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             return;
-        BuildSceneInternal(savePristine: true);
+        BuildAllScenesInternal(savePristine: true, qaOutputDir: null);
         InvokeGazeVoiceVRSetup();
+        RegisterAllScenesInBuildSettings();
         AssetDatabase.SaveAssets();
-        FocusViewpoint(0);
+        FocusHomeViewpoint();
     }
 
-    [MenuItem("GazeVoice Study/Reset Scene to Initial Study State", priority = 11)]
-    public static void MenuResetToPristine()
+    [MenuItem("GazeVoice Study/Reset Current Scene to Pristine", priority = 11)]
+    public static void MenuResetCurrentToPristine()
     {
-        if (!File.Exists(PristineScenePath))
-        {
-            EditorUtility.DisplayDialog("Pristine Scene Missing",
-                "StudyExperiment_Pristine.unity does not exist yet. Run 'Rebuild Experiment Scene' first.", "OK");
-            return;
-        }
+        string activePath = SceneManager.GetActiveScene().path.Replace('\\', '/');
+        var spec = StudyScenes.FirstOrDefault(s => string.Equals(s.ScenePath, activePath, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(spec.ScenePath))
+            spec = StudyScenes[0];
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             return;
-        Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
-        File.Copy(PristineScenePath, ScenePath, overwrite: true);
-        AssetDatabase.ImportAsset(ScenePath, ImportAssetOptions.ForceUpdate);
-        EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-        AddSceneToBuildSettings(ScenePath);
-        Debug.Log("[StudySceneBuilder] Reset GazeVoice VR.unity from pristine snapshot.");
+        RestoreSceneFromPristine(spec, openAfter: true);
     }
 
-    [MenuItem("GazeVoice Study/Focus Room W0 (Warm-Up)", priority = 30)]
-    public static void MenuFocusW0() => FocusViewpoint(0);
-
-    [MenuItem("GazeVoice Study/Focus Room T1 (Vases)", priority = 31)]
-    public static void MenuFocusT1() => FocusViewpoint(1);
-
-    [MenuItem("GazeVoice Study/Focus Room T2 (Sofa)", priority = 32)]
-    public static void MenuFocusT2() => FocusViewpoint(2);
-
-    [MenuItem("GazeVoice Study/Focus Room T3 (Chairs)", priority = 33)]
-    public static void MenuFocusT3() => FocusViewpoint(3);
-
-    [MenuItem("GazeVoice Study/Focus Room T4 (Desk)", priority = 34)]
-    public static void MenuFocusT4() => FocusViewpoint(4);
-
-    [MenuItem("GazeVoice Study/Focus Courtyard Overview", priority = 35)]
-    public static void MenuFocusOverview()
+    [MenuItem("GazeVoice Study/Reset ALL Study Scenes to Pristine", priority = 12)]
+    public static void MenuResetAllToPristine()
     {
-        SceneView sv = SceneView.lastActiveSceneView;
-        if (sv == null) return;
-        Vector3 pos = new Vector3(0f, 11.5f, -15.5f);
-        Vector3 target = new Vector3(0f, 0.8f, 1.5f);
-        sv.LookAtDirect(target, Quaternion.LookRotation(target - pos), Vector3.Distance(pos, target));
-        sv.Repaint();
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            return;
+        foreach (var spec in StudyScenes)
+            RestoreSceneFromPristine(spec, openAfter: false);
+        if (File.Exists(SceneW0Path))
+            EditorSceneManager.OpenScene(SceneW0Path, OpenSceneMode.Single);
+        RegisterAllScenesInBuildSettings();
+        FocusHomeViewpoint();
     }
+
+    [MenuItem("GazeVoice Study/Open W0 — Warm-Up", priority = 30)]
+    public static void MenuOpenW0() => OpenStudySceneMenu(StudyScenes[0]);
+
+    [MenuItem("GazeVoice Study/Open T1 — Vases", priority = 31)]
+    public static void MenuOpenT1() => OpenStudySceneMenu(StudyScenes[1]);
+
+    [MenuItem("GazeVoice Study/Open T2 — Sofa", priority = 32)]
+    public static void MenuOpenT2() => OpenStudySceneMenu(StudyScenes[2]);
+
+    [MenuItem("GazeVoice Study/Open T3 — Chairs", priority = 33)]
+    public static void MenuOpenT3() => OpenStudySceneMenu(StudyScenes[3]);
+
+    [MenuItem("GazeVoice Study/Open T4 — Desk", priority = 34)]
+    public static void MenuOpenT4() => OpenStudySceneMenu(StudyScenes[4]);
 
     [MenuItem("GazeVoice Study/Toggle Ceilings (2D Top-Down View)", priority = 50)]
     public static void MenuToggleCeilings()
@@ -174,28 +238,773 @@ public static class StudySceneBuilder
         Debug.Log($"[StudySceneBuilder] Architecture/Ceilings active = {next}");
     }
 
-    [MenuItem("GazeVoice Study/Render QA Previews", priority = 60)]
+    [MenuItem("GazeVoice Study/Render QA Previews (All 5 Scenes)", priority = 60)]
     public static void MenuRenderQA()
     {
-        RenderQAShots(QaOutputDir);
-        EditorUtility.RevealInFinder(QaOutputDir);
+        string outDir = GetQaOutputDir();
+        foreach (var spec in StudyScenes)
+        {
+            if (!File.Exists(spec.ScenePath)) continue;
+            EditorSceneManager.OpenScene(spec.ScenePath, OpenSceneMode.Single);
+            RenderSingleRoomQA(spec, outDir);
+        }
+        if (File.Exists(SceneW0Path))
+            EditorSceneManager.OpenScene(SceneW0Path, OpenSceneMode.Single);
+        EditorUtility.RevealInFinder(outDir);
     }
 
-    static void FocusViewpoint(int idx)
+    static void OpenStudySceneMenu(SceneSpec spec)
+    {
+        if (!File.Exists(spec.ScenePath))
+        {
+            EditorUtility.DisplayDialog("Scene Missing",
+                $"{spec.ScenePath} does not exist yet. Run 'GazeVoice Study > Rebuild All 5 Study Scenes' first.", "OK");
+            return;
+        }
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            return;
+        EditorSceneManager.OpenScene(spec.ScenePath, OpenSceneMode.Single);
+        FocusHomeViewpoint();
+    }
+
+    static void RestoreSceneFromPristine(SceneSpec spec, bool openAfter)
+    {
+        string src = File.Exists(spec.PristinePath) ? spec.PristinePath
+            : (spec.Id == "W0" && File.Exists(PristineScenePath) ? PristineScenePath : null);
+        if (src == null)
+        {
+            Debug.LogWarning($"[StudySceneBuilder] Pristine backup missing for {spec.ScenePath}.");
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(spec.ScenePath));
+        File.Copy(src, spec.ScenePath, overwrite: true);
+        AssetDatabase.ImportAsset(spec.ScenePath, ImportAssetOptions.ForceUpdate);
+        if (openAfter)
+        {
+            EditorSceneManager.OpenScene(spec.ScenePath, OpenSceneMode.Single);
+            FocusHomeViewpoint();
+        }
+        Debug.Log($"[StudySceneBuilder] Reset {spec.ScenePath} from pristine snapshot.");
+    }
+
+    static void FocusHomeViewpoint()
     {
         SceneView sv = SceneView.lastActiveSceneView;
-        if (sv == null || idx < 0 || idx >= StudyDesktopWalk.RoomViewpoints.Length) return;
-        var vp = StudyDesktopWalk.RoomViewpoints[idx];
-        Vector3 eye = vp.Position + new Vector3(0f, 1.62f, 0f);
-        sv.LookAtDirect(vp.LookTarget, Quaternion.LookRotation(vp.LookTarget - eye), Vector3.Distance(eye, vp.LookTarget));
-        sv.Repaint();
+        if (sv == null) return;
+        var walk = Object.FindAnyObjectByType<StudyDesktopWalk>();
+        if (walk != null && walk.useHomeViewpoint)
+        {
+            Vector3 eye = walk.homePosition + new Vector3(0f, walk.eyeHeight, 0f);
+            sv.LookAtDirect(walk.homeLookTarget, Quaternion.LookRotation(walk.homeLookTarget - eye), Vector3.Distance(eye, walk.homeLookTarget));
+            sv.Repaint();
+            return;
+        }
+        if (StudyDesktopWalk.RoomViewpoints.Length > 0)
+        {
+            var vp = StudyDesktopWalk.RoomViewpoints[0];
+            Vector3 eye = vp.Position + new Vector3(0f, 1.62f, 0f);
+            sv.LookAtDirect(vp.LookTarget, Quaternion.LookRotation(vp.LookTarget - eye), Vector3.Distance(eye, vp.LookTarget));
+            sv.Repaint();
+        }
     }
 
     // -------------------------------------------------------------------------
-    // Core Scene Construction
+    // Core Standalone Scene Construction (W0 + T1–T4)
     // -------------------------------------------------------------------------
 
+    static void BuildAllScenesInternal(bool savePristine, string qaOutputDir)
+    {
+        EnsureFolder("Assets/Scenes");
+        EnsureFolder(PristineDir);
+        EnsureFolder(StudyRoot);
+        EnsureFolder(MaterialsDir);
+        EnsureFolder(SettingsDir);
+
+        ReimportNpotTexturesIfNeeded();
+
+        _matCache = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+        _litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+        ConfigureURPAssets();
+        VolumeProfile ppProfile = CreateOrUpdatePostProcessProfile();
+        Material skyboxMat = CreateOrUpdateSkyboxMaterial();
+
+        // Build shared single-room meadow mesh once (flat inside [-8.5, 8.5]^2, UV2 generated)
+        Mesh meadowMesh = BuildSingleRoomMeadowMesh(120f, 120f, 80);
+        string meadowPath = SettingsDir + "/MeadowTerrain_SingleRoom.asset";
+        AssetDatabase.DeleteAsset(meadowPath);
+        AssetDatabase.CreateAsset(meadowMesh, meadowPath);
+        AssetDatabase.SaveAssets();
+
+        foreach (var spec in StudyScenes)
+        {
+            BuildStandaloneScene(spec, skyboxMat, ppProfile, meadowMesh, savePristine, qaOutputDir);
+        }
+
+        RegisterAllScenesInBuildSettings();
+
+        // Leave W0 open as the active default scene
+        if (File.Exists(SceneW0Path))
+            EditorSceneManager.OpenScene(SceneW0Path, OpenSceneMode.Single);
+
+        AssetDatabase.SaveAssets();
+        Debug.Log("[StudySceneBuilder] Built, baked GI, and saved all 5 standalone study scenes.");
+    }
+
+    static void BuildStandaloneScene(SceneSpec spec, Material skyboxMat, VolumeProfile ppProfile,
+        Mesh meadowMesh, bool savePristine, string qaOutputDir)
+    {
+        Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        Transform envRoot = NewGroup("Environment");
+        Transform archRoot = NewGroup("Architecture");
+        Transform floorsRoot = NewGroup("Floors", archRoot);
+        Transform wallsRoot = NewGroup("Walls", archRoot);
+        Transform windowsRoot = NewGroup("Windows", archRoot);
+        Transform ceilingsRoot = NewGroup("Ceilings", archRoot);
+        Transform trimRoot = NewGroup("TrimAndAccents", archRoot);
+        Transform lightingRoot = NewGroup("Lighting");
+        Transform propsRoot = NewGroup("Rooms");
+        Transform signageRoot = NewGroup("Signage");
+
+        SetupAtmosphereAndLights(skyboxMat, ppProfile, lightingRoot);
+
+        // Shared PBR materials
+        Material matWall = GetOrMakeMat("Mat_WallPlaster", "Plaster", WarmPlaster, 0.14f, 0f, new Vector2(2.2f, 1.2f), 0.35f, imperfectionScale: 0.20f);
+        Material matFloor = GetOrMakeMat("Mat_GalleryFloor", "Travertine", new Color(0.95f, 0.93f, 0.90f), 0.36f, 0f, new Vector2(3.0f, 3.0f), 0.46f, imperfectionScale: 0.22f);
+        Material matOak = GetOrMakeMat("Mat_WarmOak", "OakWood", new Color(0.96f, 0.92f, 0.87f), 0.42f, 0f, new Vector2(1.4f, 1.4f), 0.45f, imperfectionScale: 0.18f);
+        Material matWalnut = GetOrMakeMat("Mat_WalnutWood", "WalnutWood", new Color(0.98f, 0.95f, 0.92f), 0.48f, 0f, new Vector2(1.4f, 1.4f), 0.52f, imperfectionScale: 0.20f);
+        Material matLimestone = GetOrMakeMat("Mat_Limestone", "Travertine", StoneTint, 0.26f, 0f, new Vector2(1.8f, 1.0f), 0.44f, imperfectionScale: 0.24f);
+        Material matBronze = GetOrMakeMat("Mat_DarkBronze", "Metal_Brushed", DarkBronze, 0.58f, 0.86f, new Vector2(2f, 2f), 0.35f, imperfectionScale: 0.24f);
+        Material matBrass = GetOrMakeMat("Mat_SoftBrass", "Metal_Brushed", SoftBrass, 0.72f, 0.90f, new Vector2(2f, 2f), 0.28f, imperfectionScale: 0.22f);
+        Material matCeiling = GetOrMakeMat("Mat_CeilingPlaster", "Plaster", new Color(0.96f, 0.95f, 0.92f), 0.08f, 0f, new Vector2(3.0f, 3.0f), 0.20f, imperfectionScale: 0.14f);
+        Material matRoofExt = GetOrMakeMat("Mat_RoofMembrane", null, new Color(0.42f, 0.41f, 0.39f), 0.14f, 0f, Vector2.one, 0f, imperfectionScale: 0.22f);
+        Material matGlass = GetOrMakeGlassMat("Mat_WindowGlass", new Color(0.84f, 0.92f, 0.96f, 0.08f));
+        Material matBark = GetOrMakeMat("Mat_TreeBark", "TreeBark", new Color(0.92f, 0.88f, 0.84f), 0.12f, 0f, new Vector2(2.0f, 4.0f), 0.70f);
+        Material matFoliage = LoadTexture("LeafCluster") != null
+            ? GetOrMakeCutoutMat("Mat_TreeLeaves", "LeafCluster", new Color(0.95f, 0.96f, 0.92f), 0.18f, 0.42f)
+            : GetOrMakeMat("Mat_Foliage", "Foliage", new Color(0.94f, 0.96f, 0.92f), 0.18f, 0f, new Vector2(2.0f, 2.0f), 0.40f);
+        Material matOrnamentalGrass = LoadTexture("OrnamentalGrass") != null
+            ? GetOrMakeCutoutMat("Mat_OrnamentalGrass", "OrnamentalGrass", new Color(0.94f, 0.94f, 0.88f), 0.16f, 0.42f)
+            : matFoliage;
+        Material matGravel = LoadTexture("GravelApron") != null
+            ? GetOrMakeMat("Mat_GravelApron", "GravelApron", new Color(0.95f, 0.93f, 0.89f), 0.10f, 0f, new Vector2(3.5f, 3.5f), 0.65f)
+            : GetOrMakeMat("Mat_GravelApron", "CourtyardPaver", new Color(0.67f, 0.64f, 0.59f), 0.08f, 0f, new Vector2(4.0f, 4.0f), 0.60f);
+        Material matBoulder = GetOrMakeMat("Mat_GardenBoulder", "Travertine", new Color(0.56f, 0.55f, 0.52f), 0.14f, 0f, new Vector2(1.5f, 1.5f), 0.55f);
+        Material matGrass = GetOrMakeMat("Mat_GrassMeadow", "GrassMeadow", new Color(0.95f, 0.96f, 0.92f), 0.08f, 0f, new Vector2(18f, 18f), 0.45f);
+        Material matLampEmit = GetOrMakeEmissiveMat("Mat_WarmDiffuser", new Color(1f, 0.95f, 0.86f), new Color(1.0f, 0.88f, 0.68f) * 2.8f);
+        Material matRug = GetOrMakeMat("Mat_WoolRug", "WoolRug", new Color(0.95f, 0.93f, 0.90f), 0.06f, 0f, new Vector2(3.5f, 2.5f), 0.55f);
+
+        float hx = spec.HalfX, hz = spec.HalfZ;
+
+        // 1. Standalone landscape, exterior apron & flora, swaying canopy dynamics, instanced grass
+        BuildSingleRoomLandscape(envRoot, meadowMesh, matGrass, matBark, matFoliage);
+        BuildSingleRoomExteriorGrounding(envRoot, hx, hz, matGravel, matLimestone, matFoliage, matOrnamentalGrass, matBoulder);
+        BuildSingleRoomAtmosphereFX(envRoot, spec.Id);
+
+        StudyAtmosphereDynamics dynamics = envRoot.gameObject.GetComponent<StudyAtmosphereDynamics>();
+        if (dynamics == null) dynamics = envRoot.gameObject.AddComponent<StudyAtmosphereDynamics>();
+        dynamics.poolWaterMaterial = null;
+
+        StudyInstancedFoliage instanced = envRoot.gameObject.GetComponent<StudyInstancedFoliage>();
+        if (instanced == null) instanced = envRoot.gameObject.AddComponent<StudyInstancedFoliage>();
+        instanced.singleRoomMode = true;
+        instanced.roomExcludeHalfX = hx + 1.8f;
+        instanced.roomExcludeHalfZ = hz + 1.8f;
+        instanced.grassMaterial = GetOrMakeInstancedMat("Mat_InstancedGrass", new Color(0.95f, 0.96f, 0.90f), 0.16f);
+        instanced.flowerMaterial = GetOrMakeInstancedMat("Mat_InstancedWildflower", new Color(0.98f, 0.94f, 0.84f), 0.22f);
+        instanced.scatterMaterial = GetOrMakeInstancedMat("Mat_InstancedGroundcover", new Color(0.85f, 0.88f, 0.78f), 0.14f);
+        instanced.Rebuild();
+
+        // 2. Enclosed room shell (floor, 4 walls, windows, crown coves, roof with skylight)
+        CreateFloorSlab($"Floor_{spec.Id}", -hx - 0.12f, hx + 0.12f, -hz - 0.12f, hz + 0.12f, matFloor, floorsRoot);
+        CreateRoofWithSkylight($"Roof_{spec.Id}", -hx - 0.34f, hx + 0.34f, -hz - 0.34f, hz + 0.34f,
+            0.0f, 0.0f, 2.6f, 2.0f, matCeiling, matRoofExt, matOak, matBronze, matGlass, ceilingsRoot);
+        AddSingleRoomCrownCoves(spec.Id, -hx, hx, -hz, hz, trimRoot, matOak);
+
+        Color skyBounce = new Color(0.86f, 0.93f, 1.0f);
+        float skyIntensity = spec.Id == "T4" ? 2.15f : 2.00f;
+        AddBakedAreaLight($"SkylightArea_{spec.Id}", new Vector3(0f, WallH + 0.06f, 0f),
+            Quaternion.Euler(90f, 0f, 0f), new Vector2(2.4f, 1.8f), skyBounce, skyIntensity, 9.5f, lightingRoot);
+
+        Color coveWarm = new Color(1.0f, 0.8745f, 0.7098f);
+
+        switch (spec.Id)
+        {
+            case "W0":
+                BuildWallWithWindowX("Wall_W0_South", -hx, hx, -hz - WallT * 0.5f, -3.0f, 3.0f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildSolidWallZ("Wall_W0_West", -hx - WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildSolidWallZ("Wall_W0_East", hx + WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildWallWithWindowX("Wall_W0_North", -hx - 0.12f, hx + 0.12f, hz + WallT * 0.5f, -2.2f, 2.2f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                AddBaseboardZ("BB_W0_West", -hx + 0.02f, -hz, hz, matOak, trimRoot);
+                AddBaseboardZ("BB_W0_East", hx - 0.02f, -hz, hz, matOak, trimRoot);
+                BuildOakSlatPanel("OakSlats_W0_Left", new Vector3(-3.25f, 1.55f, hz - 0.03f), width: 1.50f, height: 2.95f, facingZ: -1f, matOak, trimRoot);
+                BuildOakSlatPanel("OakSlats_W0_Right", new Vector3(3.25f, 1.55f, hz - 0.03f), width: 1.50f, height: 2.95f, facingZ: -1f, matOak, trimRoot);
+                AddBakedAreaLight("CoveLight_W0_Left",  new Vector3(-3.25f, 2.75f, hz - 0.26f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.45f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
+                AddBakedAreaLight("CoveLight_W0_Right", new Vector3( 3.25f, 2.75f, hz - 0.26f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.45f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
+                PopulateStandaloneW0(NewGroup("W0_WarmUp", propsRoot), signageRoot, lightingRoot, matOak, matBrass, matBronze, matLampEmit, matBark, matFoliage);
+                break;
+
+            case "T1":
+                BuildSolidWallZ("Wall_T1_West", -hx - WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildWallWithWindowX("Wall_T1_South", -hx, hx, -hz - WallT * 0.5f, -2.3f, 2.3f, 0.85f, 2.85f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildWallWithWindowZ("Wall_T1_East", hx + WallT * 0.5f, -hz, hz, -2.3f, 2.3f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildSolidWallX("Wall_T1_North", -hx - 0.12f, hx + 0.12f, hz + WallT * 0.5f, matWall, wallsRoot);
+                AddBaseboardZ("BB_T1_West", -hx + 0.02f, -hz, hz, matOak, trimRoot);
+                AddBaseboardX("BB_T1_North", hz - 0.02f, -hx, hx, matOak, trimRoot);
+                BuildOakSlatPanelZ("OakSlats_T1_Credenza", new Vector3(-hx + 0.06f, 1.55f, 0.0f), lengthZ: 3.3f, height: 2.9f, facingX: 1f, matOak, trimRoot);
+                AddBakedAreaLight("CoveLight_T1_Slat", new Vector3(-hx + 0.38f, 2.75f, 0.0f), Quaternion.Euler(28f, -90f, 0f), new Vector2(3.2f, 0.30f), coveWarm, 1.90f, 5.5f, lightingRoot);
+                PopulateStandaloneT1(NewGroup("T1_Vases", propsRoot), signageRoot, lightingRoot, matWalnut, matBrass, matBronze, matLampEmit);
+                break;
+
+            case "T2":
+                BuildSolidWallZ("Wall_T2_West", -hx - WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildSolidWallX("Wall_T2_South", -hx - 0.12f, hx + 0.12f, -hz - WallT * 0.5f, matWall, wallsRoot);
+                BuildWallWithWindowX("Wall_T2_North", -hx, hx, hz + WallT * 0.5f, -2.5f, 2.5f, 0.70f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildWallWithWindowZ("Wall_T2_East", hx + WallT * 0.5f, -hz, hz, -2.0f, 2.0f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                AddBaseboardZ("BB_T2_West", -hx + 0.02f, -hz, hz, matOak, trimRoot);
+                AddBaseboardX("BB_T2_South", -hz + 0.02f, -hx, hx, matOak, trimRoot);
+                PopulateStandaloneT2(NewGroup("T2_Sofa", propsRoot), signageRoot, lightingRoot, matRug, matBrass, matBronze, matLampEmit, matBark, matFoliage);
+                break;
+
+            case "T3":
+                BuildSolidWallZ("Wall_T3_West", -hx - WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildSolidWallX("Wall_T3_South", -hx - 0.12f, hx + 0.12f, -hz - WallT * 0.5f, matWall, wallsRoot);
+                BuildWallWithWindowX("Wall_T3_North", -hx, hx, hz + WallT * 0.5f, -2.5f, 2.5f, 0.70f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildWallWithWindowZ("Wall_T3_East", hx + WallT * 0.5f, -hz, hz, -2.0f, 2.0f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                AddBaseboardZ("BB_T3_West", -hx + 0.02f, -hz, hz, matOak, trimRoot);
+                AddBaseboardX("BB_T3_South", -hz + 0.02f, -hx, hx, matOak, trimRoot);
+                PopulateStandaloneT3(NewGroup("T3_Chairs", propsRoot), signageRoot, lightingRoot, matRug, matWalnut, matBrass, matBronze, matLampEmit);
+                break;
+
+            case "T4":
+                BuildSolidWallZ("Wall_T4_East", hx + WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
+                BuildWallWithWindowX("Wall_T4_South", -hx, hx, -hz - WallT * 0.5f, -2.3f, 2.3f, 0.85f, 2.85f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildWallWithWindowZ("Wall_T4_West", -hx - WallT * 0.5f, -hz, hz, -2.3f, 2.3f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildSolidWallX("Wall_T4_North", -hx - 0.12f, hx + 0.12f, hz + WallT * 0.5f, matWall, wallsRoot);
+                AddBaseboardZ("BB_T4_East", hx - 0.02f, -hz, hz, matOak, trimRoot);
+                AddBaseboardX("BB_T4_North", hz - 0.02f, -hx, hx, matOak, trimRoot);
+                BuildOakSlatPanelZ("OakSlats_T4_Desk", new Vector3(hx - 0.06f, 1.55f, 0.0f), lengthZ: 3.3f, height: 2.9f, facingX: -1f, matOak, trimRoot);
+                AddBakedAreaLight("CoveLight_T4_Slat", new Vector3(hx - 0.40f, 2.75f, 0.0f), Quaternion.Euler(30f, 90f, 0f), new Vector2(3.4f, 0.32f), coveWarm, 2.60f, 6.0f, lightingRoot);
+                PopulateStandaloneT4(NewGroup("T4_Desk", propsRoot), signageRoot, lightingRoot, matWalnut, matOak, matBrass, matBronze, matLampEmit);
+                break;
+        }
+
+        // 3. Dense single-room Light Probes + HDR Box-Projected Reflection Probes
+        BuildSingleRoomLightProbes(hx, hz, lightingRoot);
+        CreateReflectionProbe($"Probe_{spec.Id}", new Vector3(0f, 1.8f, 0f), new Vector3(hx * 2f + 0.8f, 4.0f, hz * 2f + 0.8f), 256, lightingRoot);
+        CreateReflectionProbe("Probe_Exterior", new Vector3(0f, 2.4f, hz + 5.5f), new Vector3(36f, 12f, 36f), 256, lightingRoot);
+
+        // 4. XR Rig with StudyDesktopWalk home pose
+        SetupXRRig(spec.SpawnPos, spec.LookTarget);
+
+        // 5. Save, clear any stale shadowmask artifacts, bake GI, save again
+        if (!EditorSceneManager.SaveScene(scene, spec.ScenePath))
+            throw new IOException("Failed to save " + spec.ScenePath);
+
+        CleanStaleShadowmasks(spec.ScenePath);
+        BakeGlobalIllumination(lightmapMaxSize: 1024);
+
+        if (!EditorSceneManager.SaveScene(scene, spec.ScenePath))
+            throw new IOException("Failed to save baked " + spec.ScenePath);
+
+        if (savePristine)
+        {
+            Directory.CreateDirectory(PristineDir);
+            File.Copy(spec.ScenePath, spec.PristinePath, overwrite: true);
+            AssetDatabase.ImportAsset(spec.PristinePath, ImportAssetOptions.ForceUpdate);
+            if (spec.Id == "W0")
+            {
+                File.Copy(spec.ScenePath, PristineScenePath, overwrite: true);
+                AssetDatabase.ImportAsset(PristineScenePath, ImportAssetOptions.ForceUpdate);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(qaOutputDir))
+            RenderSingleRoomQA(spec, qaOutputDir);
+
+        Debug.Log($"[StudySceneBuilder] Built & baked standalone scene {spec.Id} -> {spec.ScenePath}");
+    }
+
+    static void PopulateStandaloneW0(Transform root, Transform signageRoot, Transform lightingRoot,
+        Material matOak, Material matBrass, Material matBronze, Material matEmit, Material matBark, Material matFoliage)
+    {
+        AddPendantLight("Pendant_W0", new Vector3(0f, WallH, 0.3f), 0.72f, 4.6f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_W0_Pedestal", new Vector3(0.65f, 3.25f, -0.5f), new Vector3(0f, 0.75f, 1.4f), 4.6f, 58f, 8.0f, lightingRoot, castShadows: true);
+
+        GameObject pedestal = LoadOrFallbackModel("Practice_Pedestal", "PracticePedestal",
+            new Vector3(0f, 0f, 1.4f), Quaternion.identity,
+            new Vector3(2.20f, 0.90f, 0.65f),
+            GetOrMakeMat("Mat_Practice_Pedestal", "Travertine", new Color(0.88f, 0.86f, 0.82f), 0.25f, 0f, Vector2.one, 0.30f),
+            root, boxCollider: true);
+        float topY = GetTopY(pedestal);
+
+        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", "Ceramic_Glaze", new Color(0.29f, 0.49f, 0.56f), 0.78f, 0.04f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
+        Material matSculpt = GetOrMakeMat("Mat_Practice_Sculpture", "OakWood", new Color(0.86f, 0.72f, 0.54f), 0.48f, 0.0f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
+        Material matBowl = GetOrMakeMat("Mat_Practice_Bowl", "Ceramic_Glaze", new Color(0.79f, 0.50f, 0.36f), 0.42f, 0.0f, Vector2.one, 0.22f, imperfectionScale: 0.16f);
+
+        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Sphere", "PracticeSphere",
+            new Vector3(-0.65f, topY, 1.4f), Quaternion.identity, new Vector3(0.28f, 0.28f, 0.28f),
+            matSphere, root, boxCollider: false, fallbackPrim: PrimitiveType.Sphere), topY);
+        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Sculpture", "PracticeSculpture",
+            new Vector3(0f, topY, 1.4f), Quaternion.identity, new Vector3(0.24f, 0.42f, 0.24f),
+            matSculpt, root, boxCollider: false, fallbackPrim: PrimitiveType.Capsule), topY);
+        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Bowl", "PracticeBowl",
+            new Vector3(0.65f, topY, 1.4f), Quaternion.identity, new Vector3(0.36f, 0.16f, 0.36f),
+            matBowl, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
+
+        PlaceSignEasel("Sign_W0_Welcome", new Vector3(-2.75f, 0f, 1.15f), new Vector3(0f, 1.35f, -2.5f), "Sign_W0_Welcome", signageRoot, matOak, matBronze);
+        PlaceSignEasel("Sign_W0_Task", new Vector3(2.75f, 0f, 1.15f), new Vector3(0f, 1.35f, -2.5f), "Sign_W0_Task", signageRoot, matOak, matBronze);
+        PlaceWallArt("ArtCanvas_1", new Vector3(-4.50f, 1.72f, -0.3f), Vector3.right, Vector3.up, 1.45f, 1.05f, "ArtCanvas_1", root, matOak);
+        PlaceIndoorPlant("Plant_W0_NE", new Vector3(3.55f, 0f, 2.75f), root, matBark, matFoliage);
+    }
+
+    static void PopulateStandaloneT1(Transform root, Transform signageRoot, Transform lightingRoot,
+        Material matWalnut, Material matBrass, Material matBronze, Material matEmit)
+    {
+        AddPendantLight("Pendant_T1", new Vector3(0f, WallH, 0.0f), 0.72f, 4.5f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T1_Vases", new Vector3(0.4f, 3.25f, 0.4f), new Vector3(-2.0f, 0.95f, 0.0f), 5.0f, 56f, 7.5f, lightingRoot, castShadows: true);
+
+        GameObject credenza = LoadOrFallbackModel("Credenza", "Credenza",
+            new Vector3(-2.0f, 0f, 0.0f), Quaternion.Euler(0f, 90f, 0f),
+            new Vector3(2.80f, 0.80f, 0.56f), matWalnut, root, boxCollider: true);
+        float topY = GetTopY(credenza);
+
+        Material matVaseL = GetOrMakeMat("Mat_Vase_Left", "Ceramic_Glaze", new Color(0.616f, 0.694f, 0.643f), 0.62f, 0.0f, Vector2.one, 0.22f, imperfectionScale: 0.18f);
+        Material matVaseM = GetOrMakeMat("Mat_Vase_Middle", "Ceramic_Glaze", new Color(0.953f, 0.945f, 0.925f), 0.80f, 0.0f, Vector2.one, 0.20f, imperfectionScale: 0.15f);
+        Material matVaseR = GetOrMakeMat("Mat_Vase_Right", "Plaster", new Color(0.780f, 0.600f, 0.478f), 0.34f, 0.0f, Vector2.one, 0.24f, imperfectionScale: 0.20f);
+
+        PlaceFlushOnSurface(LoadOrFallbackModel("Vase_Left", "Vase_Left",
+            new Vector3(-2.0f, topY, 0.95f), Quaternion.Euler(0f, 90f, 0f),
+            new Vector3(0.24f, 0.42f, 0.24f), matVaseL, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
+        GameObject vaseMiddle = LoadOrFallbackModel("Vase_Middle", "Vase_Middle",
+            new Vector3(-2.0f, topY, 0.0f), Quaternion.Euler(0f, 90f, 0f),
+            new Vector3(0.28f, 0.50f, 0.28f), matVaseM, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
+        PlaceFlushOnSurface(vaseMiddle, topY);
+        EnsureVaseHandlesAlongZ(vaseMiddle);
+        PlaceFlushOnSurface(LoadOrFallbackModel("Vase_Right", "Vase_Right",
+            new Vector3(-2.0f, topY, -0.95f), Quaternion.Euler(0f, 90f, 0f),
+            new Vector3(0.24f, 0.40f, 0.24f), matVaseR, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
+
+        PlaceSignEasel("Sign_T1_Instructions", new Vector3(-1.6f, 0f, 2.25f), new Vector3(2.0f, 1.35f, 0.0f),
+            "Sign_T1_Task", signageRoot, matWalnut, matBronze);
+        PlaceWallArt("ArtCanvas_2", new Vector3(1.6f, 1.72f, 4.10f), Vector3.back, Vector3.up, 1.30f, 0.95f, "ArtCanvas_2", root, matWalnut);
+    }
+
+    static void PopulateStandaloneT2(Transform root, Transform signageRoot, Transform lightingRoot,
+        Material matRug, Material matBrass, Material matBronze, Material matEmit, Material matBark, Material matFoliage)
+    {
+        AddPendantLight("Pendant_T2", new Vector3(0f, WallH, 0.2f), 0.72f, 4.4f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T2_Sofa", new Vector3(0.4f, 3.25f, -1.9f), new Vector3(0f, 0.65f, 1.0f), 4.6f, 68f, 8.5f, lightingRoot, castShadows: true);
+
+        CreateSolidBox("LoungeRug_T2", new Vector3(0f, 0.008f, 0.4f), new Vector3(4.2f, 0.016f, 2.6f), matRug, root, true);
+
+        GameObject sofaRoot = new GameObject("ModularSofa");
+        sofaRoot.transform.SetParent(root, false);
+        sofaRoot.transform.localPosition = new Vector3(0f, 0f, 1.0f);
+        sofaRoot.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+        Material matFrame = GetOrMakeMat("Mat_Sofa_Frame", "Boucle", new Color(0.741f, 0.722f, 0.686f), 0.14f, 0f, new Vector2(3.5f, 2.0f), 0.45f);
+        Material matCushL = GetOrMakeMat("Mat_Sofa_Cushion_Left", "Boucle", new Color(0.914f, 0.894f, 0.851f), 0.12f, 0f, new Vector2(2.2f, 2.2f), 0.40f);
+        Material matCushM = GetOrMakeMat("Mat_Sofa_Cushion_Middle", "Boucle", new Color(0.914f, 0.894f, 0.851f), 0.12f, 0f, new Vector2(2.2f, 2.2f), 0.40f);
+        Material matCushR = GetOrMakeMat("Mat_Sofa_Cushion_Right", "Boucle", new Color(0.914f, 0.894f, 0.851f), 0.12f, 0f, new Vector2(2.2f, 2.2f), 0.40f);
+
+        PlaceFlushOnSurface(LoadOrFallbackModel("Sofa_Frame", "Sofa_Frame",
+            Vector3.zero, Quaternion.identity, new Vector3(2.60f, 0.78f, 0.92f),
+            matFrame, sofaRoot.transform, boxCollider: false), 0.016f);
+
+        GameObject cL = LoadOrFallbackModel("Sofa_Cushion_Left", "Sofa_Cushion",
+            new Vector3(-0.80f, 0.28f, 0.12f), Quaternion.identity, new Vector3(0.78f, 0.20f, 0.72f),
+            matCushL, sofaRoot.transform, boxCollider: false);
+        GameObject cM = LoadOrFallbackModel("Sofa_Cushion_Middle", "Sofa_Cushion",
+            new Vector3(0.0f, 0.28f, 0.12f), Quaternion.identity, new Vector3(0.78f, 0.20f, 0.72f),
+            matCushM, sofaRoot.transform, boxCollider: false);
+        GameObject cR = LoadOrFallbackModel("Sofa_Cushion_Right", "Sofa_Cushion",
+            new Vector3(0.80f, 0.28f, 0.12f), Quaternion.identity, new Vector3(0.78f, 0.20f, 0.72f),
+            matCushR, sofaRoot.transform, boxCollider: false);
+        if (!ModelExists("Sofa_Cushion"))
+        {
+            cL.transform.localPosition = new Vector3(-0.80f, 0.36f, 0.08f);
+            cM.transform.localPosition = new Vector3(0.00f, 0.36f, 0.08f);
+            cR.transform.localPosition = new Vector3(0.80f, 0.36f, 0.08f);
+        }
+
+        GameObject lamp = LoadOrFallbackModel("FloorLamp_T2", "FloorLamp",
+            new Vector3(-2.0f, 0f, 1.2f), Quaternion.identity, new Vector3(0.38f, 1.62f, 0.38f),
+            matBrass, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder);
+        PlaceFlushOnSurface(lamp, 0.0f);
+        AddMixedDownSpotLight("Light_FloorLamp_T2", new Vector3(-1.92f, 1.24f, 1.16f), new Vector3(-1.25f, 0f, 1.0f),
+            new Color(1.0f, 0.86f, 0.66f), 2.8f, 116f, 45f, 5.5f, 0.85f, lightingRoot);
+
+        PlaceIndoorPlant("IndoorPlant_T2", new Vector3(2.2f, 0f, 1.4f), root, matBark, matFoliage);
+        PlaceWallArt("ArtCanvas_3", new Vector3(-4.10f, 1.72f, 0.2f), Vector3.right, Vector3.up, 1.50f, 1.05f, "ArtCanvas_3", root, matBronze);
+        PlaceSignEasel("Sign_T2_Instructions", new Vector3(2.25f, 0f, -0.05f), new Vector3(0f, 1.35f, -2.7f),
+            "Sign_T2_Task", signageRoot, matBrass, matBronze);
+    }
+
+    static void PopulateStandaloneT3(Transform root, Transform signageRoot, Transform lightingRoot,
+        Material matRug, Material matWalnut, Material matBrass, Material matBronze, Material matEmit)
+    {
+        AddPendantLight("Pendant_T3", new Vector3(0f, WallH, 0.4f), 0.72f, 4.8f, 9.8f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T3_Chairs", new Vector3(0f, 3.28f, -1.6f), new Vector3(0f, 0.45f, 1.5f), 5.0f, 82f, 9.5f, lightingRoot, castShadows: true);
+
+        CreateSolidBox("LivingRug", new Vector3(0f, 0.008f, -0.7f), new Vector3(4.2f, 0.016f, 3.0f), matRug, root, true);
+
+        GameObject coffeeTable = LoadOrFallbackModel("CoffeeTable", "CoffeeTable",
+            new Vector3(0f, 0f, -0.7f), Quaternion.identity, new Vector3(1.50f, 0.42f, 0.85f),
+            matWalnut, root, boxCollider: true);
+        PlaceFlushOnSurface(coffeeTable, 0.016f);
+
+        Material matBeige1 = GetOrMakeMat("Mat_Chair_Beige_1", "Boucle", new Color(0.824f, 0.737f, 0.600f), 0.18f, 0f, new Vector2(2f, 2f), 0.38f);
+        Material matBlue1 = GetOrMakeMat("Mat_Chair_Blue_1", "Boucle", new Color(0.129f, 0.227f, 0.361f), 0.20f, 0f, new Vector2(2f, 2f), 0.38f);
+        Material matBeige2 = GetOrMakeMat("Mat_Chair_Beige_2", "Boucle", new Color(0.824f, 0.737f, 0.600f), 0.18f, 0f, new Vector2(2f, 2f), 0.38f);
+        Material matBlue2 = GetOrMakeMat("Mat_Chair_Blue_2", "Boucle", new Color(0.129f, 0.227f, 0.361f), 0.20f, 0f, new Vector2(2f, 2f), 0.38f);
+
+        PlaceChair("Chair_Beige_1", new Vector3(-1.95f, 0f, 2.45f), 180f, matBeige1, root);
+        PlaceChair("Chair_Blue_1",  new Vector3(-0.65f, 0f, 2.45f), 180f, matBlue1, root);
+        PlaceChair("Chair_Beige_2", new Vector3( 0.65f, 0f, 2.45f), 180f, matBeige2, root);
+        PlaceChair("Chair_Blue_2",  new Vector3( 1.95f, 0f, 2.45f), 180f, matBlue2, root);
+
+        PlaceWallArt("ArtCanvas_1", new Vector3(-4.10f, 1.72f, 0.2f), Vector3.right, Vector3.up, 1.45f, 1.05f, "ArtCanvas_1", root, matWalnut);
+        PlaceSignEasel("Sign_T3_Instructions", new Vector3(2.25f, 0f, 0.05f), new Vector3(0f, 1.35f, -3.1f),
+            "Sign_T3_Task", signageRoot, matWalnut, matBronze);
+    }
+
+    static void PopulateStandaloneT4(Transform root, Transform signageRoot, Transform lightingRoot,
+        Material matWalnut, Material matOak, Material matBrass, Material matBronze, Material matEmit)
+    {
+        AddPendantLight("Pendant_T4", new Vector3(0.2f, WallH, 0.0f), 0.72f, 5.0f, 9.8f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_T4_DeskRight", new Vector3(0.0f, 3.25f, -0.35f), new Vector3(1.9f, 0.70f, 0.0f), 5.0f, 72f, 8.2f, lightingRoot, castShadows: true);
+
+        GameObject desk = LoadOrFallbackModel("StudyDesk", "StudyDesk",
+            new Vector3(1.9f, 0f, 0.0f), Quaternion.Euler(0f, -90f, 0f),
+            new Vector3(1.85f, 0.75f, 0.82f), matWalnut, root, boxCollider: true);
+        float topY = GetTopY(desk);
+
+        Material matMonitorBody = GetOrMakeMat("Mat_MonitorBody", null, new Color(0.15f, 0.16f, 0.17f), 0.55f, 0.65f, Vector2.one, 0f);
+        GameObject monitor = LoadOrFallbackModel("Desk_Monitor", "DeskMonitor",
+            new Vector3(2.12f, topY, 0.35f), Quaternion.Euler(0f, -90f, 0f),
+            new Vector3(0.61f, 0.46f, 0.17f), matMonitorBody, root, boxCollider: false);
+        PlaceFlushOnSurface(monitor, topY);
+        AddMonitorScreenGlow(monitor);
+
+        Material matNotebook = GetOrMakeMat("Mat_DeskNotebook", null, new Color(0.24f, 0.34f, 0.42f), 0.22f, 0f, Vector2.one, 0f);
+        PlaceFlushOnSurface(LoadOrFallbackModel("Desk_Notebook", "OpenNotebook",
+            new Vector3(1.70f, topY, 0.40f), Quaternion.Euler(0f, -78f, 0f),
+            new Vector3(0.34f, 0.026f, 0.24f), matNotebook, root, boxCollider: false), topY);
+
+        Material matMug = GetOrMakeMat("Mat_DeskMug", "Ceramic_Glaze", new Color(0.92f, 0.88f, 0.81f), 0.76f, 0f, Vector2.one, 0.20f, imperfectionScale: 0.15f);
+        PlaceFlushOnSurface(LoadOrFallbackModel("Desk_Mug", "DeskMug",
+            new Vector3(1.72f, topY, 0.84f), Quaternion.Euler(0f, -35f, 0f),
+            new Vector3(0.119f, 0.095f, 0.084f), matMug, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
+
+        Material matDeskChair = GetOrMakeMat("Mat_DeskChair", "Boucle", new Color(0.32f, 0.30f, 0.28f), 0.28f, 0f, new Vector2(2f, 2f), 0.35f);
+        PlaceChair("Desk_Chair", new Vector3(0.85f, 0f, 0.60f), 115f, matDeskChair, root);
+
+        Material matBooksA = GetOrMakeMat("Mat_Books_A", null, new Color(0.60f, 0.45f, 0.34f), 0.22f, 0f, Vector2.one, 0f);
+        Material matBooksB = GetOrMakeMat("Mat_Books_B", null, new Color(0.28f, 0.38f, 0.44f), 0.22f, 0f, Vector2.one, 0f);
+        for (int s = 0; s < 2; s++)
+        {
+            float sy = 1.62f + s * 0.46f;
+            CreateSolidBox($"WallShelf_T4_{s + 1}", new Vector3(3.80f, sy, 0.0f), new Vector3(0.28f, 0.04f, 1.95f), matWalnut, root, true);
+            float shelfTop = sy + 0.02f;
+            PlaceFlushOnSurface(LoadOrFallbackModel($"BookStack_T4_{s + 1}", "BookStack",
+                new Vector3(3.80f, shelfTop, s == 0 ? -0.45f : 0.42f),
+                Quaternion.Euler(0f, s == 0 ? -85f : -95f, 0f),
+                new Vector3(0.26f, 0.18f, 0.22f), s == 0 ? matBooksA : matBooksB, root, boxCollider: false), shelfTop);
+        }
+
+        PlaceSignEasel("Sign_T4_Instructions", new Vector3(1.4f, 0f, -2.15f), new Vector3(-1.6f, 1.35f, 0.0f),
+            "Sign_T4_Task", signageRoot, matOak, matBronze);
+    }
+
+    static void BuildSolidWallX(string name, float x0, float x1, float z, Material mat, Transform parent)
+    {
+        CreateSolidBox(name, new Vector3((x0 + x1) * 0.5f, WallH * 0.5f, z), new Vector3(x1 - x0, WallH, WallT), mat, parent, true);
+    }
+
+    static void AddBaseboardX(string name, float z, float x0, float x1, Material mat, Transform parent)
+    {
+        CreateBeveledWorldBox(name, new Vector3((x0 + x1) * 0.5f, 0.055f, z), new Vector3(x1 - x0, 0.11f, 0.032f), mat, parent, false, 0.006f, 0.9f);
+    }
+
+    static void AddSingleRoomCrownCoves(string id, float x0, float x1, float z0, float z1, Transform trimParent, Material matTrim)
+    {
+        float y = WallH - 0.032f, h = 0.064f, d = 0.052f;
+        float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
+        float w = x1 - x0, len = z1 - z0;
+        Transform group = NewGroup("CeilingCrownCoves", trimParent);
+        CreateBeveledWorldBox($"Crown_{id}_N", new Vector3(cx, y, z1 - d * 0.5f), new Vector3(w, h, d), matTrim, group, false, 0.008f, 0.9f);
+        CreateBeveledWorldBox($"Crown_{id}_S", new Vector3(cx, y, z0 + d * 0.5f), new Vector3(w, h, d), matTrim, group, false, 0.008f, 0.9f);
+        CreateBeveledWorldBox($"Crown_{id}_W", new Vector3(x0 + d * 0.5f, y, cz), new Vector3(d, h, len), matTrim, group, false, 0.008f, 0.9f);
+        CreateBeveledWorldBox($"Crown_{id}_E", new Vector3(x1 - d * 0.5f, y, cz), new Vector3(d, h, len), matTrim, group, false, 0.008f, 0.9f);
+    }
+
+    static void BuildSingleRoomLandscape(Transform envRoot, Mesh meadowMesh, Material matGrass, Material matBark, Material matFoliage)
+    {
+        GameObject terrain = new GameObject("MeadowTerrain");
+        terrain.transform.SetParent(envRoot, false);
+        terrain.AddComponent<MeshFilter>().sharedMesh = meadowMesh;
+        var mr = terrain.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = matGrass;
+        mr.scaleInLightmap = 0.04f;
+        terrain.AddComponent<MeshCollider>().sharedMesh = meadowMesh;
+        GameObjectUtility.SetStaticEditorFlags(terrain, StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+
+        Transform forest = NewGroup("PerimeterTrees", envRoot);
+        Vector2[] treeCoords =
+        {
+            new Vector2(-10.5f, 11.5f), new Vector2(-3.2f, 13.8f), new Vector2(4.2f, 13.2f), new Vector2(11.0f, 11.0f),
+            new Vector2(-13.2f, 3.2f),  new Vector2(-12.5f, -5.0f),
+            new Vector2(13.0f, 3.6f),   new Vector2(12.2f, -4.8f),
+            new Vector2(-9.8f, -12.0f), new Vector2(-2.5f, -13.6f), new Vector2(3.6f, -13.0f), new Vector2(10.2f, -11.8f),
+        };
+        for (int i = 0; i < treeCoords.Length; i++)
+        {
+            Vector2 tc = treeCoords[i];
+            float y = SampleSingleRoomMeadowHeight(tc.x, tc.y);
+            float scale = 0.92f + ((i * 37) % 45) * 0.01f;
+            float yaw = (i * 53f) % 360f;
+            PlaceTree($"Tree_{i + 1:00}", new Vector3(tc.x, y, tc.y), scale, yaw, forest, matBark, matFoliage);
+        }
+    }
+
+    static float SampleSingleRoomMeadowHeight(float x, float z)
+    {
+        float dx = Mathf.Max(0f, Mathf.Abs(x) - 8.5f);
+        float dz = Mathf.Max(0f, Mathf.Abs(z) - 8.5f);
+        float dist = Mathf.Sqrt(dx * dx + dz * dz);
+        float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(dist / 22.0f));
+        float hills = 3.2f * (Mathf.Sin(x * 0.055f + 0.4f) * 0.5f + 0.5f)
+                    + 2.8f * (Mathf.Cos(z * 0.048f - 0.7f) * 0.5f + 0.5f)
+                    + 2.6f * Mathf.PerlinNoise(x * 0.035f + 13.7f, z * 0.035f + 29.1f);
+        return -0.05f + blend * hills;
+    }
+
+    static Mesh BuildSingleRoomMeadowMesh(float width, float depth, int segs)
+    {
+        int vertsPerSide = segs + 1;
+        Vector3[] verts = new Vector3[vertsPerSide * vertsPerSide];
+        Vector2[] uvs = new Vector2[verts.Length];
+        int[] tris = new int[segs * segs * 6];
+        for (int z = 0; z < vertsPerSide; z++)
+        {
+            float vz = (z / (float)segs - 0.5f) * depth;
+            for (int x = 0; x < vertsPerSide; x++)
+            {
+                float vx = (x / (float)segs - 0.5f) * width;
+                int idx = z * vertsPerSide + x;
+                verts[idx] = new Vector3(vx, SampleSingleRoomMeadowHeight(vx, vz), vz);
+                uvs[idx] = new Vector2(x / (float)segs, z / (float)segs);
+            }
+        }
+        int ti = 0;
+        for (int z = 0; z < segs; z++)
+        {
+            for (int x = 0; x < segs; x++)
+            {
+                int i0 = z * vertsPerSide + x;
+                int i1 = i0 + 1;
+                int i2 = i0 + vertsPerSide;
+                int i3 = i2 + 1;
+                tris[ti++] = i0; tris[ti++] = i2; tris[ti++] = i1;
+                tris[ti++] = i1; tris[ti++] = i2; tris[ti++] = i3;
+            }
+        }
+        Mesh m = new Mesh { name = "MeadowTerrain_SingleRoom" };
+        m.vertices = verts;
+        m.uv = uvs;
+        m.triangles = tris;
+        m.RecalculateNormals();
+        m.RecalculateTangents();
+        m.RecalculateBounds();
+        Unwrapping.GenerateSecondaryUVSet(m);
+        return m;
+    }
+
+    static void BuildSingleRoomExteriorGrounding(Transform envRoot, float hx, float hz,
+        Material matGravel, Material matCurb, Material matShrubLeaves, Material matGrassTuft, Material matBoulder)
+    {
+        Transform apronGroup = NewGroup("ExteriorGravelApron", envRoot);
+        const float topY = -0.02f, slabH = 0.06f, curbW = 0.14f, curbH = 0.06f;
+        float slabCY = topY - slabH * 0.5f, curbCY = topY + curbH * 0.5f;
+        float ax = hx + 1.64f, az = hz + 1.64f;
+        float wx = hx + 0.24f, wz = hz + 0.24f;
+
+        void AddApron(string name, float x0, float x1, float z0, float z1)
+        {
+            var go = CreateSolidBox(name, new Vector3((x0 + x1) * 0.5f, slabCY, (z0 + z1) * 0.5f),
+                new Vector3(x1 - x0, slabH, z1 - z0), matGravel, apronGroup, false);
+            go.GetComponent<MeshRenderer>().scaleInLightmap = 0.30f;
+        }
+        void AddCurb(string name, float x0, float x1, float z0, float z1)
+        {
+            CreateSolidBox(name, new Vector3((x0 + x1) * 0.5f, curbCY, (z0 + z1) * 0.5f),
+                new Vector3(x1 - x0, curbH, z1 - z0), matCurb, apronGroup, false);
+        }
+
+        AddApron("Apron_N", -ax, ax, wz, az);
+        AddApron("Apron_S", -ax, ax, -az, -wz);
+        AddApron("Apron_W", -ax, -wx, -wz, wz);
+        AddApron("Apron_E", wx, ax, -wz, wz);
+
+        AddCurb("Curb_N", -ax, ax, az - curbW, az);
+        AddCurb("Curb_S", -ax, ax, -az, -az + curbW);
+        AddCurb("Curb_W", -ax, -ax + curbW, -az + curbW, az - curbW);
+        AddCurb("Curb_E", ax - curbW, ax, -az + curbW, az - curbW);
+
+        Transform floraGroup = NewGroup("ExteriorFlora", envRoot);
+        if (ModelExists("GardenShrub"))
+        {
+            PlaceStaticGardenProp("GardenShrub_NW", "GardenShrub", new Vector3(-hx * 0.72f, topY, hz + 1.15f), 0.96f, 40f, matShrubLeaves, floraGroup);
+            PlaceStaticGardenProp("GardenShrub_NE", "GardenShrub", new Vector3( hx * 0.72f, topY, hz + 1.15f), 1.04f, 165f, matShrubLeaves, floraGroup);
+            PlaceStaticGardenProp("GardenShrub_SW", "GardenShrub", new Vector3(-hx * 0.72f, topY, -hz - 1.15f), 0.92f, 220f, matShrubLeaves, floraGroup);
+            PlaceStaticGardenProp("GardenShrub_SE", "GardenShrub", new Vector3( hx * 0.72f, topY, -hz - 1.15f), 1.00f, 310f, matShrubLeaves, floraGroup);
+            PlaceStaticGardenProp("GardenShrub_E",  "GardenShrub", new Vector3( hx + 1.15f, topY,  hz * 0.55f), 0.95f, 88f, matShrubLeaves, floraGroup);
+            PlaceStaticGardenProp("GardenShrub_W",  "GardenShrub", new Vector3(-hx - 1.15f, topY, -hz * 0.55f), 0.95f, 250f, matShrubLeaves, floraGroup);
+        }
+        if (ModelExists("MeadowTuft"))
+        {
+            PlaceStaticGardenProp("MeadowTuft_N", "MeadowTuft", new Vector3(0.4f, topY, hz + 1.25f), 1.05f, 35f, matGrassTuft, floraGroup);
+            PlaceStaticGardenProp("MeadowTuft_S", "MeadowTuft", new Vector3(-0.6f, topY, -hz - 1.25f), 1.00f, 130f, matGrassTuft, floraGroup);
+            PlaceStaticGardenProp("MeadowTuft_E", "MeadowTuft", new Vector3(hx + 1.20f, topY, -0.8f), 1.02f, 210f, matGrassTuft, floraGroup);
+            PlaceStaticGardenProp("MeadowTuft_W", "MeadowTuft", new Vector3(-hx - 1.20f, topY, 0.9f), 1.04f, 300f, matGrassTuft, floraGroup);
+        }
+        if (ModelExists("GardenBoulder"))
+        {
+            PlaceStaticGardenProp("GardenBoulder_NE", "GardenBoulder", new Vector3(hx * 0.45f, topY, hz + 1.15f), 0.78f, 65f, matBoulder, floraGroup);
+            PlaceStaticGardenProp("GardenBoulder_SW", "GardenBoulder", new Vector3(-hx * 0.45f, topY, -hz - 1.15f), 0.72f, 195f, matBoulder, floraGroup);
+            PlaceStaticGardenProp("GardenBoulder_E",  "GardenBoulder", new Vector3(hx + 1.15f, topY, 0.6f), 0.74f, 110f, matBoulder, floraGroup);
+        }
+    }
+
+    static void BuildSingleRoomAtmosphereFX(Transform envRoot, string id)
+    {
+        Transform fxRoot = NewGroup("AtmosphereFX", envRoot);
+        Material dustMat = GetOrMakeParticleMat("Mat_FX_DustMote", "DustMote_Sprite", new Color(1.0f, 0.92f, 0.72f, 0.36f), additive: true);
+        Material shaftMat = GetOrMakeParticleMat("Mat_FX_Sunbeam", "LightShaft_Sprite", new Color(1.0f, 0.91f, 0.73f, 0.048f), additive: true);
+        CreateDustMoteSystem($"FX_DustMotes_{id}", new Vector3(0f, 1.95f, 0f), new Vector3(2.8f, 2.2f, 2.2f), 45, dustMat, fxRoot);
+        Vector3 sunRayDir = Quaternion.Euler(46f, -36f, 0f) * Vector3.forward;
+        CreateSunbeamShaft($"Sunbeam_{id}", new Vector3(0f, WallH + 0.12f, 0f), sunRayDir, 2.35f, 4.1f, shaftMat, NewGroup("FX_Sunbeams", fxRoot));
+    }
+
+    static void BuildSingleRoomLightProbes(float hx, float hz, Transform lightingRoot)
+    {
+        GameObject go = new GameObject("StudyLightProbeGroup");
+        go.transform.SetParent(lightingRoot, false);
+        var lpg = go.AddComponent<LightProbeGroup>();
+        var pts = new List<Vector3>(80);
+        float[] heights = { 0.22f, 0.90f, 1.75f, 2.95f };
+        float px = hx - 0.65f, pz = hz - 0.65f;
+        for (int ix = 0; ix < 4; ix++)
+        for (int iz = 0; iz < 4; iz++)
+        {
+            float x = Mathf.Lerp(-px, px, ix / 3f);
+            float z = Mathf.Lerp(-pz, pz, iz / 3f);
+            foreach (float y in heights)
+                pts.Add(new Vector3(x, y, z));
+        }
+        foreach (float y in new[] { 0.9f, 2.6f })
+        {
+            pts.Add(new Vector3(0f, y, hz + 2.5f));
+            pts.Add(new Vector3(0f, y, -hz - 2.5f));
+            pts.Add(new Vector3(hx + 2.5f, y, 0f));
+            pts.Add(new Vector3(-hx - 2.5f, y, 0f));
+        }
+        lpg.probePositions = pts.ToArray();
+    }
+
+    static void CleanStaleShadowmasks(string scenePath)
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(scenePath) ?? "Assets/Scenes", Path.GetFileNameWithoutExtension(scenePath));
+        if (!Directory.Exists(folder)) return;
+        foreach (string file in Directory.GetFiles(folder, "*_shadowmask.png"))
+        {
+            string assetPath = file.Replace('\\', '/');
+            AssetDatabase.DeleteAsset(assetPath);
+        }
+    }
+
+    static void RegisterAllScenesInBuildSettings()
+    {
+        var studyPaths = StudyScenes.Select(s => s.ScenePath).ToList();
+        var others = EditorBuildSettings.scenes.Where(s => !studyPaths.Contains(s.path)).ToList();
+        var list = studyPaths.Select(p => new EditorBuildSettingsScene(p, true)).ToList();
+        list.AddRange(others);
+        EditorBuildSettings.scenes = list.ToArray();
+    }
+
+    static void RenderSingleRoomQA(SceneSpec spec, string outputDir)
+    {
+        Directory.CreateDirectory(outputDir);
+        const int width = 1280, height = 720;
+
+        GameObject camGo = new GameObject("__QA_Camera");
+        camGo.hideFlags = HideFlags.HideAndDontSave;
+        Camera cam = camGo.AddComponent<Camera>();
+        cam.nearClipPlane = 0.05f;
+        cam.farClipPlane = 200f;
+        cam.allowHDR = true;
+        var uacd = camGo.AddComponent<UniversalAdditionalCameraData>();
+        uacd.renderPostProcessing = true;
+        uacd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+
+        var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        rt.antiAliasing = 1;
+        rt.Create();
+        var tex = new Texture2D(width, height, TextureFormat.RGB24, false, false);
+        cam.targetTexture = rt;
+
+#if UNITY_6000_6_OR_NEWER
+        var qaParticles = Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude);
+#else
+        var qaParticles = Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
+#endif
+        foreach (var ps in qaParticles)
+        {
+            ps.Clear(true);
+            ps.Simulate(3.5f, true, true);
+        }
+
+        bool prevAsync = ShaderUtil.allowAsyncCompilation;
+        ShaderUtil.allowAsyncCompilation = false;
+        try
+        {
+            camGo.transform.position = spec.QaCamPos;
+            camGo.transform.rotation = Quaternion.LookRotation((spec.QaCamTarget - spec.QaCamPos).normalized, Vector3.up);
+            cam.fieldOfView = spec.QaFov;
+            // Warm up shaders + first frame
+            cam.Render();
+            cam.Render();
+
+            RenderTexture prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+            tex.Apply(false, false);
+            RenderTexture.active = prev;
+
+            string filePath = Path.Combine(outputDir, spec.QaFileName);
+            File.WriteAllBytes(filePath, tex.EncodeToPNG());
+            Debug.Log("[StudySceneBuilder] Saved QA shot: " + filePath);
+        }
+        finally
+        {
+            ShaderUtil.allowAsyncCompilation = prevAsync;
+            cam.targetTexture = null;
+            rt.Release();
+            Object.DestroyImmediate(rt);
+            Object.DestroyImmediate(tex);
+            Object.DestroyImmediate(camGo);
+        }
+    }
+
     static void BuildSceneInternal(bool savePristine)
+    {
+        BuildAllScenesInternal(savePristine, qaOutputDir: null);
+    }
+
+    // Legacy combined pavilion builder retained below for reference only.
+    static void BuildCombinedPavilionLegacy(bool savePristine)
     {
         EnsureFolder("Assets/Scenes");
         EnsureFolder(StudyRoot);
@@ -1480,6 +2289,8 @@ public static class StudySceneBuilder
         vol.isGlobal = true;
         vol.priority = 1f;
         vol.profile = ppProfile;
+        if (volGo.GetComponent<StudyURP17GTAO>() == null)
+            volGo.AddComponent<StudyURP17GTAO>();
     }
 
     static void ConfigureURPLight(Light light, bool usePipelineBias, int shadowResTier)
@@ -1680,7 +2491,7 @@ public static class StudySceneBuilder
         lpg.probePositions = pts.ToArray();
     }
 
-    static void BakeGlobalIllumination()
+    static void BakeGlobalIllumination(int lightmapMaxSize = 2048)
     {
         const string lsPath = SettingsDir + "/StudyLightingSettings.lighting";
         LightingSettings ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(lsPath);
@@ -1701,7 +2512,7 @@ public static class StudySceneBuilder
         ls.aoExponentIndirect = 0.65f;
         ls.aoExponentDirect = 0.14f;
         ls.lightmapResolution = 22f;
-        ls.lightmapMaxSize = 2048;
+        ls.lightmapMaxSize = lightmapMaxSize;
         ls.lightmapPadding = 4;
         ls.directSampleCount = 28;
         ls.indirectSampleCount = 128;
@@ -1796,6 +2607,14 @@ public static class StudySceneBuilder
                         var fso = new SerializedObject(featObj);
                         var activeProp = fso.FindProperty("m_Active");
                         if (activeProp != null) activeProp.boolValue = true;
+                        // Tune legacy SSAO settings so Unity 6000.4 (Windows) gets crisp contact AO too.
+                        SetBoolProp(fso, "m_Settings.Downsample", false);
+                        SetIntProp(fso, "m_Settings.Source", 1); // DepthNormals
+                        SetFloatProp(fso, "m_Settings.Intensity", 0.78f);
+                        SetFloatProp(fso, "m_Settings.DirectLightingStrength", 0.36f);
+                        SetFloatProp(fso, "m_Settings.Radius", 0.26f);
+                        SetIntProp(fso, "m_Settings.Samples", 2);
+                        SetIntProp(fso, "m_Settings.BlurQuality", 0);
                         fso.ApplyModifiedPropertiesWithoutUndo();
                         EditorUtility.SetDirty(featObj);
                     }
@@ -1862,21 +2681,38 @@ public static class StudySceneBuilder
             AssetDatabase.CreateAsset(profile, PostProcessPath);
         }
 
-#if UNITY_6000_7_OR_NEWER
-        // URP 17.7 ScreenSpaceAmbientOcclusionVolumeOverride (GTAO High — MUST set m_OverrideState=true via SerializedObject)
-        var ssao = EnsureVolumeComponent<ScreenSpaceAmbientOcclusionVolumeOverride>(profile);
-        var ssaoSo = new SerializedObject(ssao);
-        SetVolInt(ssaoSo, "m_Mode", (int)ScreenSpaceAmbientOcclusionMode.GTAO);
-        SetVolInt(ssaoSo, "m_Quality", (int)ScreenSpaceAmbientOcclusionQuality.High);
-        SetVolFloat(ssaoSo, "m_Intensity", 0.85f);
-        SetVolFloat(ssaoSo, "m_Radius", 0.26f);
-        SetVolFloat(ssaoSo, "m_DirectLightingStrength", 0.38f);
-        SetVolFloat(ssaoSo, "m_FalloffDistance", 60f);
-        SetVolInt(ssaoSo, "m_MinimumRadiusInPixels", 24);
-        SetVolBool(ssaoSo, "m_UseComputeShader", false);
-        ssaoSo.ApplyModifiedPropertiesWithoutUndo();
-        EditorUtility.SetDirty(ssao);
-#endif
+        // Keep ScreenSpaceAmbientOcclusionVolumeOverride OUT of the serialized profile asset
+        // so Unity 6000.4 (Windows) never logs "Missing Script". StudyURP17GTAO injects it at runtime on 6000.7+.
+        bool stripped = false;
+        foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(PostProcessPath))
+        {
+            if (sub == null || sub == profile) continue;
+            if (sub.name.IndexOf("ScreenSpaceAmbientOcclusion", StringComparison.OrdinalIgnoreCase) >= 0
+                || sub.GetType().Name.IndexOf("ScreenSpaceAmbientOcclusion", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                AssetDatabase.RemoveObjectFromAsset(sub);
+                Object.DestroyImmediate(sub, true);
+                stripped = true;
+            }
+        }
+        var profSo = new SerializedObject(profile);
+        var compsProp = profSo.FindProperty("components");
+        if (compsProp != null && compsProp.isArray)
+        {
+            for (int i = compsProp.arraySize - 1; i >= 0; i--)
+            {
+                if (compsProp.GetArrayElementAtIndex(i).objectReferenceValue == null)
+                {
+                    compsProp.DeleteArrayElementAtIndex(i);
+                    stripped = true;
+                }
+            }
+        }
+        if (stripped)
+        {
+            profSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(profile);
+        }
 
         // Tonemapping (HDR ACES Filmic)
         var tm = EnsureVolumeComponent<Tonemapping>(profile);
@@ -1963,7 +2799,7 @@ public static class StudySceneBuilder
     // XR Origin & GazeVoice Integration (Reflection-Safe)
     // -------------------------------------------------------------------------
 
-    static void SetupXRRig()
+    static void SetupXRRig(Vector3? spawnPos = null, Vector3? lookTarget = null)
     {
         // XR Interaction Manager
         Type managerType = FindType("UnityEngine.XR.Interaction.Toolkit.XRInteractionManager");
@@ -2021,10 +2857,11 @@ public static class StudySceneBuilder
             }
         }
 
-        // Initial spawn inside W0 facing the practice pedestal
-        var vp0 = StudyDesktopWalk.RoomViewpoints[0];
-        rigGo.transform.position = vp0.Position;
-        Vector3 dir = vp0.LookTarget - (vp0.Position + new Vector3(0f, 1.62f, 0f));
+        // Initial spawn facing the room task
+        Vector3 pos = spawnPos ?? StudyDesktopWalk.RoomViewpoints[0].Position;
+        Vector3 look = lookTarget ?? StudyDesktopWalk.RoomViewpoints[0].LookTarget;
+        rigGo.transform.position = pos;
+        Vector3 dir = look - (pos + new Vector3(0f, 1.62f, 0f));
         float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
         rigGo.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
 
@@ -2039,8 +2876,14 @@ public static class StudySceneBuilder
             uacd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
         }
 
-        if (rigGo.GetComponent<StudyDesktopWalk>() == null)
-            rigGo.AddComponent<StudyDesktopWalk>();
+        StudyDesktopWalk walk = rigGo.GetComponent<StudyDesktopWalk>();
+        if (walk == null) walk = rigGo.AddComponent<StudyDesktopWalk>();
+        if (spawnPos.HasValue && lookTarget.HasValue)
+        {
+            walk.useHomeViewpoint = true;
+            walk.homePosition = pos;
+            walk.homeLookTarget = look;
+        }
     }
 
     static void AttachTeleportArea(GameObject floor)

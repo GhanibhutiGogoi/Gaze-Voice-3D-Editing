@@ -50,6 +50,11 @@ public class StudyDesktopWalk : MonoBehaviour
     public Transform cameraOffset;
     public Transform headCamera;
 
+    [Header("Single-Scene Home Viewpoint")]
+    public bool useHomeViewpoint = false;
+    public Vector3 homePosition = Vector3.zero;
+    public Vector3 homeLookTarget = new Vector3(0f, 1.15f, 3.0f);
+
     private bool _desktopInitialized;
     private float _yaw;
     private float _pitch;
@@ -140,15 +145,25 @@ public class StudyDesktopWalk : MonoBehaviour
             return;
 
         Viewpoint vp = RoomViewpoints[index];
-        Vector3 eyePos = vp.Position + new Vector3(0f, eyeHeight, 0f);
-        Vector3 dir = (vp.LookTarget - eyePos).normalized;
+        TeleportToPose(vp.Position, vp.LookTarget, instant);
+    }
+
+    public void TeleportToHome(bool instant = false)
+    {
+        TeleportToPose(homePosition, homeLookTarget, instant);
+    }
+
+    private void TeleportToPose(Vector3 targetPos, Vector3 lookTarget, bool instant)
+    {
+        Vector3 eyePos = targetPos + new Vector3(0f, eyeHeight, 0f);
+        Vector3 dir = (lookTarget - eyePos).normalized;
         float targetYaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
         float targetPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg, minPitch, maxPitch);
 
         if (instant || teleportDuration <= 0.001f)
         {
             _isTeleporting = false;
-            transform.position = vp.Position;
+            transform.position = targetPos;
             _yaw = targetYaw;
             _pitch = targetPitch;
             ApplyOrientation();
@@ -158,7 +173,7 @@ public class StudyDesktopWalk : MonoBehaviour
         _isTeleporting = true;
         _teleportElapsed = 0f;
         _teleportStartPos = transform.position;
-        _teleportEndPos = vp.Position;
+        _teleportEndPos = targetPos;
         _teleportStartYaw = _yaw;
         _teleportEndYaw = targetYaw;
         _teleportStartPitch = _pitch;
@@ -223,12 +238,26 @@ public class StudyDesktopWalk : MonoBehaviour
         if (kb == null)
             return;
 
+        if (useHomeViewpoint)
+        {
+            if (kb.rKey.wasPressedThisFrame || kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame)
+                TeleportToHome();
+            return;
+        }
+
         if (kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame) TeleportToRoom(0);
         else if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) TeleportToRoom(1);
         else if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) TeleportToRoom(2);
         else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) TeleportToRoom(3);
         else if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) TeleportToRoom(4);
 #elif ENABLE_LEGACY_INPUT_MANAGER
+        if (useHomeViewpoint)
+        {
+            if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0))
+                TeleportToHome();
+            return;
+        }
+
         if (Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0)) TeleportToRoom(0);
         else if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) TeleportToRoom(1);
         else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) TeleportToRoom(2);
