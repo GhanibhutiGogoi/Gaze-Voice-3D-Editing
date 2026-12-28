@@ -680,6 +680,31 @@ class ManifestReconcileTest(unittest.TestCase):
             # Second run is a no-op.
             self.assertFalse(reconcile_project_manifest(project, editor))
 
+    def test_downgrades_newer_project_version_only_when_editor_is_older(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "Study"
+            (project / "Packages").mkdir(parents=True)
+            (project / "ProjectSettings").mkdir(parents=True)
+            (project / "Packages" / "manifest.json").write_text(json.dumps({"dependencies": {}}), encoding="utf-8")
+            ver_file = project / "ProjectSettings" / "ProjectVersion.txt"
+            ver_file.write_text(
+                "m_EditorVersion: 6000.7.1f1\n"
+                "m_EditorVersionWithRevision: 6000.7.1f1 (d6f3d73be958)\n",
+                encoding="utf-8",
+            )
+
+            older_editor = UnityEditor("6000.4.5f1", root / "6000.4.5f1" / "Unity.app")
+            self.assertTrue(reconcile_project_manifest(project, older_editor))
+            self.assertEqual(ver_file.read_text(encoding="utf-8"), "m_EditorVersion: 6000.4.5f1\n")
+            self.assertFalse(reconcile_project_manifest(project, older_editor))
+
+            newer_editor = UnityEditor("6000.7.1f1", root / "6000.7.1f1" / "Unity.app")
+            self.assertFalse(reconcile_project_manifest(project, newer_editor))
+            self.assertEqual(ver_file.read_text(encoding="utf-8"), "m_EditorVersion: 6000.4.5f1\n")
+
 
 if __name__ == "__main__":
     unittest.main()

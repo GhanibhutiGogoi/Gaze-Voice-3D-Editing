@@ -192,64 +192,67 @@ def _editor_resources_dir(editor: UnityEditor) -> Path:
 
 
 def reconcile_project_manifest(project: Path, editor: UnityEditor) -> bool:
-    """Drop newer-editor built-in modules and downgrade packages newer than `editor`'s manifest.
+    """Drop newer-editor built-in modules, downgrade newer packages, and align ProjectVersion.txt.
 
-    Returns True when Packages/manifest.json was modified (and stale packages-lock.json removed).
+    Returns True when Packages/manifest.json or ProjectSettings/ProjectVersion.txt was modified.
     """
     project = Path(project)
+    changed = False
+    manifest_changed = False
     manifest_path = project / "Packages" / "manifest.json"
-    if not manifest_path.is_file():
-        return False
     res_dir = _editor_resources_dir(editor)
     editor_manifest_path = res_dir / "PackageManager" / "Editor" / "manifest.json"
     builtin_root = res_dir / "PackageManager" / "BuiltInPackages"
-    if not editor_manifest_path.is_file() and not builtin_root.is_dir():
-        return False
 
-    try:
-        project_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    deps = project_manifest.get("dependencies")
-    if not isinstance(deps, dict):
-        return False
-
-    editor_pkgs: dict = {}
-    if editor_manifest_path.is_file():
+    if manifest_path.is_file() and (editor_manifest_path.is_file() or builtin_root.is_dir()):
         try:
-            loaded = json.loads(editor_manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("packages"), dict):
-                editor_pkgs = loaded["packages"]
+            project_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            editor_pkgs = {}
+            project_manifest = None
+        deps = project_manifest.get("dependencies") if isinstance(project_manifest, dict) else None
+        if isinstance(deps, dict):
+            editor_pkgs: dict = {}
+            if editor_manifest_path.is_file():
+                try:
+                    loaded = json.loads(editor_manifest_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict) and isinstance(loaded.get("packages"), dict):
+                        editor_pkgs = loaded["packages"]
+                except (OSError, ValueError):
+                    editor_pkgs = {}
 
-    builtin_dirs: set[str] = set()
-    if builtin_root.is_dir():
-        try:
-            builtin_dirs = {p.name for p in builtin_root.iterdir() if p.is_dir()}
-        except OSError:
-            builtin_dirs = set()
+            builtin_dirs: set[str] = set()
+            if builtin_root.is_dir():
+                try:
+                    builtin_dirs = {p.name for p in builtin_root.iterdir() if p.is_dir()}
+                except OSError:
+                    builtin_dirs = set()
 
-    changed = False
-    for pkg, ver in list(deps.items()):
-        if pkg.startswith("com.unity.modules.") and builtin_dirs and pkg not in builtin_dirs:
-            del deps[pkg]
-            changed = True
-        elif pkg in editor_pkgs and isinstance(ver, str):
-            meta = editor_pkgs[pkg]
-            ed_ver = meta.get("version") if isinstance(meta, dict) else None
-            if isinstance(ed_ver, str):
-                p_ver = _parse_semver(ver)
-                e_ver = _parse_semver(ed_ver)
-                if p_ver is not None and e_ver is not None and p_ver > e_ver:
-                    deps[pkg] = ed_ver
-                    changed = True
+            for pkg, ver in list(deps.items()):
+                if pkg.startswith("com.unity.modules.") and builtin_dirs and pkg not in builtin_dirs:
+                    del deps[pkg]
+                    manifest_changed = True
+                elif pkg in editor_pkgs and isinstance(ver, str):
+                    meta = editor_pkgs[pkg]
+                    ed_ver = meta.get("version") if isinstance(meta, dict) else None
+                    if isinstance(ed_ver, str):
+                        p_ver = _parse_semver(ver)
+                        e_ver = _parse_semver(ed_ver)
+                        if p_ver is not None and e_ver is not None and p_ver > e_ver:
+                            deps[pkg] = ed_ver
+                            manifest_changed = True
 
-    if not changed:
-        return False
-    manifest_path.write_text(json.dumps(project_manifest, indent=2) + "\n", encoding="utf-8")
-    (project / "Packages" / "packages-lock.json").unlink(missing_ok=True)
-    return True
+            if manifest_changed:
+                manifest_path.write_text(json.dumps(project_manifest, indent=2) + "\n", encoding="utf-8")
+                (project / "Packages" / "packages-lock.json").unlink(missing_ok=True)
+                changed = True
+
+    proj_ver = project_version(project)
+    if proj_ver and _sort_key(proj_ver) > _sort_key(editor.version):
+        version_file = project / "ProjectSettings" / "ProjectVersion.txt"
+        version_file.write_text(f"m_EditorVersion: {editor.version}\n", encoding="utf-8")
+        changed = True
+
+    return changed
 
 
 def template_folders(hub_config: Path | None, editor: UnityEditor) -> list[Path]:
