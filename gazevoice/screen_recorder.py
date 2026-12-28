@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -38,7 +38,7 @@ _STARTUP_CHECK_SECONDS = 0.25
 def _iso_ts(ts: float | None) -> str:
     if ts is None:
         return ""
-    return datetime.fromtimestamp(ts).astimezone().isoformat(timespec="milliseconds")
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=float(ts))).astimezone().isoformat(timespec="milliseconds")
 
 
 @dataclass(frozen=True)

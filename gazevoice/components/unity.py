@@ -179,10 +179,82 @@ def next_project_path(parent: Path, name: str = PROJECT_NAME) -> Path:
         number += 1
 
 
+def _parse_semver(version: str) -> tuple[int, ...] | None:
+    parts = version.strip().split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _editor_resources_dir(editor: UnityEditor) -> Path:
+    return (editor.app / "Contents" / "Resources" if editor.app.name == "Unity.app"
+            else editor.binary.parent / "Data" / "Resources")
+
+
+def reconcile_project_manifest(project: Path, editor: UnityEditor) -> bool:
+    """Drop newer-editor built-in modules and downgrade packages newer than `editor`'s manifest.
+
+    Returns True when Packages/manifest.json was modified (and stale packages-lock.json removed).
+    """
+    project = Path(project)
+    manifest_path = project / "Packages" / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    res_dir = _editor_resources_dir(editor)
+    editor_manifest_path = res_dir / "PackageManager" / "Editor" / "manifest.json"
+    builtin_root = res_dir / "PackageManager" / "BuiltInPackages"
+    if not editor_manifest_path.is_file() and not builtin_root.is_dir():
+        return False
+
+    try:
+        project_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    deps = project_manifest.get("dependencies")
+    if not isinstance(deps, dict):
+        return False
+
+    editor_pkgs: dict = {}
+    if editor_manifest_path.is_file():
+        try:
+            loaded = json.loads(editor_manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("packages"), dict):
+                editor_pkgs = loaded["packages"]
+        except (OSError, ValueError):
+            editor_pkgs = {}
+
+    builtin_dirs: set[str] = set()
+    if builtin_root.is_dir():
+        try:
+            builtin_dirs = {p.name for p in builtin_root.iterdir() if p.is_dir()}
+        except OSError:
+            builtin_dirs = set()
+
+    changed = False
+    for pkg, ver in list(deps.items()):
+        if pkg.startswith("com.unity.modules.") and builtin_dirs and pkg not in builtin_dirs:
+            del deps[pkg]
+            changed = True
+        elif pkg in editor_pkgs and isinstance(ver, str):
+            meta = editor_pkgs[pkg]
+            ed_ver = meta.get("version") if isinstance(meta, dict) else None
+            if isinstance(ed_ver, str):
+                p_ver = _parse_semver(ver)
+                e_ver = _parse_semver(ed_ver)
+                if p_ver is not None and e_ver is not None and p_ver > e_ver:
+                    deps[pkg] = ed_ver
+                    changed = True
+
+    if not changed:
+        return False
+    manifest_path.write_text(json.dumps(project_manifest, indent=2) + "\n", encoding="utf-8")
+    (project / "Packages" / "packages-lock.json").unlink(missing_ok=True)
+    return True
+
+
 def template_folders(hub_config: Path | None, editor: UnityEditor) -> list[Path]:
     """Where project templates are: the ones Unity Hub downloaded, then the ones that came with the editor."""
-    built_in = (editor.app / "Contents" / "Resources" if editor.app.name == "Unity.app"
-                else editor.binary.parent / "Data" / "Resources")
+    built_in = _editor_resources_dir(editor)
     return [*([hub_config / "Templates"] if hub_config else []), built_in / "PackageManager" / "ProjectTemplates"]
 
 
@@ -308,6 +380,9 @@ class _UnityUnit(Component):
             job.log(f"{project.name} is already open in Unity.")
             return
         _ensure_study_scene_setup(project)
+        if self._is_bundled_study(project) and editor.version != project_version(project):
+            if reconcile_project_manifest(project, editor):
+                job.log(f"Adjusted {project.name} package versions for Unity {editor.version}.")
         job.log(f"Opening {project.name} in Unity {editor.version}…")
         if is_windows():
             try:

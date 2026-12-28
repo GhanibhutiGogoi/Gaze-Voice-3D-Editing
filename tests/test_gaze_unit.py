@@ -305,7 +305,7 @@ class GazeCase(unittest.TestCase):
         self.clock.now += seconds
         self.blender.watch()
 
-    def install(self, importable=True, model=True):
+    def install(self, importable=True, model=True, appearance_model=True):
         self.py.parent.mkdir(parents=True)
         self.py.write_text("")
         self.t.runner.add([str(self.py), "-c", "import mediapipe"], returncode=0 if importable else 1)
@@ -313,6 +313,10 @@ class GazeCase(unittest.TestCase):
             self.t.paths.gaze_model_file.parent.mkdir(parents=True, exist_ok=True)
             with open(self.t.paths.gaze_model_file, "wb") as handle:
                 handle.truncate(MODEL_SIZE)
+        if appearance_model:
+            self.t.paths.gaze_appearance_model_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.t.paths.gaze_appearance_model_file, "wb") as handle:
+                handle.truncate(APPEARANCE_MODEL_SIZE)
 
     def calibrate(self, calibration=None):
         self.t.paths.gaze_calibration.parent.mkdir(parents=True, exist_ok=True)
@@ -405,6 +409,14 @@ class GazeUnitTest(GazeCase):
         self.assertIn("alibrat", state.summary)
         self.assertFalse(state.offers("install"))  # nothing is left to install
         self.assertEqual(state.detail("Using"), "MacBook Air Camera (auto)")
+
+    def test_missing_appearance_model_offers_upgrade_action(self):
+        self.install(appearance_model=False)
+        state = self.gaze.check()
+        self.assertEqual(state.health, Health.INSTALLED)
+        self.assertTrue(state.offers("install"))
+        upgrade = next(a for a in state.actions if a.id == "install")
+        self.assertIn("MGazeNet", upgrade.label)
 
     def test_a_calibration_from_another_version_says_to_calibrate_again(self):
         self.install()

@@ -418,16 +418,19 @@ class Gaze(Component):
                                             "Plug in a webcam and pick a camera in Routing.", details)
         auto = not self.settings.camera_device
         details.insert(0, ("Using", f"{picked[1]} (auto)" if auto else picked[1]))
-        details.append(("Engine", "MGazeNet + MediaPipe" if self._appearance_model_there()
+        has_appearance = self._appearance_model_there()
+        details.append(("Engine", "MGazeNet + MediaPipe" if has_appearance
                         else "MediaPipe landmarks (reinstall gaze for MGazeNet)"))
+        upgrade_action = (() if has_appearance
+                          else (ActionSpec("install", "Upgrade to MGazeNet", confirm=INSTALL_CONFIRM),))
         calibration = load_calibration(self.paths.gaze_calibration)
         if calibration is None:
             if self.paths.gaze_calibration.is_file():
                 return self.state(Health.INSTALLED, "Your saved calibration is out of date. Calibrate gaze again.", details,
-                                  [self._calibrate_action()])
+                                  [self._calibrate_action(), *upgrade_action])
             return self.state(Health.INSTALLED, "Gaze is installed. Calibration comes next: it learns how your eyes "
-                                                "map to your screen.", details, [self._calibrate_action()])
-        actions = [self._calibrate_action(again=True), ActionSpec("test", "Test", confirm=TEST_CONFIRM)]
+                                                "map to your screen.", details, [self._calibrate_action(), *upgrade_action])
+        actions = [self._calibrate_action(again=True), ActionSpec("test", "Test", confirm=TEST_CONFIRM), *upgrade_action]
         check = calibration.get("check")
         median, p90 = (_percent(check.get(key)) for key in ("median", "p90")) if isinstance(check, dict) else (None, None)
         if median and p90:

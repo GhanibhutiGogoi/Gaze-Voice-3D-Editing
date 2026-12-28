@@ -244,12 +244,41 @@ def parse_agy_stream_json(text: str) -> tuple[str | None, str | None, list[str],
     return reply, conversation_id, tools, error
 
 
+_AGY_USAGE_PCT = re.compile(r"(?P<pct>\d{1,3})%")
+
+
 def parse_agy_login_status(text: str) -> tuple[str | None, str | None]:
     """Parse `agy login --status` output -> (account, method)."""
     match = _AGY_LOGIN.search(text)
     if not match:
         return None, None
     return match.group("account"), match.group("method")
+
+
+def parse_agy_usage_status(text: str) -> tuple[bool, str | None]:
+    """Parse `agy usage` output (used by agy 1.5.25+) -> (signed_in, quota_summary)."""
+    if not text or not text.strip():
+        return False, None
+    lower = text.lower()
+    if any(tok in lower for tok in ("not signed in", "not logged in", "sign in required", "unauthenticated", "error:")):
+        return False, None
+    gemini_weekly = None
+    any_quota = None
+    for line in text.splitlines():
+        ll = line.lower()
+        if "limit remaining" not in ll and "gemini models" not in ll:
+            continue
+        m = _AGY_USAGE_PCT.search(line)
+        if not m:
+            continue
+        pct = m.group("pct")
+        if "gemini models" in ll and "weekly" in ll and gemini_weekly is None:
+            gemini_weekly = f"Gemini {pct}% weekly"
+        elif any_quota is None:
+            any_quota = f"{pct}% remaining"
+    if gemini_weekly or any_quota:
+        return True, gemini_weekly or any_quota
+    return False, None
 
 
 def codex_exec_argv(prompt: str, extra: Sequence[str] = ()) -> list[str]:
@@ -498,6 +527,25 @@ class GeminiCLI(_Brain):
                 details.append(("Account", account))
             summary = f"Logged in · {method}" if method else "Logged in · Antigravity"
             return self.state(Health.READY, summary, details, self.brain_actions())
+        if not status.ok and any(tok in combined.lower() for tok in ("unexpected argument", "unknown command", "unknown subcommand")):
+            usage = self.probe(["agy", "usage"], timeout=15)
+            u_text = f"{usage.stdout}\n{usage.stderr}"
+            signed_in, quota = parse_agy_usage_status(u_text)
+            if usage.ok and signed_in:
+                if quota:
+                    details.append(("Quota", quota))
+                return self.state(Health.READY, "Logged in · Antigravity", details, self.brain_actions())
+            if "could not verify" in u_text.lower() or "eof" in u_text.lower():
+                return self.state(
+                    Health.INSTALLED,
+                    "Couldn't verify Antigravity login right now. Click Refresh to retry, or run `agy` in Terminal.",
+                    details,
+                )
+            return self.state(
+                Health.INSTALLED,
+                "Not logged in. Open Antigravity or run `agy` in Terminal to sign in with Google.",
+                details,
+            )
         if "could not verify" in combined.lower():
             return self.state(
                 Health.INSTALLED,

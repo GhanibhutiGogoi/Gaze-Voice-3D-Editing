@@ -17,6 +17,7 @@ from gazevoice.components.unity import (
     parse_unity_version,
     project_problem,
     project_version,
+    reconcile_project_manifest,
 )
 from gazevoice.jobs import JobError
 from gazevoice.runner import CommandResult, FakeRunner
@@ -630,6 +631,54 @@ class VRProjectTest(unittest.TestCase):
         use = next(step for step in steps if "project" in step)
         self.assertIn("use the project at", use)
         self.assertIn("GazeVoice VR", use)
+
+
+class ManifestReconcileTest(unittest.TestCase):
+    def test_drops_missing_modules_downgrades_newer_packages_and_removes_lock(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "Study"
+            pkgs = project / "Packages"
+            pkgs.mkdir(parents=True)
+            manifest = pkgs / "manifest.json"
+            lock = pkgs / "packages-lock.json"
+            manifest.write_text(json.dumps({
+                "dependencies": {
+                    "com.unity.inputsystem": "6.7.0",
+                    "com.unity.render-pipelines.universal": "17.7.0",
+                    "com.unity.modules.physics": "1.0.0",
+                    "com.unity.modules.localizationruntime": "1.0.0",
+                    "com.unity.2d.sprite": "1.0.0",
+                }
+            }), encoding="utf-8")
+            lock.write_text("{}", encoding="utf-8")
+
+            app = root / "6000.4.5f1" / "Unity.app"
+            res = app / "Contents" / "Resources" / "PackageManager"
+            (res / "Editor").mkdir(parents=True)
+            (res / "BuiltInPackages" / "com.unity.modules.physics").mkdir(parents=True)
+            (res / "Editor" / "manifest.json").write_text(json.dumps({
+                "packages": {
+                    "com.unity.inputsystem": {"version": "1.19.0"},
+                    "com.unity.render-pipelines.universal": {"version": "17.4.0"},
+                    "com.unity.2d.sprite": {"version": "1.0.0"},
+                }
+            }), encoding="utf-8")
+
+            editor = UnityEditor("6000.4.5f1", app)
+            self.assertTrue(reconcile_project_manifest(project, editor))
+            self.assertFalse(lock.exists())
+            updated = json.loads(manifest.read_text(encoding="utf-8"))["dependencies"]
+            self.assertEqual(updated, {
+                "com.unity.inputsystem": "1.19.0",
+                "com.unity.render-pipelines.universal": "17.4.0",
+                "com.unity.modules.physics": "1.0.0",
+                "com.unity.2d.sprite": "1.0.0",
+            })
+            # Second run is a no-op.
+            self.assertFalse(reconcile_project_manifest(project, editor))
 
 
 if __name__ == "__main__":

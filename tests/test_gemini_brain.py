@@ -190,17 +190,39 @@ class AgyComponentTest(unittest.TestCase):
         self.assertEqual(state.health, Health.INSTALLED)
         self.assertIn("agy login", state.summary)
 
+    def test_usage_fallback_when_login_subcommand_removed(self):
+        self.t.runner.add(
+            ["agy", "login", "--status"],
+            returncode=2,
+            stderr='Error: unexpected argument "login".\n',
+        )
+        self.t.runner.add(
+            ["agy", "usage"],
+            returncode=0,
+            stdout="Gemini Models\tWeekly Limit Remaining\t89%\t2027-01-03T02:46:24Z\n",
+        )
+        state = GeminiCLI(self.t.ctx).check()
+        self.assertEqual(state.health, Health.READY)
+        self.assertEqual(state.summary, "Logged in · Antigravity")
+        self.assertIn(("Quota", "Gemini 89% weekly"), state.details)
+
+        self.t.ctx.probes.clear()
+        self.t.runner.add(["agy", "usage"], returncode=1, stderr="Not signed in.\n")
+        state = GeminiCLI(self.t.ctx).check()
+        self.assertEqual(state.health, Health.INSTALLED)
+        self.assertIn("Not logged in", state.summary)
+
 
 class GeminiSessionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.prompt = Path(self.tmp.name) / "editor.md"
         self.prompt.write_text("You are a Unity editor.\n", encoding="utf-8")
 
-    def tearDown(self):
-        self.tmp.cleanup()
-
     def test_persistent_multi_turn_warmup_mcp_and_api_key_stripping(self):
+        import re
+
         seen_tools: list[str] = []
         session = GeminiSession(
             Path(self.tmp.name) / "ws",
@@ -213,7 +235,6 @@ class GeminiSessionTest(unittest.TestCase):
         )
         self.addCleanup(session.close)
         session.start(warmup="warmup")
-        first_pid = session.proc.pid
         self.assertTrue(session.alive)
         self.assertEqual(session.conversation_id, "agy-conv-1")
         self.assertEqual(session.init, {"model": "gemini-helium-low", "provider": "Antigravity"})
@@ -222,12 +243,14 @@ class GeminiSessionTest(unittest.TestCase):
         self.assertFalse(t1.is_error)
         self.assertEqual(seen_tools, ["run_csharp"])
         self.assertEqual(t1.tools, ["run_csharp"])
-        self.assertIn(f"pid={first_pid}", t1.text)
+        m = re.search(r"pid=(\d+)", t1.text)
+        self.assertIsNotNone(m)
+        worker_pid = m.group(1)
         self.assertIn("a=True|t=True|mp=''|tools=True", t1.text)
 
         t2 = session.send("second")
         self.assertFalse(t2.is_error)
-        self.assertIn(f"pid={first_pid}", t2.text)  # same warm process reused
+        self.assertIn(f"pid={worker_pid}", t2.text)  # same warm process reused
         self.assertIn("reply:second|", t2.text)
 
     def test_delta_fallback_and_error_result(self):
@@ -266,14 +289,20 @@ class AgyPlatformAndWiringTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             agy_dir = Path(home) / ".gemini" / "bin"
             agy_dir.mkdir(parents=True)
-            agy_bin = agy_dir / "agy"
+            is_win = sys.platform == "win32"
+            agy_bin = agy_dir / ("agy.exe" if is_win else "agy")
             agy_bin.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
             agy_bin.chmod(0o755)
-            with mock.patch("gazevoice.platforms.is_windows", return_value=False), \
+            with mock.patch("gazevoice.platforms.is_windows", return_value=is_win), \
                  mock.patch("gazevoice.platforms.Path.home", return_value=Path(home)), \
+                 mock.patch("gazevoice.platforms.app_data", return_value=Path(home) / "AppData" / "Local"), \
                  mock.patch.dict(os.environ, {"PATH": "/nonexistent"}, clear=False):
-                self.assertEqual(find_executable("agy"), str(agy_bin))
-                self.assertEqual(command_argv(["agy", "--version"]), [str(agy_bin), "--version"])
+                found = find_executable("agy")
+                self.assertIsNotNone(found)
+                self.assertEqual(found.lower() if is_win else found, str(agy_bin).lower() if is_win else str(agy_bin))
+                resolved = command_argv(["agy", "--version"])
+                self.assertEqual(resolved[0].lower() if is_win else resolved[0], str(agy_bin).lower() if is_win else str(agy_bin))
+                self.assertEqual(resolved[1:], ["--version"])
 
     def test_settings_migration_and_brain_order(self):
         self.assertIn("gemini", BUILTIN_SOURCES)

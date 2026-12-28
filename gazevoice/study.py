@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -467,7 +467,7 @@ def condition_for_mode(app_mode: str) -> str:
 def _iso_ts(ts: float | None) -> str:
     if ts is None:
         return ""
-    return datetime.fromtimestamp(ts).astimezone().isoformat(timespec="milliseconds")
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=float(ts))).astimezone().isoformat(timespec="milliseconds")
 
 
 def _atomic_write(path: Path, text: str) -> None:
