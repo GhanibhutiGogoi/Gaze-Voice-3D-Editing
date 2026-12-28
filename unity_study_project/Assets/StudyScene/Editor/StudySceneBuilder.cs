@@ -1862,6 +1862,7 @@ public static class StudySceneBuilder
             AssetDatabase.CreateAsset(profile, PostProcessPath);
         }
 
+#if UNITY_6000_7_OR_NEWER
         // URP 17.7 ScreenSpaceAmbientOcclusionVolumeOverride (GTAO High — MUST set m_OverrideState=true via SerializedObject)
         var ssao = EnsureVolumeComponent<ScreenSpaceAmbientOcclusionVolumeOverride>(profile);
         var ssaoSo = new SerializedObject(ssao);
@@ -1875,6 +1876,7 @@ public static class StudySceneBuilder
         SetVolBool(ssaoSo, "m_UseComputeShader", false);
         ssaoSo.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(ssao);
+#endif
 
         // Tonemapping (HDR ACES Filmic)
         var tm = EnsureVolumeComponent<Tonemapping>(profile);

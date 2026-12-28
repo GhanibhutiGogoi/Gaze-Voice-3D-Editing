@@ -1,7 +1,9 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
+#if UNITY_6000_7_OR_NEWER
 using Unity.Scripting.LifecycleManagement;
+#endif
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -16,7 +18,11 @@ sealed partial class ReadmeEditor : Editor
     const string k_SceneTemplateDialogTypeName = "SceneTemplateDialog";
     const int k_MaxCenteringAttempts = 30;
 
+#if UNITY_6000_7_OR_NEWER
     [OnCodeLoaded]
+#else
+    [InitializeOnLoadMethod]
+#endif
     static void OnCodeLoaded()
     {
         EditorApplication.delayCall += () =>
