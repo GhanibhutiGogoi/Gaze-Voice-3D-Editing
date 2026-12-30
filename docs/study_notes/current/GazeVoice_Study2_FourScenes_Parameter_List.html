@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GazeVoice Study 2 — Current Parameter List</title>
+<style>
+  @page { size: A4; margin: 13mm 13mm 14mm; }
+  body { font-family: Arial, "Helvetica Neue", sans-serif; font-size: 8.6pt; line-height: 1.24; color: #17202a; }
+  h1 { font-size: 18pt; line-height: 1.2; margin: 0 0 3mm; color: #153b5e; }
+  h2 { font-size: 12pt; margin: 3.2mm 0 1.3mm; padding-bottom: 0.8mm; border-bottom: 1.2px solid #48789e; color: #153b5e; page-break-after: avoid; }
+  p { margin: 1mm 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 1.3mm 0 2.2mm; font-size: 8pt; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  th { background: #e8f0f6; color: #153b5e; text-align: left; font-weight: 700; }
+  th, td { border: 0.6px solid #9cabb7; padding: 1.3mm 1.5mm; vertical-align: top; overflow-wrap: anywhere; }
+  th:first-child, td:first-child { width: 31%; }
+  code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 7.8pt; color: #173e60; overflow-wrap: anywhere; }
+  .meta { color: #3e4c59; }
+  .note { background: #eef4f8; border-left: 3px solid #48789e; padding: 2mm 2.5mm; margin: 2.5mm 0; }
+  ol { margin: 1.5mm 0; padding-left: 6mm; }
+  li { margin: 1mm 0; }
+</style>
+</head>
+<body>
+<h1>GazeVoice Study 2 — Current Parameter List</h1>
+<p class="meta"><strong>Version:</strong> 1.0 &nbsp; <strong>Date:</strong> 2026-12-30</p>
+<p><strong>Design:</strong> 24 participants planned; 12 in 2D desktop and 12 in 3D VR. Condition is between-subject. Each participant completes four standalone scenes, with one task per scene. Task is within-subject. This gives 96 task trials if all 24 participants complete all four scenes.</p>
+<p class="note">This list supersedes the room-based measurement documents for the current four-scene study. Code-recorded fields below are requirements to implement or verify; their presence in the latest build has not yet been checked.</p>
+
+<h2>1. Task and scene identifiers</h2>
+<table><thead><tr><th>Scene</th><th>Task</th><th>Spatial demand</th></tr></thead><tbody>
+<tr><td>T1</td><td>Resize an object</td><td>Object/property edit</td></tr>
+<tr><td>T2</td><td>Recolor an object</td><td>Object/property edit</td></tr>
+<tr><td>T3</td><td>Move an object</td><td>Depth-dependent placement</td></tr>
+<tr><td>T4</td><td>Add a prop</td><td>Depth-dependent layout and placement</td></tr>
+</tbody></table>
+
+<h2>2. Parameters recorded directly by the code system</h2>
+<p>Record a trial identifier on every related event so trial, command, and scene-state logs can be joined without using participant names.</p>
+<table><thead><tr><th>Parameter / field</th><th>Definition or value</th></tr></thead><tbody>
+<tr><td><code>participant_id</code></td><td>Coded participant identifier, not the participant's name</td></tr>
+<tr><td><code>condition</code></td><td><code>2D</code> or <code>3D</code>; each participant has only one condition</td></tr>
+<tr><td><code>scene_id</code></td><td>Current standalone scene identifier</td></tr>
+<tr><td><code>task_id</code></td><td><code>T1</code>, <code>T2</code>, <code>T3</code>, or <code>T4</code></td></tr>
+<tr><td><code>task_order</code></td><td>Presentation position of this task for this participant</td></tr>
+<tr><td><code>trial_index</code></td><td>Unique trial index within the study session</td></tr>
+<tr><td><code>app_version</code>, <code>scene_version</code>, <code>device_id</code></td><td>Versions and equipment needed to reproduce the trial</td></tr>
+<tr><td><code>task_start_timestamp</code></td><td>Time when the task becomes active after its instruction</td></tr>
+<tr><td><code>task_end_timestamp</code></td><td>Time when validation succeeds, the task times out, or the task stops</td></tr>
+<tr><td><code>completion_time_s</code></td><td><code>task_end_timestamp - task_start_timestamp</code>, excluding any predefined paused interval</td></tr>
+<tr><td><code>task_status</code></td><td><code>completed</code>, <code>timeout</code>, <code>stopped</code>, <code>withdrawn</code>, or <code>technical_failure</code></td></tr>
+<tr><td><code>command_id</code>, <code>command_timestamp</code></td><td>Unique identifier and timestamp for every issued command</td></tr>
+<tr><td><code>command_transcript</code></td><td>Recognized command text used by the system</td></tr>
+<tr><td><code>command_count</code></td><td>Number of participant commands in the trial</td></tr>
+<tr><td><code>retry_count</code></td><td>Number of repeated attempts after an unsuccessful attempt</td></tr>
+<tr><td><code>undo_count</code></td><td>Number of undo actions</td></tr>
+<tr><td><code>stop_count</code></td><td>Number of stop/cancel actions</td></tr>
+<tr><td><code>action_timestamp</code></td><td>Time of each scene-changing action</td></tr>
+<tr><td><code>action_target_object_id</code></td><td>Object selected or changed by the system</td></tr>
+<tr><td><code>action_property</code></td><td>Property changed, such as scale, color, position, or object addition</td></tr>
+<tr><td><code>old_value</code>, <code>new_value</code></td><td>Object/property state before and after each action</td></tr>
+<tr><td><code>gaze_target_object_id</code></td><td>Object identified from the gaze selection</td></tr>
+<tr><td><code>gaze_target_coordinates</code></td><td>Recorded gaze/target coordinates where available</td></tr>
+<tr><td><code>gaze_tracking_loss_count</code></td><td>Number of gaze-tracking loss events</td></tr>
+<tr><td><code>targeting_fallback_count</code></td><td>Number of times the system used a fallback targeting method</td></tr>
+<tr><td><code>speech_latency_ms</code></td><td>Time from speech input completion to available transcript</td></tr>
+<tr><td><code>model_latency_ms</code></td><td>Time from model request to model response</td></tr>
+<tr><td><code>execution_latency_ms</code></td><td>Time from parsed command to completed scene action</td></tr>
+<tr><td><code>total_system_latency_ms</code></td><td>End-to-end waiting time for each command</td></tr>
+<tr><td><code>final_object_states</code></td><td>Final position, rotation, scale, color, and added-object states needed for validation</td></tr>
+<tr><td><code>automatic_goal_results</code></td><td>Result of each deterministic task-goal validator, where implemented</td></tr>
+<tr><td><code>technical_error_events</code></td><td>Timestamped crashes, disconnections, failed requests, and other system failures</td></tr>
+</tbody></table>
+<p>Use synchronized timestamps across speech, model, gaze, and scene logs. Keep raw event logs as well as the derived trial-level counts.</p>
+
+<h2>3. Parameters requiring code logs plus task validation or observer review</h2>
+<p>A logged edit establishes that an action occurred. These parameters establish whether the action was correct, which may require the task instruction, command transcript, and final scene state.</p>
+<table><thead><tr><th>Parameter</th><th>Definition / calculation</th></tr></thead><tbody>
+<tr><td><code>goal_total</code></td><td>Number of predefined atomic goals for the task</td></tr>
+<tr><td><code>goal_success_count</code></td><td>Number of atomic goals satisfied at task end</td></tr>
+<tr><td><code>goal_accuracy</code></td><td><code>goal_success_count / goal_total</code>; primary performance outcome</td></tr>
+<tr><td><code>task_success</code></td><td><code>1</code> when every required goal is correct and there is no disqualifying unintended change; otherwise <code>0</code></td></tr>
+<tr><td><code>wrong_object_edit_count</code></td><td>Number of edits affecting an object other than the requested or task-specified object</td></tr>
+<tr><td><code>wrong_object_trial</code></td><td><code>1</code> if the trial contains at least one wrong-object edit; otherwise <code>0</code></td></tr>
+<tr><td><code>wrong_object_trial_rate</code></td><td>Number of valid trials with <code>wrong_object_trial = 1</code> divided by valid trials</td></tr>
+<tr><td><code>wrong_attribute_count</code></td><td>Correct object but wrong property, such as color instead of scale</td></tr>
+<tr><td><code>wrong_value_count</code></td><td>Correct object and property but incorrect value, direction, color, size, or placement</td></tr>
+<tr><td><code>unintended_change_count</code></td><td>Changes outside those required by the task</td></tr>
+<tr><td><code>first_attempt_success</code></td><td><code>1</code> if the task is completed correctly before any repeated attempt or repair; otherwise <code>0</code></td></tr>
+<tr><td><code>repair_count</code></td><td>Number of actions taken to correct an error or unintended effect</td></tr>
+<tr><td><code>researcher_assistance_count</code></td><td>Number of hints, rescues, manual corrections, or other interventions</td></tr>
+<tr><td><code>protocol_deviation</code></td><td>Any departure from the approved procedure, with a short reason</td></tr>
+<tr><td><code>exclusion_flag</code> and <code>exclusion_reason</code></td><td>Predefined data-quality exclusion and its reason, such as system outage or interrupted trial</td></tr>
+</tbody></table>
+<p>Freeze task-specific goal checklists, final-state tolerances, repair definitions, and exclusion rules before data collection. A retry caused solely by technical failure should be distinguished from a repair caused by participant or system error.</p>
+
+<h2>4. Parameters collected through questionnaires, interview, and researcher records</h2>
+<table><thead><tr><th>Parameter</th><th>Collection point</th><th>Number / format</th></tr></thead><tbody>
+<tr><td>Background information</td><td>Before the tasks</td><td>Five items: age, first language, glasses/contact-lens use, VR experience, and 3D editing experience</td></tr>
+<tr><td><code>mental_demand</code></td><td>After every scene</td><td>Raw NASA-TLX rating</td></tr>
+<tr><td><code>physical_demand</code></td><td>After every scene</td><td>Raw NASA-TLX rating</td></tr>
+<tr><td><code>temporal_demand</code></td><td>After every scene</td><td>Raw NASA-TLX rating</td></tr>
+<tr><td><code>perceived_performance</code></td><td>After every scene</td><td>Raw NASA-TLX rating; preserve the official direction when scoring</td></tr>
+<tr><td><code>effort</code></td><td>After every scene</td><td>Raw NASA-TLX rating</td></tr>
+<tr><td><code>frustration</code></td><td>After every scene</td><td>Raw NASA-TLX rating</td></tr>
+<tr><td><code>targeting_confidence</code></td><td>After every scene</td><td>One custom rating</td></tr>
+<tr><td><code>spatial_clarity</code></td><td>After every scene</td><td>One custom rating</td></tr>
+<tr><td><code>sus_01</code> to <code>sus_10</code></td><td>After all scenes</td><td>Ten standard SUS items</td></tr>
+<tr><td><code>sus_score</code></td><td>Derived from final SUS</td><td>Standard SUS scoring, range 0–100</td></tr>
+<tr><td><code>comfort</code></td><td>After all scenes</td><td>One final rating</td></tr>
+<tr><td><code>controllability</code></td><td>After all scenes</td><td>One final rating</td></tr>
+<tr><td><code>improvement_response</code></td><td>After all scenes</td><td>One open response</td></tr>
+<tr><td>Interview responses</td><td>After the final questionnaire</td><td>One interview with four prompts</td></tr>
+<tr><td>Interaction strategies and uncertainty</td><td>Observation notes and interview</td><td>Researcher notes linked to <code>participant_id</code>, <code>task_id</code>, and time</td></tr>
+<tr><td>Repair behavior and feedback comprehension</td><td>Observation notes and interview</td><td>Researcher notes; do not infer these from counts alone</td></tr>
+<tr><td><code>breaks_and_interruptions</code></td><td>During the session</td><td>Researcher session log</td></tr>
+<tr><td><code>withdrawal_status</code></td><td>During or after the session</td><td>Researcher session log</td></tr>
+<tr><td>Consent choices</td><td>Before participation</td><td>Required consent plus separate optional recording/quotation choices</td></tr>
+</tbody></table>
+<p>The questionnaire burden is 50 items in total: 5 background + 32 post-scene + 13 final items. The four interview prompts are separate.</p>
+
+<h2>5. Main outcomes by research question</h2>
+<table><thead><tr><th>Research question</th><th>Main parameters</th></tr></thead><tbody>
+<tr><td>RQ1 — accuracy and efficiency</td><td><code>goal_accuracy</code>, <code>task_success</code>, <code>completion_time_s</code>, <code>command_count</code>, system latencies</td></tr>
+<tr><td>RQ2 — task effects, strategies, errors, and repair</td><td>Task ID, wrong-object/attribute/value errors, <code>repair_count</code>, <code>first_attempt_success</code>, per-scene Raw NASA-TLX, observation and interview notes</td></tr>
+<tr><td>RQ3 — perceived experience</td><td>SUS, six Raw NASA-TLX dimensions, comfort, controllability, targeting confidence, spatial clarity</td></tr>
+<tr><td>RQ4 — immersive VR versus desktop</td><td>Condition differences in the same performance and experience parameters, especially wrong-object errors and the condition-by-task-complexity relationship</td></tr>
+</tbody></table>
+
+<h2>6. Analysis rules to apply consistently</h2>
+<ol>
+<li>Use <strong><code>goal_accuracy</code> as the primary performance outcome</strong>.</li>
+<li>Use <strong><code>completion_time_s</code> among successful trials as a secondary outcome</strong>. Report failed and timed-out trials separately rather than treating them as successful completion times.</li>
+<li>Report counts and rates for wrong-object errors, repairs, retries, undo, stop, researcher assistance, and technical failures.</li>
+<li>Compare 2D and 3D between participants and compare tasks within participants.</li>
+<li>For depth-dependent performance advantage, examine whether the 3D-versus-2D difference is larger for T3–T4 than for T1–T2; report task-level estimates and uncertainty.</li>
+<li>Keep Raw NASA-TLX dimensions separately as well as reporting their unweighted mean if a total workload score is used.</li>
+<li>Preserve trial-level data. Do not replace the four task results with an average across rooms.</li>
+</ol>
+
+<h2>7. Minimum records to retain</h2>
+<ol>
+<li>One trial-level row per participant per task: 96 rows for 24 complete participants.</li>
+<li>One event-level record per command and scene action, linked by <code>participant_id</code> and <code>trial_index</code>.</li>
+<li>One post-scene questionnaire record per participant per task.</li>
+<li>One final questionnaire and interview record per participant.</li>
+<li>One observer/session record documenting assistance, interruptions, technical failures, deviations, and exclusions.</li>
+</ol>
+</body>
+</html>
