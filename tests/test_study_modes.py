@@ -681,14 +681,14 @@ class StudyHttpApiTest(unittest.TestCase):
                 created.append(v)
                 return v
 
-            # Uncalibrated camera in test_2d defaults cleanly in-memory to mouse so 2D gaze works immediately.
+            # test_2d defaults cleanly in-memory to head (Z-axis center gaze) without overwriting disk.
             center, server, thread, port = self._serve(t.ctx, "test_2d", persisted, voice_factory=make_voice)
             try:
                 status, raw, _ = self._req(port, "GET", "/api/state", write_hdr=False)
                 self.assertEqual(status, 200)
                 state = json.loads(raw)
                 self.assertEqual(state["settings"]["gaze_mode"], "on")
-                self.assertEqual(state["settings"]["gaze_source"], "mouse")
+                self.assertEqual(state["settings"]["gaze_source"], "head")
                 self.assertEqual(load_settings(t.paths.settings_file).gaze_source, "camera")
 
                 # Start a Without-Gaze session explicitly via gaze_mode="off".
@@ -972,6 +972,77 @@ class SplitScenesTest(unittest.TestCase):
                     self.assertEqual(calls[-1], {
                         "cmd": "open_scene",
                         "scene": "Assets/Scenes/Study_T3_Chairs.unity",
+                        "reset": True,
+                        "only_if_different": False,
+                    })
+            finally:
+                server.shutdown()
+                server.server_close()
+                center.shutdown()
+        finally:
+            t.cleanup()
+
+    def test_reset_all_and_current_scene_endpoints(self):
+        from gazevoice.server import app as server_app
+
+        t = TempCtx()
+        try:
+            center = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, "unity")], app_mode="test_2d")
+            server = make_server(center, "127.0.0.1", 0)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def post(path, payload, csrf=True):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    headers = {"Content-Type": "application/json"}
+                    if csrf:
+                        headers["X-GazeVoice"] = "1"
+                    conn.request("POST", path, body=json.dumps(payload), headers=headers)
+                    resp = conn.getresponse()
+                    data = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    return resp.status, data
+
+                # CSRF protection on reset_scenes
+                code, _ = post("/api/study/reset_scenes", {}, csrf=False)
+                self.assertEqual(code, 403)
+
+                # Invalid open_task_id rejected
+                code, _ = post("/api/study/reset_scenes", {"open_task_id": "T99"})
+                self.assertEqual(code, 400)
+
+                # Offline Unity returns 503
+                with mock.patch.object(server_app, "port_open", return_value=False):
+                    code, data = post("/api/study/reset_scenes", {})
+                    self.assertEqual(code, 503)
+                    self.assertFalse(data["ok"])
+
+                # Online Unity forwards reset_all_scenes and current scene reset
+                calls = []
+                def fake_bridge(req, port=None, timeout=None):
+                    calls.append(req)
+                    if req["cmd"] == "reset_all_scenes":
+                        return {"ok": True, "reset_count": 5, "scene": req["scene"], "scenes": [req["scene"]], "queued": False}
+                    return {"ok": True, "scene": "Assets/Scenes/Study_T1_Vases.unity", "reset_applied": True, "queued": False}
+
+                with mock.patch.object(server_app, "port_open", return_value=True), \
+                     mock.patch.object(server_app, "bridge_request", side_effect=fake_bridge):
+                    code, data = post("/api/study/reset_scenes", {"open_task_id": "W0"})
+                    self.assertEqual(code, 200)
+                    self.assertTrue(data["ok"])
+                    self.assertEqual(data["reset_count"], 5)
+                    self.assertEqual(calls[-1], {
+                        "cmd": "reset_all_scenes",
+                        "scene": "Assets/Scenes/GazeVoice VR.unity",
+                    })
+
+                    code, data = post("/api/study/scene", {"task_id": "current", "reset": True})
+                    self.assertEqual(code, 200)
+                    self.assertTrue(data["ok"])
+                    self.assertEqual(calls[-1], {
+                        "cmd": "open_scene",
+                        "scene": "",
                         "reset": True,
                         "only_if_different": False,
                     })

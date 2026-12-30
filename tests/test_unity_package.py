@@ -67,6 +67,14 @@ class PackageTest(unittest.TestCase):
         for opening, closing in ("{}", "()", "[]"):
             self.assertEqual(code.count(opening), code.count(closing), opening + closing)
 
+    def test_gaze_script_brackets_balance(self):
+        gaze_path = PACKAGE_DIR / "Editor" / "GazeVoiceGaze.cs"
+        gaze_src = gaze_path.read_text(encoding="utf-8")
+        pattern = r'//[^\n]*|/\*.*?\*/|@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\''
+        gaze_code = re.sub(pattern, " ", gaze_src, flags=re.DOTALL)
+        for opening, closing in ("{}", "()", "[]"):
+            self.assertEqual(gaze_code.count(opening), gaze_code.count(closing), opening + closing)
+
     def test_names_that_clash_in_unity_are_spelled_out(self):
         """System.Diagnostics.Debug, System.Reflection.Assembly and UnityEditor.Compilation.Assembly all clash."""
         source = SOURCE.read_text(encoding="utf-8")

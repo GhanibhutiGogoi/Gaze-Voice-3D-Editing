@@ -78,6 +78,7 @@ from .gaze import (
     ground,
     ground_cast,
     is_clear,
+    is_place_word,
     marker_point,
     area_from,
     mostly_off_screen,
@@ -354,7 +355,8 @@ class VoiceService:
                 "gaze": {
                     "mode": self.gaze_mode,
                     "source": self.gaze_source,
-                    "live": self._gaze is not None and bool(self._gaze.alive),
+                    "live": (self._uses_unity_cast() and self.gaze_mode != "off" and self.host_connected)
+                            or (self._gaze is not None and bool(self._gaze.alive)),
                     "problem": self._gaze_sentence(),
                     "checked": self._gaze_checked,
                     "matched": self._gaze_matched,
@@ -407,6 +409,10 @@ class VoiceService:
             if not (busy or reloading) or time.monotonic() > deadline or run.stop.wait(0.25):
                 return reply
 
+    def _uses_unity_cast(self) -> bool:
+        """Whether Unity continuously casts 3D gaze rays itself (VR headset or 2D Unity Z-axis head gaze)."""
+        return self.vr or (self.host == "unity" and self.gaze_source == "head")
+
     def _camera_on(self) -> bool:
         gaze = self._gaze
         return self.gaze_mode != "off" and self.gaze_source == "camera" and gaze is not None and bool(gaze.alive)
@@ -425,7 +431,7 @@ class VoiceService:
                 self.gaze_mode = "off"
                 self._marker_told, self._marker_shown = _UNKNOWN, False
                 applied = True
-            elif self.vr:
+            elif self._uses_unity_cast():
                 self.gaze_mode = mode
                 applied = True
             elif self.gaze_source == "mouse":
@@ -459,11 +465,11 @@ class VoiceService:
         if self.hands_free:
             if self._muted:
                 return "Listening paused · resume in dashboard"
-            if self.vr:
+            if self._uses_unity_cast():
                 return "Hands-free · just speak · look where you mean" if self.gaze_mode != "off" else "Hands-free · just speak"
             return "Hands-free · just speak · gaze on" if self._camera_on() else "Hands-free · just speak"
         hint = f"Ready · hold {self.key} to talk"
-        if self.vr:
+        if self._uses_unity_cast():
             return f"{hint} · look where you mean" if self.gaze_mode != "off" else hint
         return f"{hint} · gaze on" if self._camera_on() else hint
 
@@ -1167,7 +1173,9 @@ class VoiceService:
         request = {"cmd": "poll", "ack": ack, "boot": boot}
         if self.host == "unity":
             request["gaze_mode"], request["gaze_source"] = self.gaze_mode, self.gaze_source
-            request["gaze_live"] = self.gaze_mode != "off" and self._gaze is not None and bool(self._gaze.alive)
+            request["gaze_live"] = self.gaze_mode != "off" and (
+                self._uses_unity_cast() or (self._gaze is not None and bool(self._gaze.alive))
+            )
             request["vr"] = self.vr
             request["listening"] = self._listening
             request["hands_free"] = self.hands_free
@@ -1464,7 +1472,7 @@ class VoiceService:
         The copy goes in a key that starts with an underscore, so it is never saved or shown, and it is dropped as soon
         as the command is over. Gaze never stops voice: with no copy, the command just has no gaze.
         """
-        if self.vr:
+        if self._uses_unity_cast():
             self._keep_cast(record)
             return
         gaze = self._gaze
@@ -1484,11 +1492,12 @@ class VoiceService:
             print(f"GazeVoice: gaze failed: {exc!r}", file=sys.stderr)
 
     def _keep_cast(self, record: dict) -> None:
-        """In VR, Unity keeps where the eyes (or head) hit the scene for a couple of minutes: copy this clip's part."""
+        """In VR or Unity Z-axis head gaze, Unity keeps what the ray hit for a couple of minutes: copy this clip's part."""
         clip_start = record["_t0"] - PREROLL
         if self.gaze_mode == "off" or not pointing_words(record["words"], clip_start):
             return
-        reply = self._bridge_call({"cmd": "vr_gaze", "t0": clip_start - BEFORE_WORD,
+        cmd = "vr_gaze" if self.vr else "gaze_cast"
+        reply = self._bridge_call({"cmd": cmd, "t0": clip_start - BEFORE_WORD,
                                    "t1": record["_t1"] + TAIL + AFTER_WORD})
         samples = reply.get("samples") if reply and reply.get("ok") else None
         record["_cast"] = samples if isinstance(samples, list) else None
@@ -1938,7 +1947,7 @@ class VoiceService:
         When gaze found nothing because nearly all the readings landed off the screen (a calibration that reads wrong),
         the status line says to calibrate again. The counts for each pointing word go in record["gaze"]["windows"].
         """
-        if self.vr:
+        if self._uses_unity_cast():
             return self._ground_cast(record)
         gaze = self._gaze  # there is none when gaze is off, can't start, or has no camera part yet
         if gaze is None:
@@ -2005,9 +2014,9 @@ class VoiceService:
         return True
 
     def _ground_cast(self, record: dict) -> bool:
-        """VR: what the eyes (or head) rested on while each pointing word was said. See ground_cast.
+        """VR / Unity Z-axis head gaze: what the ray rested on while each pointing word was said. See ground_cast.
 
-        Nothing is asked and no picture is taken: in the headset, only the status line can be seen.
+        Nothing is asked and no picture is taken.
         """
         clip_start = record["_t0"] - PREROLL
         words = pointing_words(record["words"], clip_start)
@@ -2015,18 +2024,35 @@ class VoiceService:
             return True
         samples = record["_cast"]
         try:
-            found = ground_cast(words, samples or []).to_dict()
+            grounding = ground_cast(words, samples or [])
+            if not self.vr:
+                for miss in grounding.misses:
+                    if miss.point is None and is_place_word(miss.word):
+                        reply = self._bridge_call({"cmd": "gaze_ground", "point": [0.5, 0.5]})
+                        pt = reply.get("point") if reply and reply.get("ok") else None
+                        if isinstance(pt, (list, tuple)) and len(pt) == 3 and all(
+                            isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in pt
+                        ):
+                            miss.point = [float(x) for x in pt]
+                            miss.plane = str(reply.get("plane") or "y=0")
+                            grounding.status = "resolved"
+            found = grounding.to_dict()
         except Exception as exc:  # noqa: BLE001 - odd data from the host must not stop voice
             print(f"GazeVoice: gaze failed: {exc!r}", file=sys.stderr)
             found = {"status": "none", "targets": [], "radius": [], "misses": [], "error": repr(exc)}
         eyes = [sample.get("eyes") for sample in samples or [] if isinstance(sample, dict)]
-        found["host"], found["source"] = "unity", "eyes" if eyes and sum(map(bool, eyes)) * 2 > len(eyes) else "head"
+        found["host"] = "unity"
+        found["source"] = (
+            ("eyes" if eyes and sum(map(bool, eyes)) * 2 > len(eyes) else "head")
+            if self.vr
+            else "center"
+        )
         matched = self._matches_selection(found, record["focus"])
         record["gaze"] = {**found, "matched_selection": matched, "asked": False, "pictures_sent": []}
         if self.gaze_mode != "on":
             return True
         if not found["targets"] and not any(miss.get("point") for miss in found.get("misses", [])):
-            record["_gaze_note"] = VR_GAZE_LOST
+            record["_gaze_note"] = VR_GAZE_LOST if self.vr else GAZE_LOST
             return True
         targets, misses = ([{**t, "at": t["at"] - clip_start} for t in found[key]] for key in ("targets", "misses"))
         record["focus"] = {**(record["focus"] or {}), "gaze": {**found, "targets": targets, "misses": misses}}

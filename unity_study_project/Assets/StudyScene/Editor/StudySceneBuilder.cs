@@ -2852,7 +2852,9 @@ public static class StudySceneBuilder
                 SetObjProp(so, "m_CameraFloorOffsetObject", camOffset);
                 SetObjProp(so, "m_Camera", cam);
                 var modeProp = so.FindProperty("m_RequestedTrackingOriginMode");
-                if (modeProp != null) modeProp.intValue = 2; // Floor
+                if (modeProp != null) modeProp.intValue = 1; // Device
+                var yOffProp = so.FindProperty("m_CameraYOffset");
+                if (yOffProp != null) yOffProp.floatValue = 1.62f;
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
         }

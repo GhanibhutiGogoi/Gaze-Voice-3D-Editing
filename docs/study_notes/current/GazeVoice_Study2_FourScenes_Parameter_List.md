@@ -1,10 +1,10 @@
 # GazeVoice Study 2 — Current Parameter List
 
-**Version:** 1.0  
+**Version:** 1.1  
 **Date:** 2026-12-30  
-**Design:** 24 participants planned; 12 in 2D desktop and 12 in 3D VR. Condition is between-subject. Each participant completes four standalone scenes, with one task per scene. Task is within-subject. This gives 96 task trials if all 24 participants complete all four scenes.
+**Design:** 2 × 2 × 4 mixed design — 24 participants planned (12 in 2D Desktop, 12 in 3D VR, between-subject) × 2 interaction modes (Voice Only [`gaze_mode=off`] vs. Voice + Gaze [`gaze_mode=on`], within-subject) × 4 standalone scenes (`T1–T4`) = **192 scored task trials** (plus unscored `W0` warm-ups before each block).
 
-This list supersedes the room-based measurement documents for the current four-scene study. Code-recorded fields below are requirements to implement or verify; their presence in the latest build has not yet been checked.
+This list supersedes the room-based measurement documents for the current four-scene 2 × 2 × 4 study. Code-recorded fields below are requirements to implement or verify against the latest build.
 
 ## 1. Task and scene identifiers
 
@@ -22,7 +22,10 @@ Record a trial identifier on every related event so trial, command, and scene-st
 | Parameter / field | Definition or value |
 |---|---|
 | `participant_id` | Coded participant identifier, not the participant's name |
-| `condition` | `2D` or `3D`; each participant has only one condition |
+| `condition` | `2D` or `3D`; each participant has only one environment group |
+| `gaze_mode` | `off` (Voice Only) or `on` (Voice + Gaze); each participant completes both blocks |
+| `gaze_source` | `head` (Center Z-axis), `mouse`, or `camera` in 2D Desktop; `eyes` or `head` in 3D VR |
+| `block_index`, `block_order` | Block number (`1` or `2`) and counterbalanced mode order (`voice_first` or `gaze_first`) |
 | `scene_id` | Current standalone scene identifier |
 | `task_id` | `T1`, `T2`, `T3`, or `T4` |
 | `task_order` | Presentation position of this task for this participant |
@@ -84,52 +87,56 @@ Freeze task-specific goal checklists, final-state tolerances, repair definitions
 
 | Parameter | Collection point | Number / format |
 |---|---|---|
-| Background information | Before the tasks | Five items: age, first language, glasses/contact-lens use, VR experience, and 3D editing experience |
-| `mental_demand` | After every scene | Raw NASA-TLX rating |
-| `physical_demand` | After every scene | Raw NASA-TLX rating |
-| `temporal_demand` | After every scene | Raw NASA-TLX rating |
-| `perceived_performance` | After every scene | Raw NASA-TLX rating; preserve the official direction when scoring |
-| `effort` | After every scene | Raw NASA-TLX rating |
-| `frustration` | After every scene | Raw NASA-TLX rating |
-| `targeting_confidence` | After every scene | One custom rating |
-| `spatial_clarity` | After every scene | One custom rating |
-| `sus_01` to `sus_10` | After all scenes | Ten standard SUS items |
-| `sus_score` | Derived from final SUS | Standard SUS scoring, range 0–100 |
-| `comfort` | After all scenes | One final rating |
-| `controllability` | After all scenes | One final rating |
-| `improvement_response` | After all scenes | One open response |
-| Interview responses | After the final questionnaire | One interview with four prompts |
-| Interaction strategies and uncertainty | Observation notes and interview | Researcher notes linked to `participant_id`, `task_id`, and time |
+| Background information | Before the tasks (Form 1, once) | Six items: age, first language, glasses/contact-lens use, VR experience, 3D editing experience, and baseline discomfort (`B6`, FMS 0–10) |
+| `mental_demand` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100) |
+| `physical_demand` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100) |
+| `temporal_demand` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100) |
+| `perceived_performance` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100; 0 = perfect, 100 = failure) |
+| `effort` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100) |
+| `frustration` | After every scene in both blocks (Form 2, 8×) | Raw NASA-TLX rating (0–100) |
+| `targeting_confidence` | After every scene in both blocks (Form 2, 8×) | One custom rating (`A1`, 1–7) |
+| `spatial_clarity` | After every scene in both blocks (Form 2, 8×) | One custom rating (`A2`, 1–7) |
+| `fms_post_scene` | After every scene in both blocks (Form 2, 8×) | Safety discomfort check (`F1`, 0–10; pause if ≥ 4 or +3 above `B6`) |
+| `sus_01` to `sus_10` | After each block (Form 3, 2×: Voice Only + Voice + Gaze) | Ten standard SUS items (1–5) |
+| `sus_score` | Derived from each block's SUS | Standard SUS scoring, range 0–100 |
+| `comfort` | After each block (Form 3, 2×) | One rating (`C1`, 1–7) |
+| `controllability` | After each block (Form 3, 2×) | One rating (`C2`, 1–7) |
+| `improvement_response` | After each block (Form 3, 2×) | One open response (`E1`) |
+| Pairwise preference (`P1–P4`) | Once after both blocks (Form 4) | Four direct comparison choices: Voice Only / Voice + Gaze / No Difference |
+| Interview responses (`I1–I5`) | Once after both blocks (Form 4) | One researcher-led interview with five prompts (audio recorded) |
+| Interaction strategies and uncertainty | Observation notes and interview | Researcher notes linked to `participant_id`, `gaze_mode`, `task_id`, and time |
 | Repair behavior and feedback comprehension | Observation notes and interview | Researcher notes; do not infer these from counts alone |
-| `breaks_and_interruptions` | During the session | Researcher session log |
+| `breaks_and_interruptions` | During the session | Researcher session log (including mandatory 3–5 min break between blocks) |
 | `withdrawal_status` | During or after the session | Researcher session log |
 | Consent choices | Before participation | Required consent plus separate optional recording/quotation choices |
 
-The questionnaire burden is 50 items in total: 5 background + 32 post-scene + 13 final items. The four interview prompts are separate.
+The questionnaire burden is 108 items in total: 6 background (Form 1, once) + 72 post-scene (9 items × 8 scenes, Form 2) + 26 post-block (13 items × 2 blocks, Form 3) + 4 pairwise preference items (Form 4). The five interview prompts are separate.
 
 ## 5. Main outcomes by research question
 
 | Research question | Main parameters |
 |---|---|
 | RQ1 — accuracy and efficiency | `goal_accuracy`, `task_success`, `completion_time_s`, `command_count`, system latencies |
+| RQ1 — gaze ablation (Voice Only vs. Voice + Gaze) | Within-subject differences between `gaze_mode=off` and `gaze_mode=on` on `goal_accuracy`, `wrong_object_edit_count`, `completion_time_s`, `repair_count`, `sus_score`, Raw NASA-TLX, and pairwise preference (`P1–P4`) |
 | RQ2 — task effects, strategies, errors, and repair | Task ID, wrong-object/attribute/value errors, `repair_count`, `first_attempt_success`, per-scene Raw NASA-TLX, observation and interview notes |
-| RQ3 — perceived experience | SUS, six Raw NASA-TLX dimensions, comfort, controllability, targeting confidence, spatial clarity |
-| RQ4 — immersive VR versus desktop | Condition differences in the same performance and experience parameters, especially wrong-object errors and the condition-by-task-complexity relationship |
+| RQ3 — perceived experience | SUS (per block), six Raw NASA-TLX dimensions, comfort, controllability, targeting confidence, spatial clarity, FMS (`B6`/`F1`) |
+| RQ4 — immersive VR versus desktop | Between-subject `2D` vs. `3D` differences and Environment × Gaze × Task Complexity interactions across all performance and experience parameters |
 
 ## 6. Analysis rules to apply consistently
 
 1. Use **`goal_accuracy` as the primary performance outcome**.
 2. Use **`completion_time_s` among successful trials as a secondary outcome**. Report failed and timed-out trials separately rather than treating them as successful completion times.
 3. Report counts and rates for wrong-object errors, repairs, retries, undo, stop, researcher assistance, and technical failures.
-4. Compare 2D and 3D between participants and compare tasks within participants.
-5. For depth-dependent performance advantage, examine whether the 3D-versus-2D difference is larger for T3–T4 than for T1–T2; report task-level estimates and uncertainty.
+4. Compare **Voice Only vs. Voice + Gaze** within participants (separately in 2D, in 3D, and pooled), compare **2D vs. 3D** between participants, and compare **tasks (T1–T4)** within participants.
+5. For depth-dependent performance advantage, examine whether the 3D-versus-2D difference (and gaze gain) is larger for T3–T4 than for T1–T2; report task-level estimates and uncertainty.
 6. Keep Raw NASA-TLX dimensions separately as well as reporting their unweighted mean if a total workload score is used.
-7. Preserve trial-level data. Do not replace the four task results with an average across rooms.
+7. Preserve trial-level data and reset every scene from `Assets/Scenes/Pristine/` between blocks and between participants.
 
 ## 7. Minimum records to retain
 
-- One trial-level row per participant per task: 96 rows for 24 complete participants.
-- One event-level record per command and scene action, linked by `participant_id` and `trial_index`.
-- One post-scene questionnaire record per participant per task.
-- One final questionnaire and interview record per participant.
-- One observer/session record documenting assistance, interruptions, technical failures, deviations, and exclusions.
+- One trial-level row per participant per mode block per task: **192 rows** for 24 complete participants (saved as `<PID>_voice` and `<PID>_gaze` plus master CSVs).
+- One event-level record per command and scene action, linked by `participant_id`, `gaze_mode`, and `trial_index`.
+- One post-scene questionnaire record per participant per block per task (8 per participant).
+- Two post-block SUS/experience records per participant (Voice Only + Voice + Gaze).
+- One pairwise comparison and exit-interview record per participant (plus recorded audio).
+- One observer/session record documenting assistance, interruptions, rest breaks, technical failures, deviations, and exclusions.

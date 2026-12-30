@@ -118,10 +118,9 @@ class ControlCenter:
         self._persisted_settings = persisted_settings or ctx.settings
         self._study_gaze_mode: str | None = MODE_SPECS[app_mode]["gaze_mode"]
         self._study_gaze_source: str | None = (
-            "mouse"
+            "head"
             if app_mode == "test_2d"
             and self._persisted_settings.gaze_source == "camera"
-            and not camera_gaze_installed(ctx.paths)
             else None
         )
         self.ctx.settings = apply_mode_settings(
@@ -938,10 +937,13 @@ class _Handler(BaseHTTPRequestHandler):
         return self._error(404, "Not found")
 
     def _open_study_scene(self, task_id: str, *, reset: bool = False, only_if_different: bool = False) -> dict:
-        task = TASK_BY_ID.get(task_id)
-        scene_path = (task or {}).get("scene_path") or ""
-        if not scene_path:
-            raise ValueError(f"Unknown task_id: {task_id}")
+        if task_id == "current":
+            scene_path = ""
+        else:
+            task = TASK_BY_ID.get(task_id)
+            scene_path = (task or {}).get("scene_path") or ""
+            if not scene_path:
+                raise ValueError(f"Unknown task_id: {task_id}")
         if not port_open("127.0.0.1", BRIDGE_PORT):
             return {"ok": False, "offline": True, "error": "Unity isn't connected yet. Open the project in Unity first."}
         try:
@@ -961,21 +963,62 @@ class _Handler(BaseHTTPRequestHandler):
             return {"ok": False, "error": "Unexpected reply from Unity bridge."}
         return reply
 
+    def _reset_all_study_scenes(self, open_task_id: str | None = "W0") -> dict:
+        task = TASK_BY_ID.get(open_task_id or "W0") or TASK_BY_ID.get("W0") or {}
+        scene_path = task.get("scene_path") or ""
+        if not port_open("127.0.0.1", BRIDGE_PORT):
+            return {"ok": False, "offline": True, "error": "Unity isn't connected yet. Open the project in Unity first."}
+        try:
+            reply = bridge_request(
+                {
+                    "cmd": "reset_all_scenes",
+                    "scene": scene_path,
+                },
+                port=BRIDGE_PORT,
+                timeout=25.0,
+            )
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "offline": True, "error": f"Unity didn't answer: {exc}"}
+        if not isinstance(reply, dict):
+            return {"ok": False, "error": "Unexpected reply from Unity bridge."}
+        return reply
+
     def _study_post(self, path: str, body: dict) -> None:
         study = self.center.study
         try:
             if path == "/api/study/scene":
                 task_id = body.get("task_id")
-                if not isinstance(task_id, str) or task_id not in TASK_BY_ID:
-                    return self._error(400, "Send {\"task_id\": \"W0\"|\"T1\"|\"T2\"|\"T3\"|\"T4\"}")
+                if not isinstance(task_id, str) or (task_id != "current" and task_id not in TASK_BY_ID):
+                    return self._error(400, "Send {\"task_id\": \"W0\"|\"T1\"|\"T2\"|\"T3\"|\"T4\"|\"current\"}")
                 reset = bool(body.get("reset", False))
                 only_if_different = bool(body.get("only_if_different", False))
                 reply = self._open_study_scene(task_id, reset=reset, only_if_different=only_if_different)
-                scene_path = TASK_BY_ID[task_id]["scene_path"]
+                scene_path = TASK_BY_ID[task_id]["scene_path"] if task_id in TASK_BY_ID else reply.get("scene", "")
                 if not reply.get("ok"):
                     status = 503 if reply.get("offline") else 400
                     return self._json(status, {"ok": False, "task_id": task_id, "scene_path": scene_path, **reply})
+                if reset and body.get("reset_voice", False):
+                    try:
+                        self.center.voice_call("reset_conversation")
+                    except Exception:  # noqa: BLE001 - voice may be off
+                        pass
                 return self._json(200, {"ok": True, "task_id": task_id, "scene_path": scene_path, **reply})
+            if path == "/api/study/reset_scenes":
+                open_task_id = body.get("open_task_id") or "W0"
+                if not isinstance(open_task_id, str) or open_task_id not in TASK_BY_ID:
+                    return self._error(400, "open_task_id must be one of W0, T1, T2, T3, T4")
+                reply = self._reset_all_study_scenes(open_task_id)
+                if not reply.get("ok"):
+                    status = 503 if reply.get("offline") else 400
+                    return self._json(status, {"ok": False, "open_task_id": open_task_id, **reply})
+                voice_reset = False
+                if body.get("reset_voice", True):
+                    try:
+                        self.center.voice_call("reset_conversation")
+                        voice_reset = True
+                    except Exception:  # noqa: BLE001 - voice may be off
+                        pass
+                return self._json(200, {"ok": True, "open_task_id": open_task_id, "voice_reset": voice_reset, **reply})
             if path == "/api/study/session":
                 action = body.get("action")
                 if action == "end":

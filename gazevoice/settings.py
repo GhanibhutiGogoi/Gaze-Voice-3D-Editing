@@ -17,7 +17,7 @@ API_THINKING = tuple(dict.fromkeys(value for values in THINKING.values() for val
 STT_ENGINES = ("parakeet", "whisper")
 STT_LANGUAGES = ("auto", "en", "zh")  # bilingual EN+中文 by default
 GAZE_MODES = ("off", "shadow", "on")  # shadow = watch and record where you looked, but change nothing
-GAZE_SOURCES = ("camera", "mouse")  # the mouse stands in for the camera: no calibration, nearly exact
+GAZE_SOURCES = ("camera", "mouse", "head")  # mouse = pointer, head = Unity camera Z-axis center gaze
 # Unity VR is Unity with the person in a headset: Unity plays the scene to it, and a controller talks and points.
 VOICE_HOSTS = ("blender", "unity", "unity_vr")
 # Claude Code models by full name; "default" leaves the choice to Claude Code.

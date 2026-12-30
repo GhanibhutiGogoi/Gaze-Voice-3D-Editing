@@ -334,6 +334,8 @@ def _describe_gaze(focus: dict) -> str:
         footer.append(f"gaze is accurate to about {round(gaze['radius'][0] * 100)}% of the viewport")
     if gaze.get("source") == "head":
         footer.append("VR gaze from where the head points (no eye tracking), so it is rough")
+    elif gaze.get("source") == "center":
+        footer.append("Unity camera Z-axis center gaze (reticle at viewport center)")
     elif gaze.get("source") == "eyes":
         footer.append("VR gaze from the headset's eye tracking")
     if focus.get("selected") is not None:  # None means Blender couldn't say, which is not the same as nothing

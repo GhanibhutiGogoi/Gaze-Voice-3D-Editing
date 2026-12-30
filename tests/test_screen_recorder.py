@@ -17,6 +17,7 @@ from gazevoice.screen_recorder import (
     _graceful_stop_process,
     build_capture_argv,
     build_compress_argv,
+    build_window_pipe_argv,
     compress_video,
     select_macos_screen_index,
 )
@@ -182,6 +183,85 @@ class ScreenRecorderArgvTest(unittest.TestCase):
             self.assertNotIn("-video_size", spawned[1])
             self.assertEqual(spawned[1][spawned[1].index("-i") + 1], "desktop")
             recorder.shutdown()
+
+    def test_build_window_pipe_argv_with_and_without_audio(self):
+        cfg = CompressionConfig(audio="none")
+        argv = build_window_pipe_argv(
+            "ffmpeg.exe", r"C:\logs\T1_raw.mp4", width=1196, height=720, config=cfg,
+        )
+        self.assertEqual(argv[argv.index("-f") + 1], "rawvideo")
+        self.assertEqual(argv[argv.index("-pix_fmt") + 1], "bgr0")
+        self.assertEqual(argv[argv.index("-video_size") + 1], "1196x720")
+        self.assertEqual(argv[argv.index("-use_wallclock_as_timestamps") + 1], "1")
+        self.assertEqual(argv[argv.index("-i") + 1], "pipe:0")
+        self.assertEqual(argv[argv.index("-fps_mode") + 1], "cfr")
+        self.assertIn("-an", argv)
+        self.assertNotIn("dshow", argv)
+
+        cfg_audio = CompressionConfig(audio="aac 64k")
+        argv_a = build_window_pipe_argv(
+            "ffmpeg.exe", r"C:\logs\T1_raw.mp4", width=1196, height=720, config=cfg_audio, audio_device="Mic",
+        )
+        self.assertIn("dshow", argv_a)
+        self.assertIn("audio=Mic", argv_a)
+        self.assertIn("-shortest", argv_a)
+        self.assertEqual(argv_a[argv_a.index("-c:a") + 1], "aac")
+        self.assertEqual(argv_a[argv_a.index("-b:a") + 1], "64k")
+        self.assertNotIn("-an", argv_a)
+
+    def test_graceful_stop_without_write_quit_waits_for_eof(self):
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        proc.stdin = mock.Mock(closed=False)
+        proc.wait.return_value = 0
+
+        with mock.patch.object(platforms, "signal_process_tree") as sig_tree:
+            _graceful_stop_process(proc, timeout=1.0, write_quit=False)
+        proc.stdin.write.assert_not_called()
+        proc.wait.assert_called_once_with(timeout=1.0)
+        sig_tree.assert_not_called()
+
+    def test_windows_recorder_prefers_hwnd_pipe_capturer(self):
+        spawned = []
+
+        class FakeProc:
+            def __init__(self):
+                self.stdin = mock.Mock(closed=False)
+                self.stdout = mock.Mock()
+                self.stderr = mock.Mock()
+                self.stderr.read.return_value = b""
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+        def fake_spawn(argv, **kwargs):
+            spawned.append(list(argv))
+            return FakeProc()
+
+        fake_cap = mock.Mock()
+        fake_cap.start.return_value = True
+        fake_cap.error = ""
+
+        recorder = ScreenRecorder(
+            ffmpeg_resolver=lambda: "ffmpeg.exe",
+            hwnd_resolver=lambda: (123456, (0, 0, 2560, 1540)),
+        )
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(platforms, "is_windows", return_value=True), \
+             mock.patch.object(platforms, "spawn", side_effect=fake_spawn), \
+             mock.patch("gazevoice.screen_recorder._WindowsWindowCapturer", return_value=fake_cap) as cap_cls:
+            res = recorder.start(Path(tmp), "P01_T1_1")
+            self.assertEqual(res["status"], "recording")
+            self.assertEqual(len(spawned), 1)
+            self.assertEqual(spawned[0][spawned[0].index("-f") + 1], "rawvideo")
+            self.assertEqual(spawned[0][spawned[0].index("-i") + 1], "pipe:0")
+            self.assertEqual(spawned[0][spawned[0].index("-video_size") + 1], "1196x720")
+            cap_cls.assert_called_once()
+            recorder.shutdown()
+            fake_cap.stop.assert_called_once()
 
 
 @unittest.skipUnless(FFMPEG and FFPROBE, "ffmpeg/ffprobe not installed")

@@ -56,7 +56,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((Settings().gaze_mode, Settings().gaze_source), ("off", "camera"))
         for mode in ("off", "shadow", "on"):
             self.assertEqual(update_settings(Settings(), {"gaze_mode": mode}).gaze_mode, mode)
-        for source in ("camera", "mouse"):
+        for source in ("camera", "mouse", "head"):
             self.assertEqual(update_settings(Settings(), {"gaze_source": source}).gaze_source, source)
         for bad in ({"gaze_mode": "watch"}, {"gaze_mode": True}, {"gaze_source": "eyes"}, {"gaze_source": None}):
             with self.assertRaises(ValueError, msg=bad):

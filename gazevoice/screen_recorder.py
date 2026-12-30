@@ -202,11 +202,11 @@ def detect_audio_device(
     return picked[0] if picked is not None else None
 
 
-def find_unity_window_region() -> tuple[int, int, int, int] | None:
-    """Return physical (x, y, w, h) rect for the largest visible Unity Editor window on Windows, or None.
+def find_unity_window_handle() -> tuple[int, tuple[int, int, int, int]] | None:
+    """Return (hwnd, (x, y, w, h)) for the largest visible Unity Editor window on Windows, or None.
 
-    Uses DWM desktop-region coordinates rather than gdigrab 'title=...' because Unity 6 DX12 swapchains
-    render blank dark frames under GDI per-window capture.
+    Uses DWM extended frame bounds under PER_MONITOR_AWARE_V2 DPI awareness so shadow borders
+    are excluded and dimensions match physical pixels.
     """
     if not platforms.is_windows():
         return None
@@ -216,6 +216,7 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
 
         u32 = ctypes.WinDLL("user32", use_last_error=True)
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
         cb_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -236,6 +237,8 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
         u32.GetWindowRect.restype = wintypes.BOOL
         u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
 
         k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         k32.OpenProcess.restype = wintypes.HANDLE
@@ -247,7 +250,7 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
         k32.CloseHandle.restype = wintypes.BOOL
 
         excluded_titles = ("chrome", "edge", "firefox", "antigravity", "visual studio code", "vscode")
-        candidates: list[tuple[int, tuple[int, int, int, int]]] = []
+        candidates: list[tuple[int, int, tuple[int, int, int, int]]] = []
 
         def is_unity_pid(pid: int) -> bool | None:
             handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
@@ -282,8 +285,9 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
                 if not title:
                     return True
                 rect = wintypes.RECT()
-                if not u32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                    return True
+                if dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) != 0:
+                    if not u32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                        return True
                 x0 = max(vx0, int(rect.left))
                 y0 = max(vy0, int(rect.top))
                 x1 = min(vx1, int(rect.right))
@@ -296,11 +300,11 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
                 u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                 by_exe = is_unity_pid(pid.value) if pid.value else None
                 if by_exe is True:
-                    candidates.append((w * h, (x0, y0, w, h)))
+                    candidates.append((w * h, int(hwnd), (x0, y0, w, h)))
                 elif by_exe is None:
                     low = title.casefold()
                     if "unity" in low and not any(tok in low for tok in excluded_titles):
-                        candidates.append((w * h, (x0, y0, w, h)))
+                        candidates.append((w * h, int(hwnd), (x0, y0, w, h)))
                 return True
 
             u32.EnumWindows(visit, 0)
@@ -311,9 +315,394 @@ def find_unity_window_region() -> tuple[int, int, int, int] | None:
         if not candidates:
             return None
         candidates.sort(key=lambda item: item[0], reverse=True)
-        return candidates[0][1]
+        _, hwnd_val, region = candidates[0]
+        return hwnd_val, region
     except Exception:  # noqa: BLE001 - fall back to desktop capture non-fatally
         return None
+
+
+def find_unity_window_region() -> tuple[int, int, int, int] | None:
+    """Return physical (x, y, w, h) rect for the largest visible Unity Editor window on Windows, or None."""
+    found = find_unity_window_handle()
+    return None if found is None else found[1]
+
+
+def _fit_even_size(src_w: int, src_h: int, max_w: int, max_h: int) -> tuple[int, int]:
+    """Scale (src_w, src_h) down to fit within (max_w, max_h), preserving aspect ratio with even dimensions."""
+    sw = max(2, int(src_w))
+    sh = max(2, int(src_h))
+    scale = min(max_w / sw, max_h / sh, 1.0)
+    dw = max(2, int(sw * scale) & ~1)
+    dh = max(2, int(sh * scale) & ~1)
+    return dw, dh
+
+
+def build_window_pipe_argv(
+    ffmpeg_bin: str,
+    out_path: Path | str,
+    *,
+    width: int,
+    height: int,
+    config: CompressionConfig,
+    audio_device: str | None = None,
+) -> list[str]:
+    """Build ffmpeg argv reading raw bgr0 frames of a single Windows HWND from stdin pipe:0."""
+    wants_audio = config.audio != "none" and bool(audio_device)
+    rw = max(2, int(width) & ~1)
+    rh = max(2, int(height) & ~1)
+    argv = [
+        ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo",
+        "-pix_fmt", "bgr0",
+        "-video_size", f"{rw}x{rh}",
+        "-use_wallclock_as_timestamps", "1",
+        "-i", "pipe:0",
+    ]
+    if wants_audio:
+        argv.extend([
+            "-use_wallclock_as_timestamps", "1",
+            "-f", "dshow",
+            "-i", f"audio={audio_device}",
+        ])
+    argv.extend([
+        "-vf", _scale_filter(config.resolution),
+        "-fps_mode", "cfr",
+        "-r", str(config.fps),
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "23",
+        "-pix_fmt", config.pixel_format,
+    ])
+    if wants_audio:
+        argv.extend(["-c:a", "aac", "-b:a", "64k", "-shortest"])
+    else:
+        argv.append("-an")
+    argv.extend(["-movflags", config.movflags, str(out_path)])
+    return argv
+
+
+class _WindowsWindowCapturer:
+    """Streams ONLY the Unity Editor HWND into ffmpeg's rawvideo pipe.
+
+    When Unity is unobscured in the foreground, uses fast BitBlt + OS cursor drawing (~25-30 FPS).
+    Whenever another window (Chrome, Alt-Tab, Antigravity, etc.) covers Unity, switches automatically
+    to PrintWindow(PW_RENDERFULLCONTENT=2) so only Unity's DX12 swapchain is ever recorded.
+    """
+
+    def __init__(
+        self,
+        hwnd: int,
+        dst_w: int,
+        dst_h: int,
+        fps: int,
+        proc: subprocess.Popen,
+    ) -> None:
+        self._hwnd = int(hwnd)
+        self._dst_w = max(2, int(dst_w) & ~1)
+        self._dst_h = max(2, int(dst_h) & ~1)
+        self._interval = 1.0 / max(1, int(fps))
+        self._proc = proc
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self.error: str = ""
+        self._thread: threading.Thread | None = None
+
+    def start(self, wait_seconds: float = 1.5) -> bool:
+        self._thread = threading.Thread(target=self._run, daemon=True, name="study-unity-window-cap")
+        self._thread.start()
+        self._ready.wait(timeout=wait_seconds)
+        return not self.error
+
+    def stop(self, timeout: float = 4.0) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+            self._thread = None
+
+    def _run(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG),
+                ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD),
+            ]
+
+        class CURSORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("hCursor", wintypes.HANDLE), ("ptScreenPos", wintypes.POINT),
+            ]
+
+        class ICONINFO(ctypes.Structure):
+            _fields_ = [
+                ("fIcon", wintypes.BOOL), ("xHotspot", wintypes.DWORD), ("yHotspot", wintypes.DWORD),
+                ("hbmMask", wintypes.HBITMAP), ("hbmColor", wintypes.HBITMAP),
+            ]
+
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        g32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
+
+        u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        u32.IsWindow.argtypes = [wintypes.HWND]
+        u32.IsWindow.restype = wintypes.BOOL
+        u32.IsWindowVisible.argtypes = [wintypes.HWND]
+        u32.IsWindowVisible.restype = wintypes.BOOL
+        u32.IsIconic.argtypes = [wintypes.HWND]
+        u32.IsIconic.restype = wintypes.BOOL
+        u32.GetForegroundWindow.argtypes = []
+        u32.GetForegroundWindow.restype = wintypes.HWND
+        u32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+        u32.GetWindow.restype = wintypes.HWND
+        u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        u32.GetWindowRect.restype = wintypes.BOOL
+        u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+        u32.PrintWindow.restype = wintypes.BOOL
+        u32.GetCursorInfo.argtypes = [ctypes.POINTER(CURSORINFO)]
+        u32.GetCursorInfo.restype = wintypes.BOOL
+        u32.GetIconInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(ICONINFO)]
+        u32.GetIconInfo.restype = wintypes.BOOL
+        u32.DrawIconEx.argtypes = [
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HANDLE,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT, wintypes.HBRUSH, wintypes.UINT,
+        ]
+        u32.DrawIconEx.restype = wintypes.BOOL
+        u32.GetDC.argtypes = [wintypes.HWND]
+        u32.GetDC.restype = wintypes.HDC
+        u32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        u32.ReleaseDC.restype = ctypes.c_int
+
+        g32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+        g32.CreateCompatibleDC.restype = wintypes.HDC
+        g32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        g32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+        g32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+        g32.SelectObject.restype = wintypes.HGDIOBJ
+        g32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        g32.DeleteObject.restype = wintypes.BOOL
+        g32.DeleteDC.argtypes = [wintypes.HDC]
+        g32.DeleteDC.restype = wintypes.BOOL
+        g32.SetStretchBltMode.argtypes = [wintypes.HDC, ctypes.c_int]
+        g32.SetStretchBltMode.restype = ctypes.c_int
+        g32.BitBlt.argtypes = [
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+        ]
+        g32.BitBlt.restype = wintypes.BOOL
+        g32.StretchBlt.argtypes = [
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+        ]
+        g32.StretchBlt.restype = wintypes.BOOL
+        g32.GetDIBits.argtypes = [
+            wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+            ctypes.c_void_p, ctypes.POINTER(BITMAPINFOHEADER), wintypes.UINT,
+        ]
+        g32.GetDIBits.restype = ctypes.c_int
+
+        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
+
+        def window_bounds(hwnd_val: int):
+            wr = wintypes.RECT()
+            if not u32.GetWindowRect(hwnd_val, ctypes.byref(wr)):
+                return None, None
+            ext = wintypes.RECT()
+            if dwm.DwmGetWindowAttribute(hwnd_val, 9, ctypes.byref(ext), ctypes.sizeof(ext)) != 0:
+                ext = wr
+            return wr, ext
+
+        def is_unobscured(hwnd_val: int, unity_pid: int, ext) -> bool:
+            if not u32.IsWindowVisible(hwnd_val) or u32.IsIconic(hwnd_val):
+                return False
+            if u32.GetForegroundWindow() != hwnd_val:
+                return False
+            cur = u32.GetWindow(hwnd_val, 3)  # GW_HWNDPREV
+            while cur:
+                if u32.IsWindowVisible(cur) and not u32.IsIconic(cur):
+                    cloaked = wintypes.DWORD(0)
+                    dwm.DwmGetWindowAttribute(cur, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+                    if not cloaked.value:
+                        pid = wintypes.DWORD(0)
+                        u32.GetWindowThreadProcessId(cur, ctypes.byref(pid))
+                        if pid.value != unity_pid:
+                            other = wintypes.RECT()
+                            if dwm.DwmGetWindowAttribute(cur, 9, ctypes.byref(other), ctypes.sizeof(other)) != 0:
+                                u32.GetWindowRect(cur, ctypes.byref(other))
+                            ix0 = max(int(ext.left), int(other.left))
+                            iy0 = max(int(ext.top), int(other.top))
+                            ix1 = min(int(ext.right), int(other.right))
+                            iy1 = min(int(ext.bottom), int(other.bottom))
+                            if ix1 > ix0 and iy1 > iy0:
+                                return False
+                cur = u32.GetWindow(cur, 3)
+            return True
+
+        def draw_cursor(hdc, ox: int, oy: int, w: int, h: int) -> None:
+            ci = CURSORINFO()
+            ci.cbSize = ctypes.sizeof(CURSORINFO)
+            if not u32.GetCursorInfo(ctypes.byref(ci)) or not (ci.flags & 1) or not ci.hCursor:
+                return
+            cx, cy = int(ci.ptScreenPos.x), int(ci.ptScreenPos.y)
+            if not (ox <= cx < ox + w and oy <= cy < oy + h):
+                return
+            ii = ICONINFO()
+            hx = hy = 0
+            if u32.GetIconInfo(ci.hCursor, ctypes.byref(ii)):
+                try:
+                    hx = int(ii.xHotspot)
+                    hy = int(ii.yHotspot)
+                finally:
+                    if ii.hbmMask:
+                        g32.DeleteObject(ii.hbmMask)
+                    if ii.hbmColor:
+                        g32.DeleteObject(ii.hbmColor)
+            u32.DrawIconEx(hdc, cx - ox - hx, cy - oy - hy, ci.hCursor, 0, 0, 0, None, 3)  # DI_NORMAL
+
+        prev_ctx = u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        hdc_scr = u32.GetDC(0)
+        hdc_src = g32.CreateCompatibleDC(hdc_scr)
+        hdc_dst = g32.CreateCompatibleDC(hdc_scr)
+        hbmp_src = None
+        old_src = None
+        src_alloc_w = src_alloc_h = 0
+        hbmp_dst = g32.CreateCompatibleBitmap(hdc_scr, self._dst_w, self._dst_h)
+        old_dst = g32.SelectObject(hdc_dst, hbmp_dst)
+        g32.SetStretchBltMode(hdc_dst, 3)  # COLORONCOLOR
+
+        bmi = BITMAPINFOHEADER(
+            biSize=ctypes.sizeof(BITMAPINFOHEADER),
+            biWidth=self._dst_w,
+            biHeight=-self._dst_h,  # top-down
+            biPlanes=1,
+            biBitCount=32,
+            biCompression=0,  # BI_RGB
+        )
+        buf = (ctypes.c_ubyte * (self._dst_w * self._dst_h * 4))()
+        frame_view = memoryview(buf)
+        has_frame = False
+        last_find_t = 0.0
+        hwnd = self._hwnd
+        unity_pid_val = wintypes.DWORD(0)
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(unity_pid_val))
+        unity_pid = int(unity_pid_val.value)
+        pipe = self._proc.stdin
+        frames_written = 0
+
+        try:
+            if pipe is None:
+                self.error = "ffmpeg stdin pipe unavailable."
+                self._ready.set()
+                return
+
+            while not self._stop.is_set() and self._proc.poll() is None:
+                t0 = time.perf_counter()
+                if not u32.IsWindow(hwnd):
+                    if t0 - last_find_t >= 0.5:
+                        last_find_t = t0
+                        found = find_unity_window_handle()
+                        if found is not None:
+                            hwnd = found[0]
+                            pid_tmp = wintypes.DWORD(0)
+                            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_tmp))
+                            unity_pid = int(pid_tmp.value)
+                    if not u32.IsWindow(hwnd):
+                        if has_frame:
+                            pipe.write(frame_view)
+                        self._stop.wait(0.2)
+                        continue
+
+                if u32.IsIconic(hwnd):
+                    if has_frame:
+                        pipe.write(frame_view)
+                    self._stop.wait(0.2)
+                    continue
+
+                wr, ext = window_bounds(hwnd)
+                if wr is None or ext is None:
+                    self._stop.wait(0.05)
+                    continue
+                wr_w = int(wr.right - wr.left)
+                wr_h = int(wr.bottom - wr.top)
+                sw = int(ext.right - ext.left)
+                sh = int(ext.bottom - ext.top)
+                if wr_w < 2 or wr_h < 2 or sw < 2 or sh < 2:
+                    self._stop.wait(0.05)
+                    continue
+
+                need_w = max(wr_w, sw)
+                need_h = max(wr_h, sh)
+                if hbmp_src is None or need_w != src_alloc_w or need_h != src_alloc_h:
+                    if hbmp_src is not None:
+                        g32.SelectObject(hdc_src, old_src)
+                        g32.DeleteObject(hbmp_src)
+                    hbmp_src = g32.CreateCompatibleBitmap(hdc_scr, need_w, need_h)
+                    old_src = g32.SelectObject(hdc_src, hbmp_src)
+                    src_alloc_w, src_alloc_h = need_w, need_h
+
+                if is_unobscured(hwnd, unity_pid, ext):
+                    g32.BitBlt(hdc_src, 0, 0, sw, sh, hdc_scr, int(ext.left), int(ext.top), 0x00CC0020)
+                    draw_cursor(hdc_src, int(ext.left), int(ext.top), sw, sh)
+                    g32.StretchBlt(hdc_dst, 0, 0, self._dst_w, self._dst_h, hdc_src, 0, 0, sw, sh, 0x00CC0020)
+                else:
+                    u32.PrintWindow(hwnd, hdc_src, 2)  # PW_RENDERFULLCONTENT
+                    ox = max(0, int(ext.left - wr.left))
+                    oy = max(0, int(ext.top - wr.top))
+                    g32.StretchBlt(hdc_dst, 0, 0, self._dst_w, self._dst_h, hdc_src, ox, oy, sw, sh, 0x00CC0020)
+
+                lines = g32.GetDIBits(hdc_dst, hbmp_dst, 0, self._dst_h, buf, ctypes.byref(bmi), 0)
+                if lines <= 0:
+                    if not has_frame:
+                        self.error = "Failed to capture Unity window pixels."
+                        self._ready.set()
+                        return
+                else:
+                    has_frame = True
+                    if not self._ready.is_set():
+                        self._ready.set()
+
+                pipe.write(frame_view)
+                frames_written += 1
+                if frames_written % 5 == 0:
+                    pipe.flush()
+
+                elapsed = time.perf_counter() - t0
+                sleep_for = self._interval - elapsed
+                if sleep_for > 0.001:
+                    self._stop.wait(sleep_for)
+        except (BrokenPipeError, OSError, ValueError) as exc:
+            if not self._stop.is_set() and not self._ready.is_set():
+                self.error = str(exc)
+        except Exception as exc:  # noqa: BLE001 - report non-fatally to ScreenRecorder
+            if not self._ready.is_set():
+                self.error = str(exc)
+        finally:
+            self._ready.set()
+            if pipe is not None:
+                try:
+                    if not pipe.closed:
+                        pipe.flush()
+                        pipe.close()
+                except OSError:
+                    pass
+            if hbmp_src is not None:
+                g32.SelectObject(hdc_src, old_src)
+                g32.DeleteObject(hbmp_src)
+            if old_dst is not None:
+                g32.SelectObject(hdc_dst, old_dst)
+            g32.DeleteObject(hbmp_dst)
+            g32.DeleteDC(hdc_dst)
+            g32.DeleteDC(hdc_src)
+            u32.ReleaseDC(0, hdc_scr)
+            if prev_ctx:
+                u32.SetThreadDpiAwarenessContext(prev_ctx)
 
 
 def find_macos_unity_crop() -> tuple[int, int, int, int] | None:
@@ -451,17 +840,23 @@ def _friendly_capture_error(stderr_text: str, *, windows: bool) -> str:
     return detail or "ffmpeg exited immediately."
 
 
-def _graceful_stop_process(proc: subprocess.Popen, timeout: float = _GRACEFUL_STOP_SECONDS) -> None:
-    """Ask ffmpeg to finalize the MP4 container cleanly via stdin 'q', then escalate only on timeout."""
+def _graceful_stop_process(
+    proc: subprocess.Popen,
+    timeout: float = _GRACEFUL_STOP_SECONDS,
+    *,
+    write_quit: bool = True,
+) -> None:
+    """Ask ffmpeg to finalize the MP4 container cleanly via stdin 'q' (or EOF when write_quit=False)."""
     if proc.poll() is not None:
         return
-    try:
-        if proc.stdin is not None and not proc.stdin.closed:
-            proc.stdin.write(b"q\n")
-            proc.stdin.flush()
-            proc.stdin.close()
-    except OSError:
-        pass
+    if write_quit:
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.write(b"q\n")
+                proc.stdin.flush()
+                proc.stdin.close()
+        except OSError:
+            pass
     try:
         proc.wait(timeout=timeout)
         return
@@ -532,11 +927,14 @@ class ScreenRecorder:
         self,
         ffmpeg_resolver: Callable[[], str | None] = resolve_ffmpeg,
         region_resolver: Callable[[], tuple[int, int, int, int] | None] | None = None,
+        hwnd_resolver: Callable[[], tuple[int, tuple[int, int, int, int]] | None] | None = None,
     ) -> None:
         self._resolve_ffmpeg = ffmpeg_resolver
         self._resolve_region = region_resolver
+        self._resolve_hwnd = hwnd_resolver
         self._lock = threading.RLock()
         self._proc: subprocess.Popen | None = None
+        self._capturer: _WindowsWindowCapturer | None = None
         self._raw_path: Path | None = None
         self._compressed_path: Path | None = None
         self._ffmpeg_bin: str | None = None
@@ -599,44 +997,91 @@ class ScreenRecorder:
 
             raw_path = out_dir / f"{stem}_raw.mp4"
             compressed_path = out_dir / f"{stem}.mp4"
-            resolver = self._resolve_region or (find_unity_window_region if windows else find_macos_unity_crop)
-            resolved_rect = resolver()
-            win_region = resolved_rect if windows else None
-            mac_crop = None if windows else resolved_rect
+            proc: subprocess.Popen | None = None
+            capturer: _WindowsWindowCapturer | None = None
+            err = ""
 
-            def try_launch(
-                region_rect: tuple[int, int, int, int] | None,
-                win_crop: tuple[int, int, int, int] | None,
-            ) -> tuple[subprocess.Popen | None, str]:
-                argv = build_capture_argv(
-                    ffmpeg_bin,
-                    raw_path,
-                    windows=windows,
-                    config=cfg,
-                    screen_index=screen_index,
-                    audio_device=resolved_audio,
-                    capture_target="desktop",
-                    region=region_rect,
-                    crop=win_crop,
-                )
-                try:
-                    p = platforms.spawn(platforms.command_argv(argv), **_spawn_kwargs(pipe_stdin=True))
-                except OSError as exc:
-                    return None, f"Couldn't start ffmpeg screen recording: {exc}"
-                deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
-                while time.monotonic() < deadline:
-                    if p.poll() is not None:
-                        stderr_bytes = p.stderr.read() if p.stderr is not None else b""
-                        _close_pipes(p)
-                        return None, _friendly_capture_error(
-                            stderr_bytes.decode("utf-8", errors="replace"), windows=windows,
-                        )
-                    time.sleep(0.05)
-                return p, ""
+            if windows and self._resolve_region is None:
+                found_win = (self._resolve_hwnd or find_unity_window_handle)()
+                if found_win is not None:
+                    hwnd, (_, _, rw, rh) = found_win
+                    max_w, max_h = _parse_resolution(cfg.resolution)
+                    dst_w, dst_h = _fit_even_size(rw, rh, max_w, max_h)
+                    pipe_argv = build_window_pipe_argv(
+                        ffmpeg_bin,
+                        raw_path,
+                        width=dst_w,
+                        height=dst_h,
+                        config=cfg,
+                        audio_device=resolved_audio,
+                    )
+                    try:
+                        p = platforms.spawn(platforms.command_argv(pipe_argv), **_spawn_kwargs(pipe_stdin=True))
+                        cap = _WindowsWindowCapturer(hwnd, dst_w, dst_h, cfg.fps, p)
+                        if cap.start():
+                            deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
+                            while time.monotonic() < deadline:
+                                if p.poll() is not None:
+                                    stderr_bytes = p.stderr.read() if p.stderr is not None else b""
+                                    err = _friendly_capture_error(
+                                        stderr_bytes.decode("utf-8", errors="replace"), windows=True,
+                                    )
+                                    cap.stop(timeout=2.0)
+                                    _close_pipes(p)
+                                    p = None
+                                    cap = None
+                                    break
+                                time.sleep(0.05)
+                            if p is not None and cap is not None:
+                                proc = p
+                                capturer = cap
+                        else:
+                            err = cap.error or "Unity window capture failed to start."
+                            cap.stop(timeout=2.0)
+                            _graceful_stop_process(p, timeout=2.0, write_quit=False)
+                            _close_pipes(p)
+                    except OSError as exc:
+                        err = f"Couldn't start ffmpeg window recording: {exc}"
 
-            proc, err = try_launch(win_region, mac_crop)
-            if proc is None and (win_region is not None or mac_crop is not None):
-                proc, err = try_launch(None, None)
+            if proc is None:
+                resolver = self._resolve_region or (find_unity_window_region if windows else find_macos_unity_crop)
+                resolved_rect = resolver()
+                win_region = resolved_rect if windows else None
+                mac_crop = None if windows else resolved_rect
+
+                def try_launch(
+                    region_rect: tuple[int, int, int, int] | None,
+                    win_crop: tuple[int, int, int, int] | None,
+                ) -> tuple[subprocess.Popen | None, str]:
+                    argv = build_capture_argv(
+                        ffmpeg_bin,
+                        raw_path,
+                        windows=windows,
+                        config=cfg,
+                        screen_index=screen_index,
+                        audio_device=resolved_audio,
+                        capture_target="desktop",
+                        region=region_rect,
+                        crop=win_crop,
+                    )
+                    try:
+                        p = platforms.spawn(platforms.command_argv(argv), **_spawn_kwargs(pipe_stdin=True))
+                    except OSError as exc:
+                        return None, f"Couldn't start ffmpeg screen recording: {exc}"
+                    deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
+                    while time.monotonic() < deadline:
+                        if p.poll() is not None:
+                            stderr_bytes = p.stderr.read() if p.stderr is not None else b""
+                            _close_pipes(p)
+                            return None, _friendly_capture_error(
+                                stderr_bytes.decode("utf-8", errors="replace"), windows=windows,
+                            )
+                        time.sleep(0.05)
+                    return p, ""
+
+                proc, err = try_launch(win_region, mac_crop)
+                if proc is None and (win_region is not None or mac_crop is not None):
+                    proc, err = try_launch(None, None)
             if proc is None:
                 self._state["status"] = "error"
                 self._state["error"] = err
@@ -644,6 +1089,7 @@ class ScreenRecorder:
 
             start_t = clock()
             self._proc = proc
+            self._capturer = capturer
             self._ffmpeg_bin = ffmpeg_bin
             self._raw_path = raw_path
             self._compressed_path = compressed_path
@@ -682,6 +1128,8 @@ class ScreenRecorder:
         proc = self._proc
         if proc is None:
             return self.status()
+        capturer = self._capturer
+        self._capturer = None
         raw_path = self._raw_path
         compressed_path = self._compressed_path
         ffmpeg_bin = self._ffmpeg_bin
@@ -689,7 +1137,11 @@ class ScreenRecorder:
         start_t = self._start_t
         self._proc = None
 
-        _graceful_stop_process(proc)
+        if capturer is not None:
+            capturer.stop(timeout=4.0)
+            _graceful_stop_process(proc, write_quit=False)
+        else:
+            _graceful_stop_process(proc)
         _close_pipes(proc)
 
         end_t = clock()

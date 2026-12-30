@@ -213,13 +213,13 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
     # Both hosts share tracking and grounding. The mouse needs no setup. The camera needs installation and calibration; without those
     # there is no gaze part, and voice uses the selection. A missing camera is found at each start, not here: this
     # service is used again the next time voice starts, and by then the camera may be plugged in.
-    # In VR, Unity follows the eyes (or the head) itself, and voice asks it for each command: there is no gaze part.
+    # In VR and Unity Z-axis head gaze, Unity casts rays itself, and voice asks it for each command: there is no gaze part.
     gaze_mode = settings.gaze_mode
     gaze = None
     if gaze_mode != "off" and not vr:
         if settings.gaze_source == "mouse":
             gaze = PointerTracker
-        elif camera_gaze_installed(paths):
+        elif settings.gaze_source == "camera" and camera_gaze_installed(paths):
             gaze = camera_gaze
 
     def pictures() -> Describer | None:
@@ -258,7 +258,7 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         gaze=gaze,
         pictures=pictures if host == "blender" else None,
         editor_notice=vr_notice if vr else training_notice if host == "unity" else None,
-        desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr else None,
+        desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr and settings.gaze_source == "camera" else None,
     )
     return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key, brain=sources["editor"], host=host, vr=vr,
                         gaze_mode=gaze_mode, gaze_source=settings.gaze_source,

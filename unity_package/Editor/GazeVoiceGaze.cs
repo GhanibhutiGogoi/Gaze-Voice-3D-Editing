@@ -43,6 +43,27 @@ internal static class GazeVoiceGaze
     static JArray marks = new JArray();
     static List<Geometry> geometry;
 
+    // Head/center Z-axis cast buffer (mirrors GazeVoiceVR.cs using UTC epoch seconds to match Python time.time())
+    const double CastSampleSeconds = 1.0 / 30.0;
+    const double CastKeepSeconds = 120.0;
+    const int CastMaxReply = 3000;
+    const double CastGeometrySeconds = 1.0;
+
+    struct CastSample
+    {
+        public double T;
+        public bool Hit;
+        public long Id, RootId;
+        public string Name, Parent, Path, Root, Material;
+        public int Submesh, Submeshes;
+        public Vector3 Point, Normal;
+    }
+
+    static readonly List<CastSample> CastSamples = new List<CastSample>();
+    static readonly Dictionary<Mesh, int[]> SubmeshEndsOf = new Dictionary<Mesh, int[]>();
+    static List<Geometry> castGeometry;
+    static double lastCastSample, castGeometryAt = double.NegativeInfinity;
+
     // Live hover state (works identically for Camera gaze and Mouse gaze)
     static GameObject hoverObject;
     static string hoverName = "";
@@ -77,11 +98,12 @@ internal static class GazeVoiceGaze
 
     static string Token => Session + ":" + revision;
     static double Now => EditorApplication.timeSinceStartup;
+    static double UnixNow => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
     internal static void Initialize()
     {
         SceneView.duringSceneGui += OnGUI;
-        EditorApplication.hierarchyChanged += () => Invalidate(false);
+        EditorApplication.hierarchyChanged += () => { castGeometry = null; Invalidate(false); };
         EditorApplication.playModeStateChanged += OnPlayModeChanged;
         AssemblyReloadEvents.beforeAssemblyReload += DestroyResources;
         EditorApplication.focusChanged += focused =>
@@ -104,6 +126,10 @@ internal static class GazeVoiceGaze
         {
             HidePlayOverlay(true);
             playViewActive = false;
+            CastSamples.Clear();
+            castGeometry = null;
+            castGeometryAt = double.NegativeInfinity;
+            SubmeshEndsOf.Clear();
             Invalidate(true);
         }
     }
@@ -134,6 +160,10 @@ internal static class GazeVoiceGaze
         desktopOverlay = false;
         pointer = marker = smoothUV = null;
         marks.Clear();
+        CastSamples.Clear();
+        castGeometry = null;
+        castGeometryAt = double.NegativeInfinity;
+        SubmeshEndsOf.Clear();
         ClearHover();
         lockBlend = 0f;
         Invalidate();
@@ -192,12 +222,20 @@ internal static class GazeVoiceGaze
         if (playRoot != null) HidePlayOverlay(false);
         playViewActive = false;
 
-        // Wake up SceneView even before the user moves the mouse over Unity so camera gaze initializes immediately.
-        var targetView = view != null ? view : SceneView.lastActiveSceneView;
-        if (targetView != null && GazeVoiceBridge.VoiceIsOn && live && mode != "off" && Now - lastPaint > 0.033)
+        // Wake up SceneView even before the user moves the mouse over Unity so camera/head gaze initializes immediately.
+        var targetView = view != null ? view : ActiveSceneView();
+        if (targetView != null && GazeVoiceBridge.VoiceIsOn && live && mode != "off")
         {
-            lastPaint = Now;
-            targetView.Repaint();
+            if (source == "head" && targetView.camera != null && UnixNow - lastCastSample >= CastSampleSeconds)
+            {
+                lastCastSample = UnixNow;
+                SampleHeadCast(targetView.camera);
+            }
+            if (Now - lastPaint > 0.033)
+            {
+                lastPaint = Now;
+                targetView.Repaint();
+            }
         }
     }
 
@@ -243,6 +281,12 @@ internal static class GazeVoiceGaze
         if (cmd == "gaze_validate")
         {
             reply(Validate(request));
+            return;
+        }
+        if (cmd == "gaze_cast")
+        {
+            double now = UnixNow;
+            reply(CastReply(request.Value<double?>("t0") ?? now - 5.0, request.Value<double?>("t1") ?? now));
             return;
         }
         // Clearing an overlay does not need a live SceneView or a viewport token.
@@ -387,15 +431,26 @@ internal static class GazeVoiceGaze
                 try { job.Reply(job.Deadline < Now ? new { ok = false, error = "gaze_timeout" } : Handle(job.Request, null)); }
                 catch (Exception ex) { job.Reply(new { ok = false, error = ex.Message }); }
             }
-            Vector2? activeUV = source == "mouse" ? pointer : marker;
-            if (GazeVoiceBridge.VoiceIsOn && live && mode != "off" && activeUV.HasValue && Now - lastHoverPick >= 0.05)
+            if (source == "head")
             {
-                lastHoverPick = Now;
-                UpdateHover(SceneRay(activeUV.Value), camera);
+                if (GazeVoiceBridge.VoiceIsOn && live && mode != "off" && UnixNow - lastCastSample >= CastSampleSeconds)
+                {
+                    lastCastSample = UnixNow;
+                    SampleHeadCast(camera);
+                }
             }
-            else if (!activeUV.HasValue)
+            else
             {
-                ClearHover();
+                Vector2? activeUV = source == "mouse" ? pointer : marker;
+                if (GazeVoiceBridge.VoiceIsOn && live && mode != "off" && activeUV.HasValue && Now - lastHoverPick >= 0.05)
+                {
+                    lastHoverPick = Now;
+                    UpdateHover(SceneRay(activeUV.Value), camera);
+                }
+                else if (!activeUV.HasValue)
+                {
+                    ClearHover();
+                }
             }
             geometry = null;
         }
@@ -537,6 +592,17 @@ internal static class GazeVoiceGaze
             return;
         }
 
+        if (source == "head")
+        {
+            if (UnixNow - lastCastSample >= CastSampleSeconds)
+            {
+                lastCastSample = UnixNow;
+                SampleHeadCast(cam);
+            }
+            UpdatePlayOverlay(cam, new Vector2(0.5f, 0.5f));
+            return;
+        }
+
         Vector2? activeUV = source == "mouse" ? pointer : marker;
         if (!activeUV.HasValue)
         {
@@ -588,10 +654,12 @@ internal static class GazeVoiceGaze
         if (!tokenOk) return new { ok = false, error = "stale_viewport" };
         if (cmd == "gaze_view") return playCam != null ? PlayViewReply() : ViewReply();
         if (cmd == "gaze_status") return new { ok = true, viewport_id = Token, mode, source, live,
-            indicator = source == "mouse" ? (pointer.HasValue ? new[] { pointer.Value.x, pointer.Value.y } : null)
+            indicator = source == "head" ? ((live && mode != "off") ? new[] { 0.5f, 0.5f } : null)
+                : source == "mouse" ? (pointer.HasValue ? new[] { pointer.Value.x, pointer.Value.y } : null)
                 : (marker.HasValue ? new[] { marker.Value.x, marker.Value.y } : null),
             hover_name = hoverName, marks = marks.Count };
-        if (expected == null) return new { ok = false, error = "viewport_id_required" };
+        if (expected == null && !(cmd == "gaze_ground" && source == "head"))
+            return new { ok = false, error = "viewport_id_required" };
         if (cmd == "gaze_pick")
         {
             if (!(request["points"] is JArray points) || points.Count == 0 || points.Count > 64)
@@ -611,7 +679,17 @@ internal static class GazeVoiceGaze
         {
             var uv = UnitPoint(request["point"]);
             if (!uv.HasValue) return new { ok = false, error = "invalid_point" };
-            var ray = playCam != null ? PlayRay(playCam, uv.Value) : SceneRay(uv.Value);
+            Ray ray;
+            if (source == "head")
+            {
+                var cam = playCam != null ? playCam : (view != null ? view.camera : (ActiveSceneView() != null ? ActiveSceneView().camera : null));
+                if (cam == null) return new { ok = false, error = "no_scene_view" };
+                ray = new Ray(cam.transform.position, cam.transform.forward);
+            }
+            else
+            {
+                ray = playCam != null ? PlayRay(playCam, uv.Value) : SceneRay(uv.Value);
+            }
             var plane = new Plane(Vector3.up, Vector3.zero);
             if (!plane.Raycast(ray, out float distance) || distance <= 0.000001f || distance > 10000f)
                 return new { ok = false, error = "no_forward_plane_intersection" };
@@ -716,13 +794,30 @@ internal static class GazeVoiceGaze
     static bool PickDetailed(Ray ray, Camera cam, out Geometry best, out Vector3 point, out Vector3 normal, out bool occluded)
     {
         if (geometry == null) geometry = SceneGeometry(cam);
+        return PickDetailedIn(ray, geometry, out best, out point, out normal, out _, out occluded, false);
+    }
+
+    static bool PickDetailedIn(Ray ray, List<Geometry> list, out Geometry best, out Vector3 point, out Vector3 normal,
+                               out int triangleIndex, out bool occluded, bool checkActive)
+    {
         best = null;
         point = Vector3.zero;
         normal = Vector3.up;
+        triangleIndex = -1;
         occluded = false;
         float nearest = float.PositiveInfinity, blocker = float.PositiveInfinity;
-        foreach (var item in geometry)
+        foreach (var item in list)
         {
+            if (checkActive)
+            {
+                if (item.Object == null || !item.Object.activeInHierarchy || !item.Object.scene.IsValid()) continue;
+                if (item.Renderer != null)
+                {
+                    if (!item.Renderer.enabled || item.Renderer.forceRenderingOff) continue;
+                    item.Bounds = item.Renderer.bounds;
+                    item.Matrix = item.Object.transform.localToWorldMatrix;
+                }
+            }
             if (!item.Bounds.IntersectRay(ray)) continue;
             if (item.Renderer != null) LoadMesh(item);
             if (item.Vertices == null)
@@ -731,18 +826,132 @@ internal static class GazeVoiceGaze
                     blocker = Mathf.Min(blocker, surface.distance);
                 continue;
             }
-            if (!TriangleHit(ray, item.Vertices, item.Triangles, item.Matrix, out var hit, out var faceNormal)) continue;
+            if (!TriangleHit(ray, item.Vertices, item.Triangles, item.Matrix, out var hit, out var faceNormal, out int tri)) continue;
             float distance = Vector3.Dot(hit - ray.origin, ray.direction);
             if (distance >= nearest) continue;
-            nearest = distance; best = item; point = hit; normal = faceNormal;
+            nearest = distance; best = item; point = hit; normal = faceNormal; triangleIndex = tri;
         }
         if (blocker < nearest && blocker < float.PositiveInfinity)
         {
             occluded = true;
             best = null;
+            triangleIndex = -1;
             return false;
         }
         return best != null;
+    }
+
+    static int SubmeshOf(Mesh mesh, int triangle)
+    {
+        if (!SubmeshEndsOf.TryGetValue(mesh, out var ends))
+        {
+            ends = new int[mesh.subMeshCount];
+            var total = 0;
+            for (var i = 0; i < ends.Length; i++)
+            {
+                if (mesh.GetTopology(i) == MeshTopology.Triangles) total += (int)mesh.GetIndexCount(i) / 3;
+                ends[i] = total;
+            }
+            SubmeshEndsOf[mesh] = ends;
+        }
+        for (var i = 0; i < ends.Length; i++)
+            if (triangle < ends[i]) return i;
+        return -1;
+    }
+
+    static void RefreshCastGeometry(Camera cam)
+    {
+        if (castGeometry != null && Now - castGeometryAt < CastGeometrySeconds) return;
+        castGeometry = SceneGeometry(cam);
+        castGeometryAt = Now;
+    }
+
+    static void SampleHeadCast(Camera cam)
+    {
+        if (cam == null) return;
+        RefreshCastGeometry(cam);
+        var ray = new Ray(cam.transform.position, cam.transform.forward);
+        double now = UnixNow;
+        var sample = new CastSample { T = now };
+        if (PickDetailedIn(ray, castGeometry, out var best, out var pt, out var nrm, out int triIndex, out _, true))
+        {
+            hoverObject = best.Object;
+            hoverName = DisplayNameOf(best.Object);
+            hoverPoint = pt;
+            hoverNormal = nrm;
+            hoverHasPoint = true;
+            hoverBounds = best.Bounds;
+            hoverHasBounds = true;
+
+            var semParent = SemanticParent(best.Object);
+            sample.Hit = true;
+            sample.Id = GazeVoiceBridge.IdOf(best.Object);
+            sample.Name = hoverName;
+            sample.Parent = semParent != null && !string.Equals(semParent.name, sample.Name, StringComparison.Ordinal) ? semParent.name : null;
+            sample.Root = semParent != null ? semParent.name : null;
+            sample.RootId = semParent != null ? GazeVoiceBridge.IdOf(semParent) : 0;
+            sample.Path = HierarchyPath(best.Object);
+            sample.Point = pt;
+            sample.Normal = nrm;
+            sample.Submesh = -1;
+            var renderer = best.Renderer;
+            var materials = renderer != null ? renderer.sharedMaterials : null;
+            if (materials != null && materials.Length > 0)
+            {
+                var filter = best.Object.GetComponent<MeshFilter>();
+                var mesh = filter != null ? filter.sharedMesh : null;
+                var submesh = mesh != null && triIndex >= 0 ? SubmeshOf(mesh, triIndex) : -1;
+                sample.Submeshes = mesh != null ? mesh.subMeshCount : materials.Length;
+                sample.Submesh = sample.Submeshes > 1 ? submesh : -1;
+                var material = submesh >= 0 && submesh < materials.Length ? materials[submesh] : materials.Length == 1 ? materials[0] : null;
+                sample.Material = material != null ? material.name : null;
+            }
+        }
+        else
+        {
+            hoverObject = null;
+            hoverName = "Empty space";
+            hoverHasPoint = false;
+            hoverHasBounds = false;
+        }
+        CastSamples.Add(sample);
+        double cutoff = now - CastKeepSeconds;
+        int drop = 0;
+        while (drop < CastSamples.Count && CastSamples[drop].T < cutoff) drop++;
+        if (drop > 0) CastSamples.RemoveRange(0, drop);
+    }
+
+    static object CastReply(double t0, double t1)
+    {
+        var result = new List<object>();
+        for (int i = 0; i < CastSamples.Count && result.Count < CastMaxReply; i++)
+        {
+            var s = CastSamples[i];
+            if (s.T < t0 || s.T > t1) continue;
+            result.Add(new
+            {
+                t = s.T,
+                uid = s.Hit ? (long?)s.Id : null,
+                name = s.Hit ? s.Name : null,
+                parent = s.Hit ? s.Parent : null,
+                path = s.Hit ? s.Path : null,
+                root = s.Hit ? s.Root : null,
+                root_uid = s.Hit && s.Root != null ? (long?)s.RootId : null,
+                material = s.Hit ? s.Material : null,
+                submesh = s.Hit && s.Submesh >= 0 ? (int?)s.Submesh : null,
+                submeshes = s.Hit && s.Submeshes > 1 ? (int?)s.Submeshes : null,
+                point = s.Hit ? new[] { s.Point.x, s.Point.y, s.Point.z } : null,
+                normal = s.Hit ? new[] { s.Normal.x, s.Normal.y, s.Normal.z } : null,
+                eyes = false,
+            });
+        }
+        return new
+        {
+            ok = true,
+            playing = EditorApplication.isPlaying,
+            samples = result,
+            oldest = CastSamples.Count > 0 ? CastSamples[0].T : (double?)null,
+        };
     }
 
     static readonly HashSet<string> ContainerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -844,6 +1053,9 @@ internal static class GazeVoiceGaze
         => TriangleHit(ray, mesh.vertices, mesh.triangles, matrix, out point, out _);
 
     static bool TriangleHit(Ray ray, Vector3[] vertices, int[] triangles, Matrix4x4 matrix, out Vector3 point, out Vector3 normal)
+        => TriangleHit(ray, vertices, triangles, matrix, out point, out normal, out _);
+
+    static bool TriangleHit(Ray ray, Vector3[] vertices, int[] triangles, Matrix4x4 matrix, out Vector3 point, out Vector3 normal, out int triangleIndex)
     {
         var inverse = matrix.inverse;
         var origin = inverse.MultiplyPoint3x4(ray.origin);
@@ -851,6 +1063,7 @@ internal static class GazeVoiceGaze
         float nearest = float.PositiveInfinity;
         point = Vector3.zero;
         normal = Vector3.up;
+        triangleIndex = -1;
         int hitIndex = -1;
         for (int i = 0; i + 2 < triangles.Length; i += 3)
         {
@@ -874,6 +1087,7 @@ internal static class GazeVoiceGaze
             vertices[triangles[hitIndex + 2]] - vertices[triangles[hitIndex]]);
         normal = inverse.transpose.MultiplyVector(face).normalized;
         if (Vector3.Dot(normal, ray.direction) > 0f) normal = -normal;
+        triangleIndex = hitIndex / 3;
         return true;
     }
 
@@ -884,7 +1098,11 @@ internal static class GazeVoiceGaze
         double now = Now;
         float dt = lastFrameAt > 0 ? Mathf.Clamp((float)(now - lastFrameAt), 0.004f, 0.1f) : 0.016f;
         lastFrameAt = now;
-        if (!smoothUV.HasValue)
+        if (source == "head")
+        {
+            smoothUV = new Vector2(0.5f, 0.5f);
+        }
+        else if (!smoothUV.HasValue)
         {
             smoothUV = target;
         }
@@ -1108,7 +1326,7 @@ internal static class GazeVoiceGaze
         var prevColor = GUI.color;
         try
         {
-            Vector2? rawTarget = source == "mouse" ? pointer : marker;
+            Vector2? rawTarget = source == "head" ? new Vector2(0.5f, 0.5f) : (source == "mouse" ? pointer : marker);
             if (rawTarget.HasValue)
             {
                 var uv = StepFluidUV(rawTarget.Value);
@@ -1116,9 +1334,11 @@ internal static class GazeVoiceGaze
                 bool listening = GazeVoiceBridge.VoiceListening;
                 float t = (float)Now;
                 float breathe = 1f + 0.055f * Mathf.Sin(t * (listening ? 7.5f : 3.4f));
-                float baseSize = source == "mouse"
-                    ? Mathf.Lerp(54f, 44f, lockBlend)
-                    : Mathf.Lerp(104f, 82f, lockBlend);
+                float baseSize = source == "head"
+                    ? Mathf.Lerp(46f, 38f, lockBlend)
+                    : source == "mouse"
+                        ? Mathf.Lerp(54f, 44f, lockBlend)
+                        : Mathf.Lerp(104f, 82f, lockBlend);
                 float size = baseSize * breathe;
 
                 // Skip duplicate 2D orb when the whole-computer desktop overlay is already drawing it over Unity.
@@ -1147,7 +1367,7 @@ internal static class GazeVoiceGaze
                     ? "\u25c9 " + hoverName
                     : "\u25ce Empty space";
                 string subLabel = (listening ? "\u25cf Listening \u00b7 " : "")
-                    + (source == "mouse" ? "2D Gaze (Mouse)" : "2D Gaze (Camera)");
+                    + (source == "head" ? "2D Gaze (Center Z)" : source == "mouse" ? "2D Gaze (Mouse)" : "2D Gaze (Camera)");
                 float textW = Mathf.Max(
                     pillStyle.CalcSize(new GUIContent(targetLabel)).x,
                     pillSubStyle.CalcSize(new GUIContent(subLabel)).x) + 12f;
@@ -1284,7 +1504,11 @@ internal static class GazeVoiceGaze
         var pos = ray.origin + ray.direction * planeDist;
         var facing = Quaternion.LookRotation(cam.transform.forward, cam.transform.up);
         float frustumH = 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-        float baseFrac = source == "mouse" ? Mathf.Lerp(0.065f, 0.052f, lockBlend) : Mathf.Lerp(0.115f, 0.092f, lockBlend);
+        float baseFrac = source == "head"
+            ? Mathf.Lerp(0.055f, 0.044f, lockBlend)
+            : source == "mouse"
+                ? Mathf.Lerp(0.065f, 0.052f, lockBlend)
+                : Mathf.Lerp(0.115f, 0.092f, lockBlend);
         float worldSize = frustumH * baseFrac * breathe;
 
         bool drawOrb = !(source == "camera" && desktopOverlay);

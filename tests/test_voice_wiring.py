@@ -574,6 +574,13 @@ class BuildVoiceTest(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "DeepSeek has no API key"):
             voice.factories.refiner()
 
+    def test_unity_head_gaze_skips_python_tracker_camera_and_desktop_overlay(self):
+        voice = self.gaze_voice(host="unity", gaze_mode="on", gaze_source="head")
+        self.assertIsNone(voice.factories.gaze)
+        self.assertIsNone(voice.factories.desktop_overlay)
+        self.assertIsNone(voice.camera)
+        self.assertEqual((voice.gaze_mode, voice.gaze_source), ("on", "head"))
+
     def test_speech_never_reaches_for_the_network(self):
         voice = build_voice(self.t.ctx, EventBus(), {"refiner": "claude", "editor": "claude"})
         self.assertEqual(voice.factories.stt().env.get("HF_HUB_OFFLINE"), "1")

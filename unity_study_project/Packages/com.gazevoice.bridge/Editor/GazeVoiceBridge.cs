@@ -74,6 +74,7 @@ internal static class GazeVoiceBridge
     static string dotnetPath;
     static string pendingOpenScene;
     static bool pendingResetScene;
+    static bool pendingResetAll;
     static bool openSceneHooked;
 
     sealed class LogLine
@@ -564,6 +565,8 @@ internal static class GazeVoiceBridge
                 return GazeVoiceMove.Stop();
             case "open_scene":
                 return OpenScene(request.scene, request.reset ?? false, request.only_if_different ?? false);
+            case "reset_all_scenes":
+                return ResetAllScenes(request.scene);
             default:
                 return new { ok = false, error = "unknown command" };
         }
@@ -571,6 +574,12 @@ internal static class GazeVoiceBridge
 
     static object OpenScene(string rawPath, bool reset, bool onlyIfDifferent)
     {
+        if (reset && String.IsNullOrWhiteSpace(rawPath))
+        {
+            rawPath = SceneManager.GetActiveScene().path;
+            if (String.IsNullOrWhiteSpace(rawPath))
+                return new { ok = false, error = "No active saved scene to reset." };
+        }
         if (String.IsNullOrWhiteSpace(rawPath))
             return new { ok = false, error = "Missing scene path." };
         var scenePath = rawPath.Replace('\\', '/').Trim();
@@ -589,6 +598,7 @@ internal static class GazeVoiceBridge
         {
             pendingOpenScene = scenePath;
             pendingResetScene = reset;
+            pendingResetAll = false;
             if (!openSceneHooked)
             {
                 openSceneHooked = true;
@@ -601,15 +611,108 @@ internal static class GazeVoiceBridge
         return PerformOpenScene(scenePath, reset);
     }
 
+    static object ResetAllScenes(string openAfterRaw)
+    {
+        var openAfter = "Assets/Scenes/GazeVoice VR.unity";
+        if (!String.IsNullOrWhiteSpace(openAfterRaw))
+        {
+            var candidate = openAfterRaw.Replace('\\', '/').Trim();
+            if (!candidate.StartsWith("Assets/Scenes/", StringComparison.OrdinalIgnoreCase)
+                || !candidate.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)
+                || candidate.Contains(".."))
+                return new { ok = false, error = "Scene path must be under Assets/Scenes/ and end with .unity." };
+            openAfter = candidate;
+        }
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            pendingOpenScene = openAfter;
+            pendingResetScene = true;
+            pendingResetAll = true;
+            if (!openSceneHooked)
+            {
+                openSceneHooked = true;
+                EditorApplication.playModeStateChanged += OnPlayModeOpenScene;
+            }
+            EditorApplication.ExitPlaymode();
+            return new { ok = true, scene = openAfter, queued = true, reset_count = 0, scenes = new string[0] };
+        }
+
+        return PerformResetAllScenes(openAfter);
+    }
+
     static void OnPlayModeOpenScene(PlayModeStateChange change)
     {
         if (change != PlayModeStateChange.EnteredEditMode) return;
         var scenePath = pendingOpenScene;
         var reset = pendingResetScene;
+        var resetAll = pendingResetAll;
         pendingOpenScene = null;
         pendingResetScene = false;
+        pendingResetAll = false;
+        if (resetAll)
+        {
+            EditorApplication.delayCall += () => PerformResetAllScenes(scenePath);
+            return;
+        }
         if (String.IsNullOrEmpty(scenePath)) return;
         EditorApplication.delayCall += () => PerformOpenScene(scenePath, reset);
+    }
+
+    static object PerformResetAllScenes(string openAfter)
+    {
+        try
+        {
+            const string pendingVrFile = "Library/GazeVoice/vr-pending.json";
+            if (File.Exists(pendingVrFile))
+            {
+                try { File.Delete(pendingVrFile); } catch { }
+            }
+
+            var restored = new List<string>();
+            const string pristineDir = "Assets/Scenes/Pristine";
+            if (Directory.Exists(pristineDir))
+            {
+                var files = Directory.GetFiles(pristineDir, "*.unity")
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                foreach (var pristine in files)
+                {
+                    var target = "Assets/Scenes/" + Path.GetFileName(pristine);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(pristine, target, overwrite: true);
+                    AssetDatabase.ImportAsset(target, ImportAssetOptions.ForceUpdate);
+                    restored.Add(target);
+                }
+            }
+
+            if (restored.Count == 0 && File.Exists("Assets/Scenes/StudyExperiment_Pristine.unity"))
+            {
+                const string target = "Assets/Scenes/GazeVoice VR.unity";
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy("Assets/Scenes/StudyExperiment_Pristine.unity", target, overwrite: true);
+                AssetDatabase.ImportAsset(target, ImportAssetOptions.ForceUpdate);
+                restored.Add(target);
+            }
+
+            if (restored.Count == 0)
+                return new { ok = false, error = "No pristine backup scenes found in Assets/Scenes/Pristine/." };
+
+            string sceneToOpen;
+            if (!String.IsNullOrEmpty(openAfter) && File.Exists(openAfter)) sceneToOpen = openAfter;
+            else if (File.Exists("Assets/Scenes/GazeVoice VR.unity")) sceneToOpen = "Assets/Scenes/GazeVoice VR.unity";
+            else sceneToOpen = restored[0];
+
+            EditorSceneManager.OpenScene(sceneToOpen, OpenSceneMode.Single);
+            Undo.ClearAll();
+            FrameLoadedSceneHome();
+            return new { ok = true, reset_count = restored.Count, scenes = restored.ToArray(), scene = sceneToOpen, queued = false };
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+            return new { ok = false, error = ex.Message };
+        }
     }
 
     static object PerformOpenScene(string scenePath, bool reset)
@@ -644,6 +747,7 @@ internal static class GazeVoiceBridge
                 }
             }
             EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            if (reset) Undo.ClearAll();
             FrameLoadedSceneHome();
             return new { ok = true, scene = scenePath, reset_applied = resetApplied, already_open = false, queued = false };
         }

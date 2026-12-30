@@ -92,6 +92,8 @@ const S = {
   voiceError: null,
   study: null, // the latest study snapshot (in test_2d / test_3d modes)
   studyError: null,
+  studyNotice: null,
+  studySceneBusy: false,
   studyDraft: {
     participant_id: "P01",
     experience: "novice",
@@ -458,6 +460,7 @@ function syncStudyTimer() {
 
 async function studyPost(path, body) {
   S.studyError = null;
+  S.studyNotice = null;
   let response;
   try {
     response = await send("POST", path, body);
@@ -481,6 +484,59 @@ async function studyPost(path, body) {
   renderStudy();
   renderVoice();
   return response.data;
+}
+
+async function resetStudyScene(taskId, label) {
+  if (S.studySceneBusy) return;
+  S.studyError = null;
+  S.studyNotice = null;
+  S.studySceneBusy = true;
+  renderStudy();
+  try {
+    const response = await send("POST", "/api/study/scene", { task_id: taskId, reset: true, reset_voice: false });
+    const data = response.data || {};
+    if (!response.ok) {
+      S.studyError = data.error || "Couldn't reset scene in Unity.";
+    } else {
+      const file = ((data.scene_path || data.scene || "") + "").split("/").pop();
+      const name = label || taskId;
+      S.studyNotice = data.queued
+        ? `✓ Exiting Play mode to reset ${name}${file ? ` (${file})` : ""} to pristine…`
+        : `✓ Reset ${name}${file ? ` (${file})` : ""} to pristine.`;
+    }
+  } catch (err) {
+    S.studyError = (err && err.message) || "Couldn't reach the control center.";
+  } finally {
+    S.studySceneBusy = false;
+    renderStudy();
+  }
+}
+
+async function resetAllStudyScenes(openTaskId = "W0") {
+  if (S.studySceneBusy) return;
+  S.studyError = null;
+  S.studyNotice = null;
+  S.studySceneBusy = true;
+  renderStudy();
+  try {
+    const response = await send("POST", "/api/study/reset_scenes", { open_task_id: openTaskId, reset_voice: true });
+    const data = response.data || {};
+    if (!response.ok) {
+      S.studyError = data.error || "Couldn't reset all scenes in Unity.";
+    } else {
+      const file = ((data.scene || "") + "").split("/").pop();
+      const count = data.reset_count || 0;
+      S.studySelectedTask = openTaskId;
+      S.studyNotice = data.queued
+        ? `✓ Exiting Play mode to reset all scenes to pristine for the next participant…`
+        : `✓ Reset all ${count} scenes to pristine for the next participant${file ? ` (opened ${file})` : ""}.`;
+    }
+  } catch (err) {
+    S.studyError = (err && err.message) || "Couldn't reach the control center.";
+  } finally {
+    S.studySceneBusy = false;
+    renderStudy();
+  }
 }
 
 function studySessionActive() {
@@ -595,7 +651,7 @@ function renderStudy() {
       });
 
       const currentGazeMode = (S.state && S.state.settings && S.state.settings.gaze_mode) || "on";
-      const currentGazeSource = (S.state && S.state.settings && S.state.settings.gaze_source) || "mouse";
+      const currentGazeSource = (S.state && S.state.settings && S.state.settings.gaze_source) || "head";
       const gazeSelect = h("select", {
         class: "select",
         "aria-label": "Gaze condition (With Gaze or Without Gaze)",
@@ -611,6 +667,7 @@ function renderStudy() {
         "data-focus-key": "study-gaze-source",
         onchange: (e) => saveSetting("gaze_source", e.target.value),
       },
+      h("option", { value: "head", selected: currentGazeSource === "head" || null, text: "Center Z-axis (Head gaze)" }),
       h("option", { value: "mouse", selected: currentGazeSource === "mouse" || null, text: "Mouse focus" }),
       h("option", { value: "camera", selected: currentGazeSource === "camera" || null, text: "Camera webcam" })) : null;
 
@@ -679,6 +736,14 @@ function renderStudy() {
           onclick: () => runAction("unity_vr", "enter_vr"),
         }, "Enter VR"));
       }
+      actions.append(h("button", {
+        class: "key",
+        type: "button",
+        disabled: S.studySceneBusy || null,
+        "data-focus-key": "study-reset-all-scenes",
+        title: "Restore W0 and T1–T4 from pristine backups for the next participant",
+        onclick: () => resetAllStudyScenes("W0"),
+      }, S.studySceneBusy ? "Resetting…" : "Reset all scenes"));
       if (session && session.ended_at) {
         actions.append(
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export Trials CSV"),
@@ -736,6 +801,14 @@ function renderStudy() {
             "data-focus-key": "study-enter-vr",
             onclick: () => runAction("unity_vr", "enter_vr"),
           }, "Enter VR") : null,
+          h("button", {
+            class: "key",
+            type: "button",
+            disabled: S.studySceneBusy || null,
+            "data-focus-key": "study-reset-all-scenes",
+            title: "Restore W0 and T1–T4 from pristine backups for the next participant",
+            onclick: () => resetAllStudyScenes("W0"),
+          }, S.studySceneBusy ? "Resetting…" : "Reset all scenes"),
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Trials CSV"),
           h("a", { class: "key", href: "/api/study/export_goals.csv", download: "gazevoice_study_goals.csv" }, "Goals CSV"),
           h("button", {
@@ -755,6 +828,7 @@ function renderStudy() {
     }
 
     if (S.studyError) panel.append(h("p", { class: "study-error", text: S.studyError }));
+    if (S.studyNotice) panel.append(h("p", { class: "study-notice", text: S.studyNotice }));
 
     // Channel buttons for W0 + T1-T4 in Latin-Square order
     const taskRow = h("div", { class: "study-tasks", role: "tablist", "aria-label": "Room tasks" },
@@ -784,6 +858,27 @@ function renderStudy() {
       }));
     panel.append(taskRow);
 
+    // Quick per-scene & full reset bar for clean transitions between participants
+    const resetIds = ["W0", "T1", "T2", "T3", "T4"].filter((tid) => byId[tid]);
+    panel.append(h("div", { class: "study-reset-bar", role: "group", "aria-label": "Reset study scenes" },
+      h("span", { class: "study-reset-label", text: "Reset scene:" }),
+      resetIds.map((tid) => h("button", {
+        class: "key key-quiet",
+        type: "button",
+        disabled: S.studySceneBusy || null,
+        "data-focus-key": `study-reset-scene-${tid}`,
+        title: `Restore ${tid} (${(byId[tid].scene_path || "").split("/").pop()}) from pristine backup and open it`,
+        onclick: () => resetStudyScene(tid, tid),
+      }, `Reset ${tid}`)),
+      h("button", {
+        class: "key",
+        type: "button",
+        disabled: S.studySceneBusy || null,
+        "data-focus-key": "study-reset-all-bar",
+        title: "Restore all scenes (W0, T1–T4) from pristine backups and open W0 for the next participant",
+        onclick: () => resetAllStudyScenes("W0"),
+      }, "Reset all (next person)")));
+
     // Selected task readout + live timing breakdown
     const activeTask = byId[S.studySelectedTask] || tasks[0];
     const activeTrial = session && activeTask ? session.trials[activeTask.id] : null;
@@ -807,24 +902,11 @@ function renderStudy() {
             h("button", {
               class: "key key-quiet",
               type: "button",
+              disabled: S.studySceneBusy || null,
               "data-focus-key": "study-load-scene",
-              title: "Open this task's clean pristine Unity scene",
-              onclick: async () => {
-                S.studyError = "";
-                try {
-                  const res = await fetch("/api/study/scene", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "X-GazeVoice": "1" },
-                    body: JSON.stringify({ task_id: activeTask.id, reset: true }),
-                  });
-                  const data = await res.json().catch(() => ({}));
-                  if (!res.ok) S.studyError = data.error || "Couldn't open scene in Unity.";
-                } catch (err) {
-                  S.studyError = err.message || "Couldn't open scene in Unity.";
-                }
-                renderStudy();
-              },
-            }, "Load scene"))),
+              title: "Restore this task's pristine Unity scene and open it",
+              onclick: () => resetStudyScene(activeTask.id, activeTask.id),
+            }, "Reset & load scene"))),
         h("div", { class: "study-timer", id: "study-timer", text: activeTrial ? fmtElapsed(elapsedNow) : "00:00.0" })));
     }
 
@@ -869,7 +951,7 @@ function renderStudy() {
             type: "button",
             "data-focus-key": "study-task-reset",
             onclick: () => studyPost("/api/study/task", { action: "reset", task_id: activeTrial.task_id }),
-          }, "Reset"),
+          }, "Reset trial + scene"),
           st.recording_available ? h("button", {
             class: recActive ? "key study-rec-btn" : "key",
             type: "button",
@@ -1675,6 +1757,36 @@ function renderVoice() {
       }, input, h("button", { class: "key", type: "submit", "data-focus-key": "voice-send" }, "Send"));
       box.append(h("div", { class: "transport-mid" }, form,
         h("div", { class: "voice-aside" },
+          (vr || v.host === "unity" || S.state?.settings?.voice_host === "unity") ? h("button", {
+            class: "key key-quiet",
+            type: "button",
+            disabled: S.studySceneBusy || null,
+            "data-focus-key": "voice-reset-scene",
+            title: "Restore the open Unity scene to its pristine backup",
+            onclick: async () => {
+              S.voiceError = null;
+              S.studySceneBusy = true;
+              renderVoice();
+              try {
+                const response = await send("POST", "/api/study/scene", { task_id: "current", reset: true });
+                const data = response.data || {};
+                if (!response.ok) {
+                  S.voiceError = data.error || "Couldn't reset scene in Unity.";
+                } else {
+                  const file = ((data.scene_path || data.scene || "") + "").split("/").pop();
+                  S.studyNotice = data.queued
+                    ? `✓ Exiting Play mode to reset ${file || "scene"} to pristine…`
+                    : `✓ Reset ${file || "scene"} to pristine.`;
+                }
+              } catch (err) {
+                S.voiceError = (err && err.message) || "Couldn't reach the control center.";
+              } finally {
+                S.studySceneBusy = false;
+                renderVoice();
+                if (isTesting()) renderStudy();
+              }
+            },
+          }, "Reset scene") : null,
           h("button", {
             class: "key key-quiet",
             type: "button",
@@ -2058,15 +2170,17 @@ function renderRouting() {
   const gazeSection = mode === "test_2d"
     ? [
       routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off (Voice only)"], ["shadow", "Watch only"], ["on", "On (With Gaze)"]]),
-      routeRow("Gaze source", "gaze_source", settings.gaze_source, [["mouse", "Mouse"], ["camera", "Camera"]]),
+      routeRow("Gaze source", "gaze_source", settings.gaze_source, [["head", "Center Z-axis"], ["mouse", "Mouse"], ["camera", "Camera"]]),
       h("p", {
         class: "route-note",
         "data-tone": settings.gaze_mode !== "off" && settings.gaze_source === "camera" && !cameraReady ? "warn" : undefined,
         text: settings.gaze_mode === "off"
           ? "Gaze is OFF (Without Gaze condition). Voice edits rely on spoken names or your Unity selection."
-          : settings.gaze_source === "camera" && !cameraReady
-            ? "Camera gaze isn't calibrated yet — click Calibrate on the Gaze unit in the rack, or switch Gaze source to Mouse for an instant 2D liquid reticle."
-            : "2D Gaze shows a live liquid-glass focus reticle and 3D object highlight in Unity (SceneView & desktop Play mode).",
+          : settings.gaze_source === "head"
+            ? "2D Gaze casts along Unity's camera Z-axis center reticle (just like VR head gaze — no webcam or calibration needed)."
+            : settings.gaze_source === "camera" && !cameraReady
+              ? "Camera gaze isn't calibrated yet — switch Gaze source to Center Z-axis for instant head gaze, or click Calibrate on the Gaze unit in the rack."
+              : "2D Gaze shows a live liquid-glass focus reticle and 3D object highlight in Unity (SceneView & desktop Play mode).",
       }),
     ]
     : mode === "test_3d"
@@ -2106,9 +2220,12 @@ function renderRouting() {
 }
 
 function gazeRows(settings) {
+  const sourceChoices = settings.voice_host === "unity"
+    ? [["head", "Center Z-axis"], ["mouse", "Mouse"], ["camera", "Camera"]]
+    : [["camera", "Camera"], ["mouse", "Mouse"]];
   return [
     routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off"], ["shadow", "Watch only"], ["on", "On"]]),
-    routeRow("Gaze source", "gaze_source", settings.gaze_source, [["camera", "Camera"], ["mouse", "Mouse"]]),
+    routeRow("Gaze source", "gaze_source", settings.gaze_source, sourceChoices),
     h("p", { class: "route-note", text: "Gaze tells the editor what you were looking at when you say this, that or there. Watch only records it and compares it with your selection, but changes nothing. Mouse uses the pointer over the active 3D viewport, with an indicator in Unity. Just speak about that spot. Camera uses the Gaze unit in the rack: it has to be installed and calibrated, and until then voice uses your selection. The camera is only on while voice is on, or while you calibrate or test it, and no picture from the camera is kept." }),
     ...(settings.voice_host === "blender" ? [routeRow("Pictures · each unnamed target uses a little of your plan", "gaze_pictures", settings.gaze_pictures === true,
       [[false, "Off"], [true, "On"]]),

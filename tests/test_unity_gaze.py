@@ -418,3 +418,119 @@ class UnityCamera2DGazeTest(VoiceTestBase):
             self.assertIn("object's instance ID 100", text)
             self.assertIn("W0_WarmUp/Practice_Bowl/default", text)
             self.assertIn("material Ceramic_Glaze", text)
+
+
+class UnityHeadGazeTest(VoiceTestBase):
+    """Unity 2D desktop Z-axis head gaze reuses continuous cast samples like VR with no webcam or overlay."""
+
+    def setUp(self):
+        super().setUp()
+        self.bridge = UnityBridge()
+        self.cast_samples = []
+        self.ground_reply = {"ok": True, "point": [1.5, 0.0, 2.5], "plane": "y=0"}
+        orig = self.bridge.request
+
+        def handle(req, timeout=None):
+            if req["cmd"] == "gaze_cast":
+                self.bridge.requests.append(dict(req))
+                self.bridge.calls.append("gaze_cast")
+                return {
+                    "ok": True,
+                    "playing": False,
+                    "samples": [s for s in self.cast_samples if req["t0"] <= s["t"] <= req["t1"]],
+                }
+            if req["cmd"] == "gaze_ground" and req.get("viewport_id") is None:
+                self.bridge.requests.append(dict(req))
+                self.bridge.calls.append("gaze_ground")
+                return dict(self.ground_reply)
+            return orig(req, timeout)
+
+        self.bridge.request = handle
+        self.stt = FakeStt(["make this red"], words=[{"text": "this", "start": 0.4, "end": 0.6}])
+        self.refiner = FakeSession([TurnResult('{"kind":"command","text":"Make this red."}', False)])
+        self.editor = FakeSession([TurnResult("Made it red.", False, ["set_color"])])
+
+    @staticmethod
+    def _samples(uid, name, point, normal=(0.0, 0.0, 1.0), start=1001.0, end=1004.0, **extra):
+        out, t = [], start
+        while t <= end:
+            out.append({
+                "t": round(t, 4),
+                "uid": uid,
+                "name": name,
+                "parent": None,
+                "point": list(point) if uid is not None else None,
+                "normal": list(normal) if uid is not None else None,
+                "eyes": False,
+                **extra,
+            })
+            t += 1.0 / 30.0
+        return out
+
+    def start(self, mode="on"):
+        self.gaze = None
+        self.build(host="unity", vr=False, gaze_mode=mode, gaze_source="head").start()
+
+    def test_this_resolves_via_gaze_cast_with_center_source_and_piece_metadata(self):
+        self.bridge.selected = []
+        self.cast_samples = self._samples(
+            116, "Practice_Bowl", (1.0, 0.5, 2.0),
+            root="TableSet", root_uid=100, path="W0_WarmUp/TableSet/Practice_Bowl", material="Ceramic",
+        )
+        self.start()
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        self.assertEqual(record["gaze"]["host"], "unity")
+        self.assertEqual(record["gaze"]["source"], "center")
+        self.assertEqual(record["gaze"]["targets"][0]["candidates"][0]["uid"], 116)
+        self.assertIn("gaze_cast", self.bridge.calls)
+        self.assertTrue([r for r in self.bridge.requests if r["cmd"] == "gaze_validate"])
+        for skipped in ("vr_gaze", "gaze_pick", "gaze_view"):
+            self.assertNotIn(skipped, self.bridge.calls)
+        self.assertIn("Unity camera Z-axis center gaze", self.editor.sent[0])
+        self.assertIn("TableSet", self.editor.sent[0])
+        self.assertIn("material Ceramic", self.editor.sent[0])
+
+    def test_here_on_floor_resolves_as_surface_placement_point(self):
+        self.bridge.selected = []
+        self.cast_samples = self._samples(7, "Floor", (2.0, 0.0, 4.0), normal=(0.0, 1.0, 0.0))
+        self.stt = FakeStt(["make a lamp here"], words=[{"text": "here", "start": 0.9, "end": 1.1}])
+        self.refiner = FakeSession([TurnResult('{"kind":"command","text":"Make a lamp here."}', False)])
+        self.start()
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        miss = record["gaze"]["misses"][0]
+        self.assertEqual(miss["plane"], "surface")
+        self.assertEqual(miss["on"], "Floor")
+        self.assertEqual(miss["point"], [2.0, 0.0, 4.0])
+        self.assertIn("placement point (2.00, 0.00, 4.00) on Floor", self.editor.sent[0])
+
+    def test_here_in_empty_space_falls_back_to_center_gaze_ground(self):
+        self.bridge.selected = []
+        self.cast_samples = self._samples(None, None, (0.0, 0.0, 0.0))
+        self.stt = FakeStt(["put a chair here"], words=[{"text": "here", "start": 0.9, "end": 1.1}])
+        self.refiner = FakeSession([TurnResult('{"kind":"command","text":"Put a chair here."}', False)])
+        self.start()
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        self.assertEqual(record["gaze"]["status"], "resolved")
+        self.assertEqual(record["gaze"]["misses"][0]["point"], [1.5, 0.0, 2.5])
+        ground_reqs = [r for r in self.bridge.requests if r["cmd"] == "gaze_ground"]
+        self.assertEqual(len(ground_reqs), 1)
+        self.assertEqual(ground_reqs[0]["point"], [0.5, 0.5])
+        self.assertIn("placement point (1.50, 0.00, 2.50)", self.editor.sent[0])
+
+    def test_poll_reports_live_head_gaze_without_desktop_overlay_and_toggles_mode(self):
+        from .test_voice_service import wait_for
+        self.start("on")
+        self.assertTrue(self.service.snapshot()["gaze"]["live"])
+        wait_for(lambda: self.bridge.polls)
+        poll = self.bridge.polls[-1]
+        self.assertTrue(poll["gaze_live"])
+        self.assertEqual(poll["gaze_source"], "head")
+        self.assertFalse(poll["desktop_overlay"])
+
+        self.assertTrue(self.service.set_gaze_mode("off"))
+        self.assertFalse(self.service.snapshot()["gaze"]["live"])
+        self.assertTrue(self.service.set_gaze_mode("on"))
+        self.assertTrue(self.service.snapshot()["gaze"]["live"])
