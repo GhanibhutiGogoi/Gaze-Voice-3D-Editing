@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"GazeVoice control center → {url}   (Ctrl+C to stop)", flush=True)
     else:
         print(f"GazeVoice [{MODE_SPECS[app_mode]['label']}] → {url}   (Ctrl+C to stop)", flush=True)
+        print(f"Study data → {center.study.studies_dir}", flush=True)
     if not args.no_browser:
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()
 

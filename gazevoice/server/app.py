@@ -33,6 +33,7 @@ from ..components.unity_bridge import BRIDGE_PORT
 from ..events import EventBus
 from ..jobs import Job, JobAlreadyRunning, JobError, JobManager
 from ..mlagents import TrainingError, recent_runs
+from ..paths import default_paths
 from ..probes import ProbeTimedOut
 from ..providers import (
     ChatClient,
@@ -45,7 +46,15 @@ from ..providers import (
 )
 from ..screen_recorder import ScreenRecorder
 from ..settings import Settings, project_key, save_settings, update_settings
-from ..study import APP_MODES, MODE_SPECS, TASK_BY_ID, StudyTracker, apply_mode_settings, bundled_study_project
+from ..study import (
+    APP_MODES,
+    MODE_SPECS,
+    TASK_BY_ID,
+    StudyTracker,
+    apply_mode_settings,
+    bundled_study_project,
+    default_studies_dir,
+)
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
 from ..workflow import WorkflowCheck, workflow_stages
@@ -99,6 +108,7 @@ class ControlCenter:
         keys: KeyStore | None = None,
         app_mode: str = "product",
         persisted_settings: Settings | None = None,
+        studies_dir: Path | None = None,
     ):
         if app_mode not in APP_MODES:
             raise ValueError(f"Unknown app mode: {app_mode}")
@@ -110,8 +120,14 @@ class ControlCenter:
         self.components = {c.id: c for c in components}
         self.order = [c.id for c in components]
         self.bus = bus or EventBus()
+        if studies_dir is not None:
+            resolved_studies_dir = Path(studies_dir)
+        elif ctx.paths.root.resolve() == default_paths().root.resolve():
+            resolved_studies_dir = default_studies_dir(fallback=ctx.paths.logs / "studies")
+        else:
+            resolved_studies_dir = ctx.paths.logs / "studies"
         self.study = StudyTracker(
-            ctx.paths.logs / "studies",
+            resolved_studies_dir,
             app_mode,
             self.bus,
             recorder_factory=ScreenRecorder,
@@ -124,8 +140,16 @@ class ControlCenter:
         self._start_lock = threading.Lock()
         self.keys = keys or KeyStore(ctx.runner)
         self.url: str | None = None  # where this server is listening; make_server sets it
+        voice_logs_dir = self.study.studies_dir if app_mode in ("test_2d", "test_3d") else self.ctx.paths.logs
         self._voice_factory = voice_factory or (
-            lambda sources: build_voice(self.ctx, self.bus, sources, self.keys, control_url=self.url))
+            lambda sources: build_voice(
+                self.ctx,
+                self.bus,
+                sources,
+                self.keys,
+                control_url=self.url,
+                logs_dir=voice_logs_dir,
+            ))
         self._models: dict[str, tuple[float, list[str]]] = {}  # provider id → (when, model ids)
         self._provider_lock = threading.Lock()
         self.voice = None
@@ -311,6 +335,29 @@ class ControlCenter:
             if WORKFLOW_ID in running:
                 raise JobAlreadyRunning(WORKFLOW_ID, running[WORKFLOW_ID])
             return self.jobs.start("voice", "start", work)
+
+    def ensure_voice_started(self) -> dict:
+        """Start voice if not already running/starting; never raise on missing prerequisites."""
+        if self.voice is not None and self.voice.state not in ("off", "error"):
+            return {"status": "already_on"}
+        running = self.jobs.running()
+        if "voice" in running:
+            return {"status": "starting", "job_id": running["voice"]}
+        try:
+            job = self.voice_start()
+        except VoiceNotReady as exc:
+            return {
+                "status": "not_ready",
+                "missing": list(exc.missing),
+                "error": "Voice couldn't auto-start yet: " + "; ".join(exc.missing),
+            }
+        except JobAlreadyRunning as exc:
+            return {
+                "status": "busy",
+                "job_id": exc.job_id,
+                "error": "Voice couldn't auto-start while another check is running.",
+            }
+        return {"status": "starting", "job_id": job.id}
 
     def voice_stop(self) -> dict:
         if self.voice is not None:
@@ -883,7 +930,13 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "/api/study/session":
                 action = body.get("action")
                 if action == "end":
-                    return self._json(200, study.end_session())
+                    snap = study.end_session()
+                    if self.center.app_mode in ("test_2d", "test_3d"):
+                        try:
+                            self.center.voice_stop()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    return self._json(200, snap)
                 if action in ("update", "withdraw"):
                     update_kwargs = {
                         k: body[k]
@@ -921,6 +974,9 @@ class _Handler(BaseHTTPRequestHandler):
                     order_index=body.get("order_index", 0),
                     **start_kwargs,
                 )
+                if self.center.app_mode in ("test_2d", "test_3d"):
+                    snap = dict(snap)
+                    snap["voice_auto"] = self.center.ensure_voice_started()
                 return self._json(200, snap)
             if path == "/api/study/task":
                 action = body.get("action")

@@ -6,8 +6,10 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Partial downloads
+# Partial downloads and temporary study capture intermediates
 *.part
+study_data/**/.*.tmp
+study_data/recordings/*_raw.mp4
 
 # Design tool cache (the design sidecar .impeccable/design.json is kept)
 .impeccable/hook.cache.json
