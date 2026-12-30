@@ -116,7 +116,20 @@ class ControlCenter:
         self.app_mode = app_mode
         self.ctx.app_mode = app_mode
         self._persisted_settings = persisted_settings or ctx.settings
-        self.ctx.settings = apply_mode_settings(self._persisted_settings, app_mode)
+        self._study_gaze_mode: str | None = MODE_SPECS[app_mode]["gaze_mode"]
+        self._study_gaze_source: str | None = (
+            "mouse"
+            if app_mode == "test_2d"
+            and self._persisted_settings.gaze_source == "camera"
+            and not camera_gaze_installed(ctx.paths)
+            else None
+        )
+        self.ctx.settings = apply_mode_settings(
+            self._persisted_settings,
+            app_mode,
+            gaze_mode=self._study_gaze_mode,
+            gaze_source=self._study_gaze_source,
+        )
         self.components = {c.id: c for c in components}
         self.order = [c.id for c in components]
         self.bus = bus or EventBus()
@@ -512,7 +525,13 @@ class ControlCenter:
                 cand = Path(current_proj)
                 if cand.is_dir() and (bundled is None or cand.resolve() != bundled):
                     study_override = cand
-        effective = apply_mode_settings(updated, self.app_mode, study_project=study_override)
+        effective = apply_mode_settings(
+            updated,
+            self.app_mode,
+            study_project=study_override,
+            gaze_mode=self._study_gaze_mode,
+            gaze_source=self._study_gaze_source,
+        )
         self.ctx.settings = effective
         self.bus.publish("settings.updated", effective.to_dict())
 
@@ -615,17 +634,47 @@ class ControlCenter:
     def update_settings(self, changes: dict) -> dict:
         spec = MODE_SPECS[self.app_mode]
         locked = set(spec["locked_settings"])
-        if locked:
+        prev_gaze_mode = self.ctx.settings.gaze_mode
+        if spec["testing"]:
             for key in locked:
                 if key in changes and changes[key] != spec[key]:
                     raise ValueError(f"{spec['label']} locks {key} to {spec[key]}.")
-            base_changes = {k: v for k, v in changes.items() if k not in locked}
+            base_changes = {k: v for k, v in changes.items() if k not in locked and k != "gaze_mode"}
+            if "gaze_mode" in changes:
+                validated = update_settings(Settings(), {"gaze_mode": changes["gaze_mode"]})
+                self._study_gaze_mode = validated.gaze_mode
+            if "gaze_source" in changes:
+                self._study_gaze_source = None
             updated_persisted = update_settings(self._persisted_settings, base_changes) if base_changes else self._persisted_settings
             self._save_settings(updated_persisted)
+            if "gaze_mode" in changes:
+                snap = self.study.snapshot()
+                sess = snap.get("session")
+                if sess and not sess.get("ended_at"):
+                    try:
+                        self.study.update_session(gaze_mode=self.ctx.settings.gaze_mode)
+                    except ValueError:
+                        pass
+            self._apply_live_gaze_change(prev_gaze_mode)
             return self.ctx.settings.to_dict()
         updated = update_settings(self.ctx.settings, changes)
         self._save_settings(updated)
+        self._apply_live_gaze_change(prev_gaze_mode)
         return updated.to_dict()
+
+    def _apply_live_gaze_change(self, prev_gaze_mode: str) -> None:
+        voice = self.voice
+        new_mode = self.ctx.settings.gaze_mode
+        if voice is None or voice.state in ("off", "error") or new_mode == prev_gaze_mode:
+            return
+        if not hasattr(voice, "set_gaze_mode"):
+            return
+        if voice.set_gaze_mode(new_mode) and self._voice_config is not None:
+            # Keep _voice_config in sync when only gaze_mode changed live so the UI doesn't ask for a restart.
+            states = self._last or {}
+            if states:
+                sources = self.sources(states)
+                self._voice_config = self._voice_config_now(sources)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -968,6 +1017,9 @@ class _Handler(BaseHTTPRequestHandler):
                     start_kwargs["record_screen"] = body["record_screen"]
                 if "record_audio" in body:
                     start_kwargs["record_audio"] = body["record_audio"]
+                if "gaze_mode" in body and body["gaze_mode"] is not None:
+                    self.center.update_settings({"gaze_mode": body["gaze_mode"]})
+                start_kwargs["gaze_mode"] = self.center.ctx.settings.gaze_mode
                 snap = study.start_session(
                     participant_id=str(body.get("participant_id", "")),
                     experience=str(body.get("experience", "novice")),

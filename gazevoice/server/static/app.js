@@ -594,6 +594,26 @@ function renderStudy() {
         onchange: (e) => { S.studyDraft.record_audio = Boolean(e.target.checked); },
       });
 
+      const currentGazeMode = (S.state && S.state.settings && S.state.settings.gaze_mode) || "on";
+      const currentGazeSource = (S.state && S.state.settings && S.state.settings.gaze_source) || "mouse";
+      const gazeSelect = h("select", {
+        class: "select",
+        "aria-label": "Gaze condition (With Gaze or Without Gaze)",
+        "data-focus-key": "study-gaze-mode",
+        onchange: (e) => saveSetting("gaze_mode", e.target.value),
+      },
+      h("option", { value: "on", selected: currentGazeMode === "on" || null, text: "With Gaze (On)" }),
+      h("option", { value: "off", selected: currentGazeMode === "off" || null, text: "Without Gaze (Off)" }),
+      h("option", { value: "shadow", selected: currentGazeMode === "shadow" || null, text: "Watch only (Log)" }));
+      const sourceSelect = !is3d ? h("select", {
+        class: "select",
+        "aria-label": "2D Gaze source",
+        "data-focus-key": "study-gaze-source",
+        onchange: (e) => saveSetting("gaze_source", e.target.value),
+      },
+      h("option", { value: "mouse", selected: currentGazeSource === "mouse" || null, text: "Mouse focus" }),
+      h("option", { value: "camera", selected: currentGazeSource === "camera" || null, text: "Camera webcam" })) : null;
+
       const form = h("form", {
         class: "study-form-grid",
         onsubmit: async (e) => {
@@ -602,6 +622,7 @@ function renderStudy() {
             participant_id: S.studyDraft.participant_id.trim(),
             experience: S.studyDraft.experience,
             order_index: Number(S.studyDraft.order_index),
+            gaze_mode: (S.state && S.state.settings && S.state.settings.gaze_mode) || "on",
             experimenter_id: S.studyDraft.experimenter_id.trim(),
             observer_id: S.studyDraft.observer_id.trim(),
             record_screen: Boolean(S.studyDraft.record_screen),
@@ -620,6 +641,8 @@ function renderStudy() {
         h("label", { class: "study-field" }, h("span", { text: "Participant ID" }), pidInput),
         h("label", { class: "study-field" }, h("span", { text: "3D Experience" }), expSelect),
         h("label", { class: "study-field" }, h("span", { text: "Task Order" }), orderSelect),
+        h("label", { class: "study-field" }, h("span", { text: "Gaze" }), gazeSelect),
+        sourceSelect ? h("label", { class: "study-field" }, h("span", { text: "2D Source" }), sourceSelect) : null,
         h("button", {
           class: "key key-primary",
           type: "submit",
@@ -681,14 +704,24 @@ function renderStudy() {
       const vrComp = component("unity_vr");
       const canLaunchUnity = Boolean(unityComp && (unityComp.actions || []).some((a) => a.id === "launch"));
       const canEnterVr = Boolean(is3d && vrComp && (vrComp.actions || []).some((a) => a.id === "enter_vr"));
+      const liveGazeMode = (S.state && S.state.settings && S.state.settings.gaze_mode) || session.gaze_mode || "on";
+      const liveGazeOn = liveGazeMode !== "off";
       panel.append(h("div", { class: "study-bar" },
         h("div", { class: "study-session-id" },
           h("span", {}, h("b", { text: "Cond " }), (session.condition || session.group).toUpperCase()),
+          h("span", {}, h("b", { text: "Gaze " }), liveGazeOn ? (liveGazeMode === "shadow" ? "WATCH" : "ON") : "OFF"),
           h("span", {}, h("b", { text: "Participant " }), session.participant_id),
           h("span", {}, h("b", { text: "Skill " }), session.experience),
           session.experimenter_id ? h("span", {}, h("b", { text: "Exp " }), session.experimenter_id) : null,
           h("span", {}, h("b", { text: "Order " }), session.task_order.join(" → "))),
         h("div", { class: "study-actions" },
+          h("button", {
+            class: "key",
+            type: "button",
+            "data-focus-key": "study-gaze-toggle",
+            title: liveGazeOn ? "Switch to Without Gaze (voice only)" : "Switch to With Gaze (liquid focus reticle on)",
+            onclick: () => saveSetting("gaze_mode", liveGazeOn ? "off" : "on"),
+          }, liveGazeOn ? "Gaze: ON" : "Gaze: OFF"),
           canLaunchUnity ? h("button", {
             class: "key",
             type: "button",
@@ -1535,19 +1568,28 @@ function renderVoice() {
     const muted = Boolean(v.muted);
     const hostName = vr ? "Unity VR" : v.host === "unity" ? "Unity" : "Blender";
     const word = v.state === "editing" ? `Working in ${hostName}…` : muted && v.state === "ready" ? "Listening paused" : defaultWord;
+    const gazeOff = (S.state?.settings?.gaze_mode || "on") === "off";
     if (handsFree) {
       $("voice-note").textContent = appMode() === "test_2d"
-        ? "2D Testing (Unity Desktop): look or point in Unity SceneView and just speak naturally — no button needed."
+        ? (gazeOff
+          ? "2D Testing (Unity Desktop · Without Gaze): voice-only editing in Unity — gaze reticle and gaze targeting are off."
+          : "2D Testing (Unity Desktop · With Gaze): move the liquid focus reticle over Unity (Scene or Play view) and speak naturally — no button needed.")
         : appMode() === "test_3d"
-          ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, and just speak naturally. No controller button needed. Edits stay saved in Unity."
+          ? (gazeOff
+            ? "3D Testing (Unity VR · Without Gaze): voice-only editing in VR — gaze reticle and gaze targeting are off."
+            : "3D Testing (Unity VR · With Gaze): press Enter VR, put the headset on, look at the target, and speak naturally. No controller button needed. Edits stay saved in Unity.")
           : vr
             ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally — no controller button needed. Edits made while playing are kept."
             : `Hands-free in ${hostName}: just speak naturally — no button needed. GazeVoice ignores chatter and sends real commands automatically.`;
     } else {
       $("voice-note").textContent = appMode() === "test_2d"
-        ? `2D Testing (Unity Desktop): look or point in Unity SceneView, hold ${key}, speak the task edit, and let go.`
+        ? (gazeOff
+          ? `2D Testing (Unity Desktop · Without Gaze): hold ${key}, speak the task edit, and let go (gaze is off).`
+          : `2D Testing (Unity Desktop · With Gaze): aim the liquid focus reticle in Unity, hold ${key}, speak the task edit, and let go.`)
         : appMode() === "test_3d"
-          ? "3D Testing (Unity VR): press Enter VR, put the headset on, look at the target, and just speak naturally. Edits stay saved in Unity."
+          ? (gazeOff
+            ? "3D Testing (Unity VR · Without Gaze): voice-only editing in VR — gaze reticle and gaze targeting are off."
+            : "3D Testing (Unity VR · With Gaze): press Enter VR, put the headset on, look at the target, and speak naturally. Edits stay saved in Unity.")
           : vr
             ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally. Edits made while playing are kept."
             : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
@@ -2005,20 +2047,37 @@ function renderRouting() {
   const hostLockNote = mode === "test_2d"
     ? h("div", { class: "route-row" },
       h("span", { class: "route-label", text: "Testing mode" }),
-      h("span", { class: "route-locked", text: "2D Testing · Unity Desktop · Gaze ON" }))
+      h("span", { class: "route-locked", text: "2D Testing · Unity Desktop" }))
     : mode === "test_3d"
       ? h("div", { class: "route-row" },
         h("span", { class: "route-label", text: "Testing mode" }),
-        h("span", { class: "route-locked", text: "3D Testing · Unity VR · Gaze ON" }))
+        h("span", { class: "route-locked", text: "3D Testing · Unity VR" }))
       : routeRow("3D host", "voice_host", settings.voice_host, [["blender", "Blender"], ["unity", "Unity"], ["unity_vr", "Unity VR"]]);
+  const gazeComp = component("gaze");
+  const cameraReady = Boolean(gazeComp && gazeComp.health === "ready");
   const gazeSection = mode === "test_2d"
     ? [
-      routeRow("Gaze source", "gaze_source", settings.gaze_source, [["camera", "Camera"], ["mouse", "Mouse"]]),
-      h("p", { class: "route-note", text: "2D Testing locks Gaze ON. Choose calibrated Camera tracking or Mouse stand-in over Unity SceneView." }),
+      routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off (Voice only)"], ["shadow", "Watch only"], ["on", "On (With Gaze)"]]),
+      routeRow("Gaze source", "gaze_source", settings.gaze_source, [["mouse", "Mouse"], ["camera", "Camera"]]),
+      h("p", {
+        class: "route-note",
+        "data-tone": settings.gaze_mode !== "off" && settings.gaze_source === "camera" && !cameraReady ? "warn" : undefined,
+        text: settings.gaze_mode === "off"
+          ? "Gaze is OFF (Without Gaze condition). Voice edits rely on spoken names or your Unity selection."
+          : settings.gaze_source === "camera" && !cameraReady
+            ? "Camera gaze isn't calibrated yet — click Calibrate on the Gaze unit in the rack, or switch Gaze source to Mouse for an instant 2D liquid reticle."
+            : "2D Gaze shows a live liquid-glass focus reticle and 3D object highlight in Unity (SceneView & desktop Play mode).",
+      }),
     ]
     : mode === "test_3d"
       ? [
-        h("p", { class: "route-note", text: "3D Testing locks Gaze ON inside the headset (Quest Pro eye tracking when active, otherwise head direction)." }),
+        routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off (Voice only)"], ["shadow", "Watch only"], ["on", "On (With Gaze)"]]),
+        h("p", {
+          class: "route-note",
+          text: settings.gaze_mode === "off"
+            ? "3D VR Gaze is OFF (Without Gaze condition). The headset gaze reticle and gaze targeting are disabled."
+            : "3D VR Gaze is ON inside the headset (Quest Pro eye tracking when active, otherwise head-gaze direction).",
+        }),
       ]
       : settings.voice_host === "unity_vr" ? vrGazeRows(settings) : [cameraRow(settings.camera_device), ...gazeRows(settings)];
   box.append(
@@ -2260,6 +2319,8 @@ async function saveSetting(key, value) {
     if (!response.ok) throw new Error((response.data && response.data.error) || `HTTP ${response.status}`);
     if (S.state) S.state.settings = response.data;
     preservingFocus(renderRouting);
+    renderStudy();
+    renderVoice();
     refresh();
   } catch (error) {
     if (note) {

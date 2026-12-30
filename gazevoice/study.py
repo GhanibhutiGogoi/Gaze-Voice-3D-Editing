@@ -43,8 +43,8 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
         "group": "2d",
         "voice_host": "unity",
         "gaze_mode": "on",
-        "locked_settings": ("voice_host", "gaze_mode"),
-        "subtitle": "Between-subjects Group A: Unity Desktop SceneView with 2D gaze + voice.",
+        "locked_settings": ("voice_host",),
+        "subtitle": "Group A (2D Unity Desktop): supports With Gaze and Without Gaze + voice.",
     },
     "test_3d": {
         "id": "test_3d",
@@ -54,8 +54,8 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
         "group": "3d",
         "voice_host": "unity_vr",
         "gaze_mode": "on",
-        "locked_settings": ("voice_host", "gaze_mode"),
-        "subtitle": "Between-subjects Group B: Unity VR headset with 3D gaze + voice.",
+        "locked_settings": ("voice_host",),
+        "subtitle": "Group B (3D Unity VR): supports With Gaze and Without Gaze + voice.",
     },
 }
 
@@ -283,6 +283,7 @@ CSV_COLUMNS = (
     "status",
     # session / loaded metadata
     "condition",
+    "gaze_mode",
     "room_id",
     "room_sequence",
     "task_name",
@@ -424,8 +425,15 @@ def _is_valid_unity_project(path: Path) -> bool:
     return (path / "Assets").is_dir() and (path / "ProjectSettings" / "ProjectVersion.txt").is_file()
 
 
-def apply_mode_settings(settings: Settings, app_mode: str, *, study_project: Path | None = None) -> Settings:
-    """Return effective Settings with testing-mode host, gaze locks, and bundled study project applied."""
+def apply_mode_settings(
+    settings: Settings,
+    app_mode: str,
+    *,
+    study_project: Path | None = None,
+    gaze_mode: str | None = None,
+    gaze_source: str | None = None,
+) -> Settings:
+    """Return effective Settings with testing-mode host lock, gaze default/override, and bundled study project."""
     if app_mode not in MODE_SPECS:
         raise ValueError(f"Unknown app mode: {app_mode}")
     spec = MODE_SPECS[app_mode]
@@ -433,8 +441,10 @@ def apply_mode_settings(settings: Settings, app_mode: str, *, study_project: Pat
         return settings
     updates: dict[str, Any] = {
         "voice_host": spec["voice_host"],
-        "gaze_mode": spec["gaze_mode"],
+        "gaze_mode": gaze_mode if gaze_mode is not None else spec["gaze_mode"],
     }
+    if gaze_source is not None:
+        updates["gaze_source"] = gaze_source
     project = study_project if study_project is not None else bundled_study_project()
     if project is not None and _is_valid_unity_project(project):
         resolved = str(project.resolve())
@@ -770,6 +780,7 @@ class StudyTracker:
                     "app_mode": s["app_mode"],
                     "group": s["group"],
                     "condition": s["condition"],
+                    "gaze_mode": s.get("gaze_mode", "on"),
                     "participant_id": s["participant_id"],
                     "experience": s["experience"],
                     "order_index": s["order_index"],
@@ -829,6 +840,7 @@ class StudyTracker:
         scene_version: str = SCENE_VERSION,
         record_screen: bool = False,
         record_audio: bool = False,
+        gaze_mode: str = "on",
     ) -> dict[str, Any]:
         pid = str(participant_id or "").strip()
         if not _PARTICIPANT_RE.fullmatch(pid):
@@ -837,6 +849,8 @@ class StudyTracker:
             raise ValueError(f"Experience must be one of {', '.join(EXPERIENCES)}.")
         if not isinstance(order_index, int) or isinstance(order_index, bool) or not (0 <= order_index < len(LATIN_SQUARE_ORDERS)):
             raise ValueError(f"order_index must be 0..{len(LATIN_SQUARE_ORDERS) - 1}.")
+        if gaze_mode not in ("off", "shadow", "on"):
+            raise ValueError("gaze_mode must be off, shadow or on.")
         exp_id = _validate_text("experimenter_id", str(experimenter_id or "").strip(), 64)
         obs_id = _validate_text("observer_id", str(observer_id or "").strip(), 64)
         scene_ver = _validate_text("scene_version", str(scene_version or SCENE_VERSION).strip(), 64) or SCENE_VERSION
@@ -875,6 +889,7 @@ class StudyTracker:
                 "app_mode": self.app_mode,
                 "group": group,
                 "condition": condition_for_mode(self.app_mode),
+                "gaze_mode": gaze_mode,
                 "participant_id": pid,
                 "experience": experience,
                 "order_index": order_index,
@@ -928,6 +943,7 @@ class StudyTracker:
         device_3d: str | None = None,
         record_screen: bool | None = None,
         record_audio: bool | None = None,
+        gaze_mode: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if self._session is None:
@@ -965,6 +981,10 @@ class StudyTracker:
                 rec_audio = _validate_bool("record_audio", record_audio)
                 s["record_audio"] = rec_audio
                 s["recording_compression"] = CompressionConfig(audio="aac 64k" if rec_audio else "none").to_dict()
+            if gaze_mode is not None:
+                if gaze_mode not in ("off", "shadow", "on"):
+                    raise ValueError("gaze_mode must be off, shadow or on.")
+                s["gaze_mode"] = gaze_mode
             self._persist_locked(write_csv=True, update_master=bool(s["ended_at"]))
             snap = self.snapshot()
         self._publish()
@@ -1258,6 +1278,7 @@ class StudyTracker:
                 "scored": int(tv["scored"]),
                 "status": tv["status"] if tv["status"] in _TRIAL_STATUSES else "pending",
                 "condition": s["condition"],
+                "gaze_mode": s.get("gaze_mode", "on"),
                 "room_id": tv["room_id"],
                 "room_sequence": s["room_sequence"],
                 "task_name": tv["task_name"],
@@ -1390,6 +1411,7 @@ class StudyTracker:
             "app_mode": s["app_mode"],
             "group": s["group"],
             "condition": s["condition"],
+            "gaze_mode": s.get("gaze_mode", "on"),
             "participant_id": s["participant_id"],
             "experience": s["experience"],
             "order_index": s["order_index"],

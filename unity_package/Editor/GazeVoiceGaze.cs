@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
 
-// SceneView owns the coordinate conversion, picking and drawing. All calls run on the Editor main thread.
+// SceneView (Edit mode) and desktop GameView (non-VR Play mode) coordinate conversion,
+// triangle-accurate picking, liquid-glass gaze focus reticle, and live 3D focus highlight.
+// All calls run on the Unity Editor main thread.
 internal static class GazeVoiceGaze
 {
     sealed class Job
@@ -12,6 +15,18 @@ internal static class GazeVoiceGaze
         public JObject Request;
         public Action<object> Reply;
         public double Deadline;
+    }
+
+    sealed class Geometry
+    {
+        public GameObject Object;
+        public Bounds Bounds;
+        public Matrix4x4 Matrix;
+        public Renderer Renderer;
+        public Collider Collider;
+        public bool Loaded;
+        public Vector3[] Vertices;
+        public int[] Triangles;
     }
 
     static readonly Queue<Job> Jobs = new Queue<Job>();
@@ -22,13 +37,44 @@ internal static class GazeVoiceGaze
     static int revision;
     static string mode = "off", source = "mouse";
     static bool live;
-    static Vector2? pointer, marker;
-    static Vector2? hoverAt;
-    static double pointerAt, markerAt, sampledAt, lastPaint;
+    static Vector2? pointer, marker, smoothUV;
+    static double pointerAt, markerAt, sampledAt, lastPaint, lastHoverPick, lastFrameAt;
+    static float lockBlend;
     static JArray marks = new JArray();
-    static Texture2D bubble;
     static List<Geometry> geometry;
+
+    // Live hover state (works identically for Camera gaze and Mouse gaze)
+    static GameObject hoverObject;
     static string hoverName = "";
+    static Vector3 hoverPoint;
+    static Vector3 hoverNormal = Vector3.up;
+    static bool hoverHasPoint;
+    static Bounds hoverBounds;
+    static bool hoverHasBounds;
+
+    // Procedural liquid-glass UI assets (Edit mode IMGUI)
+    static Texture2D liquidIdleTex, liquidListenTex, rippleTex, pillTex;
+    static GUIStyle pillStyle, pillSubStyle, markTitleStyle, markItemStyle;
+
+    // Play-mode desktop overlay (non-VR GameView: HideAndDontSave GameObjects, zero MonoBehaviour needed)
+    static GameObject playRoot, playReticle, playRipple, playRing, playLabel, playLabelBack;
+    static TextMesh playLabelText;
+    static MeshRenderer playReticleRenderer, playRippleRenderer, playRingRenderer;
+    static Material playReticleIdleMat, playReticleListenMat, playRippleMat, playRingMat, playLabelBackMat;
+    static readonly List<Material> PlayMaterials = new List<Material>();
+    static bool playViewActive;
+    static Rect playScreenRect;
+    static Matrix4x4 playCamMatrix, playProjMatrix;
+    static string playLabelShown = "";
+    static bool playStraysSwept;
+
+    // Cached reflection for Play-mode desktop GameView & optional InputSystem mouse
+    static readonly Type GameViewType = Type.GetType("UnityEditor.GameView,UnityEditor");
+    static bool inputReflectChecked;
+    static PropertyInfo mouseCurrentProp;
+    static PropertyInfo mousePositionProp;
+    static MethodInfo readValueMethod;
+
     static string Token => Session + ":" + revision;
     static double Now => EditorApplication.timeSinceStartup;
 
@@ -36,16 +82,47 @@ internal static class GazeVoiceGaze
     {
         SceneView.duringSceneGui += OnGUI;
         EditorApplication.hierarchyChanged += () => Invalidate(false);
-        EditorApplication.focusChanged += focused => { if (!focused) { pointer = null; Repaint(); } };
+        EditorApplication.playModeStateChanged += OnPlayModeChanged;
+        AssemblyReloadEvents.beforeAssemblyReload += DestroyResources;
+        EditorApplication.focusChanged += focused =>
+        {
+            // Keep camera gaze alive regardless of OS focus; only clear stale mouse if pointer left SceneView.
+            if (!focused && source == "mouse" && EditorWindow.mouseOverWindow != view)
+            {
+                pointer = null;
+                ClearHover();
+                Repaint();
+            }
+        };
+    }
+
+    static void OnPlayModeChanged(PlayModeStateChange change)
+    {
+        if (change == PlayModeStateChange.EnteredPlayMode || change == PlayModeStateChange.EnteredEditMode)
+            SweepPlayStrays();
+        if (change == PlayModeStateChange.ExitingPlayMode || change == PlayModeStateChange.EnteredEditMode)
+        {
+            HidePlayOverlay(true);
+            playViewActive = false;
+            Invalidate(true);
+        }
+    }
+
+    static void ClearHover()
+    {
+        hoverObject = null;
+        hoverName = "";
+        hoverHasPoint = false;
+        hoverHasBounds = false;
     }
 
     static void Invalidate(bool viewportChanged = true)
     {
         if (viewportChanged) revision++;
-        pointer = marker = null;
-        hoverAt = null;
+        pointer = marker = smoothUV = null;
         marks.Clear();
-        hoverName = "";
+        ClearHover();
+        lockBlend = 0f;
         Repaint();
     }
 
@@ -54,22 +131,68 @@ internal static class GazeVoiceGaze
         mode = "off";
         live = false;
         Invalidate();
-        if (bubble != null) UnityEngine.Object.DestroyImmediate(bubble);
-        bubble = null;
+        DestroyResources();
         while (Jobs.Count > 0) Jobs.Dequeue().Reply(new { ok = false, error = "gaze_stopped" });
+    }
+
+    static void DestroyResources()
+    {
+        HidePlayOverlay(true);
+        DestroyObj(ref liquidIdleTex);
+        DestroyObj(ref liquidListenTex);
+        DestroyObj(ref rippleTex);
+        DestroyObj(ref pillTex);
+        pillStyle = pillSubStyle = markTitleStyle = markItemStyle = null;
+    }
+
+    static void DestroyObj<T>(ref T obj) where T : UnityEngine.Object
+    {
+        if (obj != null) UnityEngine.Object.DestroyImmediate(obj);
+        obj = null;
     }
 
     internal static void Tick()
     {
+        if (!playStraysSwept) { playStraysSwept = true; SweepPlayStrays(); }
         while (Jobs.Count > 0 && Jobs.Peek().Deadline < Now)
             Jobs.Dequeue().Reply(new { ok = false, error = "no_scene_view" });
-        if (!GazeVoiceBridge.VoiceIsOn && (live || pointer.HasValue || marker.HasValue || marks.Count > 0))
-        { live = false; Invalidate(false); }
-        if (pointer.HasValue && (Now - pointerAt > 0.25 || EditorWindow.mouseOverWindow != view))
-        { pointer = null; hoverName = ""; Repaint(); }
-        if (marker.HasValue && Now - markerAt > 0.5) { marker = null; Repaint(); }
-        if (view != null && GazeVoiceBridge.VoiceIsOn && live && mode != "off" && Now - lastPaint > 0.05)
-        { lastPaint = Now; view.Repaint(); }
+
+        if (!GazeVoiceBridge.VoiceIsOn && (live || pointer.HasValue || marker.HasValue || marks.Count > 0 || playRoot != null))
+        {
+            live = false;
+            HidePlayOverlay(false);
+            Invalidate(false);
+        }
+
+        if (pointer.HasValue && !EditorApplication.isPlaying && (Now - pointerAt > 0.6 || EditorWindow.mouseOverWindow != view))
+        {
+            pointer = null;
+            if (source == "mouse") ClearHover();
+            Repaint();
+        }
+        if (marker.HasValue && Now - markerAt > 1.5)
+        {
+            marker = null;
+            if (source == "camera") ClearHover();
+            Repaint();
+        }
+
+        bool desktopPlay = EditorApplication.isPlaying && !GazeVoiceBridge.VoiceInVr;
+        if (desktopPlay)
+        {
+            TickDesktopPlayMode();
+            return;
+        }
+        if (playRoot != null) HidePlayOverlay(false);
+        playViewActive = false;
+
+        // Wake up SceneView even before the user moves the mouse over Unity so camera gaze initializes immediately.
+        var targetView = view != null ? view : SceneView.lastActiveSceneView;
+        if (targetView != null && GazeVoiceBridge.VoiceIsOn && live && mode != "off" && Now - lastPaint > 0.033)
+        {
+            lastPaint = Now;
+            targetView.Repaint();
+        }
     }
 
     internal static void Poll(JObject request)
@@ -79,6 +202,7 @@ internal static class GazeVoiceGaze
         var nextLive = request.Value<bool?>("gaze_live") ?? false;
         if (nextMode != mode || nextSource != source || nextLive != live) Invalidate();
         mode = nextMode; source = nextSource; live = nextLive;
+        if (mode == "off" || !live) HidePlayOverlay(false);
         if (!request.ContainsKey("marker") && marker.HasValue && nextLive && nextSource == "camera") markerAt = Now;
         if (request.ContainsKey("marker"))
         {
@@ -90,25 +214,57 @@ internal static class GazeVoiceGaze
 
     internal static void Request(JObject request, Action<object> reply)
     {
-        if (request.Value<string>("cmd") == "gaze_view")
+        string cmd = request.Value<string>("cmd");
+        if (cmd == "gaze_validate")
         {
-            if (view == null || view != SceneView.lastActiveSceneView || content.width <= 0 || content.height <= 0)
-                reply(new { ok = false, error = "no_scene_view" });
-            else reply(ViewReply());
+            reply(Validate(request));
             return;
         }
-        if (request.Value<string>("cmd") == "gaze_validate")
-        { reply(Validate(request)); return; }
         // Clearing an overlay does not need a live SceneView or a viewport token.
-        if (request.Value<string>("cmd") == "gaze_show" && request["marks"] is JArray empty && empty.Count == 0)
-        { marks.Clear(); marker = null; Repaint(); reply(new { ok = true }); return; }
+        if (cmd == "gaze_show" && request["marks"] is JArray empty && empty.Count == 0)
+        {
+            marks.Clear();
+            marker = null;
+            Repaint();
+            reply(new { ok = true });
+            return;
+        }
+        bool desktopPlay = EditorApplication.isPlaying && !GazeVoiceBridge.VoiceInVr;
+        if (cmd == "gaze_view")
+        {
+            if (desktopPlay)
+            {
+                if (TryUpdatePlayCamera(out var cam)) reply(PlayViewReply());
+                else reply(new { ok = false, error = "no_scene_view" });
+                return;
+            }
+            if (view != null && view == SceneView.lastActiveSceneView && content.width > 0 && content.height > 0)
+            {
+                reply(ViewReply());
+                return;
+            }
+            // SceneView exists but hasn't painted once yet: queue and trigger repaint instead of failing immediately.
+            var active = SceneView.lastActiveSceneView;
+            if (active == null) { reply(new { ok = false, error = "no_scene_view" }); return; }
+            if (Jobs.Count >= 16) { reply(new { ok = false, error = "gaze_busy" }); return; }
+            Jobs.Enqueue(new Job { Request = request, Reply = reply, Deadline = Now + 1.5 });
+            active.Repaint();
+            return;
+        }
         if (Jobs.Count >= 16) { reply(new { ok = false, error = "gaze_busy" }); return; }
         Jobs.Enqueue(new Job { Request = request, Reply = reply, Deadline = Now + 1.5 });
-        var current = SceneView.lastActiveSceneView;
-        if (current != null) current.Repaint();
+        if (!desktopPlay)
+        {
+            var current = SceneView.lastActiveSceneView;
+            if (current != null) current.Repaint();
+        }
     }
 
-    static void Repaint() { if (view != null) view.Repaint(); }
+    static void Repaint()
+    {
+        var target = view != null ? view : SceneView.lastActiveSceneView;
+        if (target != null) target.Repaint();
+    }
 
     internal static bool TryChoose(Event ev)
     {
@@ -152,9 +308,12 @@ internal static class GazeVoiceGaze
         return true;
     }
 
+    // --- Edit-mode SceneView hook ----------------------------------------------------------------
+
     static void OnGUI(SceneView current)
     {
         if (current != SceneView.lastActiveSceneView || current.camera == null) return;
+        if (EditorApplication.isPlaying && !GazeVoiceBridge.VoiceInVr) return;
         var camera = current.camera;
         // Project actual camera corners into GUI space; this excludes toolbars and respects Retina scaling.
         float depth = camera.nearClipPlane + 1f;
@@ -174,7 +333,9 @@ internal static class GazeVoiceGaze
             Invalidate();
         }
         TryChoose(ev);
-        if (GazeVoiceBridge.VoiceIsOn && EditorApplication.isFocused && EditorWindow.mouseOverWindow == current
+
+        // Allow mouse hover tracking even if the browser dashboard briefly holds OS window focus.
+        if (GazeVoiceBridge.VoiceIsOn && EditorWindow.mouseOverWindow == current
             && content.Contains(ev.mousePosition) && ev.type != EventType.MouseLeaveWindow
             && live && mode != "off" && source == "mouse")
         {
@@ -185,7 +346,11 @@ internal static class GazeVoiceGaze
                 GazeVoiceBridge.PushPointer(pointer.Value.x, pointer.Value.y, Token);
             }
         }
-        else if (source == "mouse") pointer = null;
+        else if (source == "mouse" && ev.type == EventType.MouseLeaveWindow)
+        {
+            pointer = null;
+            ClearHover();
+        }
 
         // CPU picking avoids nested GPU selection contexts during UI Toolkit repaint/layout.
         if (ev.type == EventType.Layout)
@@ -194,23 +359,187 @@ internal static class GazeVoiceGaze
             while (Jobs.Count > 0)
             {
                 var job = Jobs.Dequeue();
-                try { job.Reply(job.Deadline < Now ? new { ok = false, error = "gaze_timeout" } : Handle(job.Request)); }
+                try { job.Reply(job.Deadline < Now ? new { ok = false, error = "gaze_timeout" } : Handle(job.Request, null)); }
                 catch (Exception ex) { job.Reply(new { ok = false, error = ex.Message }); }
             }
-            if (pointer.HasValue && (!hoverAt.HasValue || hoverAt.Value != pointer.Value))
+            Vector2? activeUV = source == "mouse" ? pointer : marker;
+            if (GazeVoiceBridge.VoiceIsOn && live && mode != "off" && activeUV.HasValue && Now - lastHoverPick >= 0.05)
             {
-                var hit = Pick(pointer.Value);
-                hoverName = hit != null ? JObject.FromObject(hit).Value<string>("name") : "Empty space";
-                hoverAt = pointer;
+                lastHoverPick = Now;
+                UpdateHover(SceneRay(activeUV.Value), camera);
+            }
+            else if (!activeUV.HasValue)
+            {
+                ClearHover();
             }
             geometry = null;
         }
-        if (ev.type == EventType.Repaint && GazeVoiceBridge.VoiceIsOn && live && mode != "off") Draw();
+
+        if (ev.type == EventType.Repaint && GazeVoiceBridge.VoiceIsOn && live && mode != "off")
+        {
+            DrawSceneFocus3D();
+            DrawSceneReticleGUI();
+        }
     }
+
+    static Ray SceneRay(Vector2 uv) => HandleUtility.GUIPointToWorldRay(Local(uv));
+    static Ray PlayRay(Camera cam, Vector2 uv) => cam.ViewportPointToRay(new Vector3(uv.x, 1f - uv.y, 0f));
+
+    // --- Play-mode desktop GameView support (non-VR) ---------------------------------------------
+
+    static bool TryUpdatePlayCamera(out Camera cam)
+    {
+        cam = Camera.main;
+        if (cam == null || !cam.isActiveAndEnabled) return false;
+        var win = FindGameViewWindow();
+        Rect sr = win != null
+            ? new Rect(win.position.x, win.position.y + 22f, Mathf.Max(1f, win.position.width), Mathf.Max(1f, win.position.height - 22f))
+            : new Rect(0f, 0f, Mathf.Max(1f, cam.pixelWidth), Mathf.Max(1f, cam.pixelHeight));
+        if (!playViewActive || !Near(sr, playScreenRect) || !Near(playCamMatrix, cam.worldToCameraMatrix) || !Near(playProjMatrix, cam.projectionMatrix))
+        {
+            playViewActive = true;
+            playScreenRect = sr;
+            playCamMatrix = cam.worldToCameraMatrix;
+            playProjMatrix = cam.projectionMatrix;
+            revision++;
+        }
+        return true;
+    }
+
+    static EditorWindow FindGameViewWindow()
+    {
+        if (GameViewType == null) return null;
+        var all = Resources.FindObjectsOfTypeAll(GameViewType);
+        return all != null && all.Length > 0 ? all[0] as EditorWindow : null;
+    }
+
+    static bool TryReadPlayMouseUV(Camera cam, out Vector2 uv)
+    {
+        uv = default;
+        if (cam == null || cam.pixelWidth <= 0 || cam.pixelHeight <= 0) return false;
+        Vector2 px;
+        if (!TryReadInputMousePixels(out px)) return false;
+        float u = (px.x - cam.pixelRect.x) / cam.pixelRect.width;
+        float v = 1f - (px.y - cam.pixelRect.y) / cam.pixelRect.height;
+        if (float.IsNaN(u) || float.IsNaN(v) || u < 0f || u > 1f || v < 0f || v > 1f) return false;
+        uv = new Vector2(u, v);
+        return true;
+    }
+
+    static bool TryReadInputMousePixels(out Vector2 px)
+    {
+        px = default;
+        if (!inputReflectChecked)
+        {
+            inputReflectChecked = true;
+            try
+            {
+                var mouseType = Type.GetType("UnityEngine.InputSystem.Mouse, Unity.InputSystem");
+                if (mouseType != null)
+                {
+                    mouseCurrentProp = mouseType.GetProperty("current", BindingFlags.Public | BindingFlags.Static);
+                    mousePositionProp = mouseType.GetProperty("position", BindingFlags.Public | BindingFlags.Instance);
+                    if (mousePositionProp != null)
+                        readValueMethod = mousePositionProp.PropertyType.GetMethod("ReadValue", Type.EmptyTypes);
+                }
+            }
+            catch { }
+        }
+        if (mouseCurrentProp != null && mousePositionProp != null && readValueMethod != null)
+        {
+            try
+            {
+                var mouse = mouseCurrentProp.GetValue(null);
+                if (mouse != null)
+                {
+                    var posCtrl = mousePositionProp.GetValue(mouse);
+                    if (posCtrl != null && readValueMethod.Invoke(posCtrl, null) is Vector2 v)
+                    {
+                        px = v;
+                        return true;
+                    }
+                }
+            }
+            catch { }
+        }
+        try
+        {
+            var m = Input.mousePosition;
+            px = new Vector2(m.x, m.y);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    static void TickDesktopPlayMode()
+    {
+        if (!TryUpdatePlayCamera(out var cam))
+        {
+            HidePlayOverlay(false);
+            return;
+        }
+
+        if (GazeVoiceBridge.VoiceIsOn && live && mode != "off" && source == "mouse")
+        {
+            if (TryReadPlayMouseUV(cam, out var uv))
+            {
+                pointer = uv;
+                pointerAt = Now;
+                if (Now - sampledAt >= 0.04)
+                {
+                    sampledAt = Now;
+                    GazeVoiceBridge.PushPointer(uv.x, uv.y, Token);
+                }
+            }
+        }
+
+        // Answer bridge gaze queries using Camera.main during desktop Play mode.
+        if (Jobs.Count > 0)
+        {
+            geometry = null;
+            while (Jobs.Count > 0)
+            {
+                var job = Jobs.Dequeue();
+                try { job.Reply(job.Deadline < Now ? new { ok = false, error = "gaze_timeout" } : Handle(job.Request, cam)); }
+                catch (Exception ex) { job.Reply(new { ok = false, error = ex.Message }); }
+            }
+            geometry = null;
+        }
+
+        if (!GazeVoiceBridge.VoiceIsOn || !live || mode == "off")
+        {
+            HidePlayOverlay(false);
+            return;
+        }
+
+        Vector2? activeUV = source == "mouse" ? pointer : marker;
+        if (!activeUV.HasValue)
+        {
+            HidePlayOverlay(false);
+            ClearHover();
+            return;
+        }
+
+        if (Now - lastHoverPick >= 0.05)
+        {
+            lastHoverPick = Now;
+            geometry = null;
+            UpdateHover(PlayRay(cam, activeUV.Value), cam);
+            geometry = null;
+        }
+
+        UpdatePlayOverlay(cam, activeUV.Value);
+    }
+
+    // --- Bridge command handling -----------------------------------------------------------------
 
     static object ViewReply() => new { ok = true, viewport_id = Token,
         width = content.width, height = content.height,
         screen_area = new { left = desktop.x, top = desktop.y, width = desktop.width, height = desktop.height } };
+
+    static object PlayViewReply() => new { ok = true, viewport_id = Token,
+        width = playScreenRect.width, height = playScreenRect.height,
+        screen_area = new { left = playScreenRect.x, top = playScreenRect.y, width = playScreenRect.width, height = playScreenRect.height } };
 
     static object Validate(JObject request)
     {
@@ -225,12 +554,12 @@ internal static class GazeVoiceGaze
         return new { ok = true };
     }
 
-    static object Handle(JObject request)
+    static object Handle(JObject request, Camera playCam)
     {
         string cmd = request.Value<string>("cmd");
         string expected = request.Value<string>("viewport_id");
         if (expected != null && expected != Token) return new { ok = false, error = "stale_viewport" };
-        if (cmd == "gaze_view") return ViewReply();
+        if (cmd == "gaze_view") return playCam != null ? PlayViewReply() : ViewReply();
         if (cmd == "gaze_status") return new { ok = true, viewport_id = Token, mode, source, live,
             indicator = source == "mouse" ? (pointer.HasValue ? new[] { pointer.Value.x, pointer.Value.y } : null)
                 : (marker.HasValue ? new[] { marker.Value.x, marker.Value.y } : null),
@@ -241,11 +570,13 @@ internal static class GazeVoiceGaze
             if (!(request["points"] is JArray points) || points.Count == 0 || points.Count > 64)
                 return new { ok = false, error = "invalid_points" };
             var hits = new List<object>();
+            var cam = playCam != null ? playCam : (view != null ? view.camera : null);
             foreach (var point in points)
             {
                 var uv = UnitPoint(point);
                 if (!uv.HasValue) return new { ok = false, error = "invalid_point" };
-                hits.Add(Pick(uv.Value));
+                var ray = playCam != null ? PlayRay(playCam, uv.Value) : SceneRay(uv.Value);
+                hits.Add(PickRay(ray, cam));
             }
             return new { ok = true, viewport_id = Token, hits };
         }
@@ -253,7 +584,7 @@ internal static class GazeVoiceGaze
         {
             var uv = UnitPoint(request["point"]);
             if (!uv.HasValue) return new { ok = false, error = "invalid_point" };
-            var ray = HandleUtility.GUIPointToWorldRay(Local(uv.Value));
+            var ray = playCam != null ? PlayRay(playCam, uv.Value) : SceneRay(uv.Value);
             var plane = new Plane(Vector3.up, Vector3.zero);
             if (!plane.Raycast(ray, out float distance) || distance <= 0.000001f || distance > 10000f)
                 return new { ok = false, error = "no_forward_plane_intersection" };
@@ -280,21 +611,12 @@ internal static class GazeVoiceGaze
         return new { ok = false, error = "unsupported_gaze_command" };
     }
 
-    sealed class Geometry
-    {
-        public GameObject Object;
-        public Bounds Bounds;
-        public Matrix4x4 Matrix;
-        public Renderer Renderer;
-        public Collider Collider;
-        public bool Loaded;
-        public Vector3[] Vertices;
-        public int[] Triangles;
-    }
+    // --- Triangle-accurate picking ---------------------------------------------------------------
 
-    static List<Geometry> SceneGeometry()
+    static List<Geometry> SceneGeometry(Camera cam)
     {
         var result = new List<Geometry>();
+        int mask = cam != null ? cam.cullingMask : ~0;
 #if UNITY_6000_6_OR_NEWER
         foreach (var renderer in UnityEngine.Object.FindObjectsByType<Renderer>())
 #else
@@ -303,17 +625,17 @@ internal static class GazeVoiceGaze
         {
             var go = renderer.gameObject;
             if (!go.scene.IsValid() || !renderer.enabled || !go.activeInHierarchy || renderer.forceRenderingOff
-                || (view.camera.cullingMask & (1 << go.layer)) == 0 || SceneVisibilityManager.instance.IsHidden(go)
+                || go.hideFlags == HideFlags.HideAndDontSave
+                || (mask & (1 << go.layer)) == 0 || SceneVisibilityManager.instance.IsHidden(go)
                 || SceneVisibilityManager.instance.IsPickingDisabled(go)) continue;
             result.Add(new Geometry { Object = go, Bounds = renderer.bounds,
                 Matrix = go.transform.localToWorldMatrix, Renderer = renderer, Collider = go.GetComponent<Collider>() });
         }
-        // Terrain has no Renderer. Its collider gives an exact surface hit for occlusion.
         foreach (var terrain in Terrain.activeTerrains)
         {
             var go = terrain.gameObject;
             if (!terrain.enabled || !terrain.drawHeightmap || terrain.terrainData == null || !go.scene.IsValid()
-                || (view.camera.cullingMask & (1 << go.layer)) == 0 || SceneVisibilityManager.instance.IsHidden(go)
+                || (mask & (1 << go.layer)) == 0 || SceneVisibilityManager.instance.IsHidden(go)
                 || SceneVisibilityManager.instance.IsPickingDisabled(go)) continue;
             var bounds = terrain.terrainData.bounds;
             bounds.center += terrain.GetPosition();
@@ -339,12 +661,13 @@ internal static class GazeVoiceGaze
         finally { if (baked != null) UnityEngine.Object.DestroyImmediate(baked); }
     }
 
-    static object Pick(Vector2 uv)
+    static bool PickDetailed(Ray ray, Camera cam, out Geometry best, out Vector3 point, out Vector3 normal, out bool occluded)
     {
-        var ray = HandleUtility.GUIPointToWorldRay(Local(uv));
-        if (geometry == null) geometry = SceneGeometry();
-        Geometry best = null;
-        Vector3 point = Vector3.zero;
+        if (geometry == null) geometry = SceneGeometry(cam);
+        best = null;
+        point = Vector3.zero;
+        normal = Vector3.up;
+        occluded = false;
         float nearest = float.PositiveInfinity, blocker = float.PositiveInfinity;
         foreach (var item in geometry)
         {
@@ -356,31 +679,66 @@ internal static class GazeVoiceGaze
                     blocker = Mathf.Min(blocker, surface.distance);
                 continue;
             }
-            if (!TriangleHit(ray, item.Vertices, item.Triangles, item.Matrix, out var hit)) continue;
+            if (!TriangleHit(ray, item.Vertices, item.Triangles, item.Matrix, out var hit, out var faceNormal)) continue;
             float distance = Vector3.Dot(hit - ray.origin, ray.direction);
             if (distance >= nearest) continue;
-            nearest = distance; best = item; point = hit;
+            nearest = distance; best = item; point = hit; normal = faceNormal;
         }
-        // Only an actual collider surface blocks a ray; bounds may contain the camera or empty terrain volume.
         if (blocker < nearest && blocker < float.PositiveInfinity)
-            return new { occluded = true, name = "Unpickable surface" };
-        if (best == null) return null;
-        return new { uid = GazeVoiceBridge.IdOf(best.Object), name = best.Object.name,
-            faces = best.Triangles.Length / 3, point = new[] { point.x, point.y, point.z }, exact_surface = true };
+        {
+            occluded = true;
+            best = null;
+            return false;
+        }
+        return best != null;
+    }
+
+    static object PickRay(Ray ray, Camera cam)
+    {
+        if (PickDetailed(ray, cam, out var best, out var point, out _, out var occluded))
+        {
+            return new { uid = GazeVoiceBridge.IdOf(best.Object), name = best.Object.name,
+                faces = best.Triangles.Length / 3, point = new[] { point.x, point.y, point.z }, exact_surface = true };
+        }
+        if (occluded) return new { occluded = true, name = "Unpickable surface" };
+        return null;
+    }
+
+    static void UpdateHover(Ray ray, Camera cam)
+    {
+        if (PickDetailed(ray, cam, out var best, out var pt, out var nrm, out _))
+        {
+            hoverObject = best.Object;
+            hoverName = best.Object.name;
+            hoverPoint = pt;
+            hoverNormal = nrm;
+            hoverHasPoint = true;
+            hoverBounds = best.Bounds;
+            hoverHasBounds = true;
+        }
+        else
+        {
+            hoverObject = null;
+            hoverName = "Empty space";
+            hoverHasPoint = false;
+            hoverHasBounds = false;
+        }
     }
 
     // Triangle intersection avoids requiring scene colliders or adding temporary components to the user's scene.
     internal static bool MeshHit(Ray ray, Mesh mesh, Matrix4x4 matrix, out Vector3 point)
-        => TriangleHit(ray, mesh.vertices, mesh.triangles, matrix, out point);
+        => TriangleHit(ray, mesh.vertices, mesh.triangles, matrix, out point, out _);
 
-    static bool TriangleHit(Ray ray, Vector3[] vertices, int[] triangles, Matrix4x4 matrix, out Vector3 point)
+    static bool TriangleHit(Ray ray, Vector3[] vertices, int[] triangles, Matrix4x4 matrix, out Vector3 point, out Vector3 normal)
     {
         var inverse = matrix.inverse;
         var origin = inverse.MultiplyPoint3x4(ray.origin);
         var direction = inverse.MultiplyVector(ray.direction);
         float nearest = float.PositiveInfinity;
         point = Vector3.zero;
-        for (int i = 0; i < triangles.Length; i += 3)
+        normal = Vector3.up;
+        int hitIndex = -1;
+        for (int i = 0; i + 2 < triangles.Length; i += 3)
         {
             var a = vertices[triangles[i]];
             var e1 = vertices[triangles[i + 1]] - a;
@@ -394,61 +752,501 @@ internal static class GazeVoiceGaze
             float v = Vector3.Dot(direction, q) / det;
             float d = Vector3.Dot(e2, q) / det;
             if (u < 0 || v < 0 || u + v > 1 || d < 0 || d >= nearest) continue;
-            nearest = d; point = ray.GetPoint(d);
+            nearest = d; point = ray.GetPoint(d); hitIndex = i;
         }
-        return !float.IsPositiveInfinity(nearest);
+        if (hitIndex < 0) return false;
+        var face = Vector3.Cross(
+            vertices[triangles[hitIndex + 1]] - vertices[triangles[hitIndex]],
+            vertices[triangles[hitIndex + 2]] - vertices[triangles[hitIndex]]);
+        normal = inverse.transpose.MultiplyVector(face).normalized;
+        if (Vector3.Dot(normal, ray.direction) > 0f) normal = -normal;
+        return true;
     }
 
-    static void Draw()
+    // --- Liquid-glass textures & fluid spring kinematics -----------------------------------------
+
+    static Vector2 StepFluidUV(Vector2 target)
     {
-        Handles.BeginGUI();
+        double now = Now;
+        float dt = lastFrameAt > 0 ? Mathf.Clamp((float)(now - lastFrameAt), 0.004f, 0.1f) : 0.016f;
+        lastFrameAt = now;
+        if (!smoothUV.HasValue)
+        {
+            smoothUV = target;
+        }
+        else
+        {
+            float speed = source == "mouse" ? 26f : 12f;
+            float alpha = 1f - Mathf.Exp(-dt * speed);
+            smoothUV = Vector2.Lerp(smoothUV.Value, target, alpha);
+        }
+        float desiredLock = hoverObject != null ? 1f : 0f;
+        lockBlend = Mathf.Lerp(lockBlend, desiredLock, 1f - Mathf.Exp(-dt * 14f));
+        return smoothUV.Value;
+    }
+
+    static void EnsureLiquidTextures()
+    {
+        if (liquidIdleTex == null)
+            liquidIdleTex = BuildLiquidOrbTexture(new Color(0.22f, 0.94f, 0.90f, 1f), new Color(0.55f, 0.98f, 1f, 1f));
+        if (liquidListenTex == null)
+            liquidListenTex = BuildLiquidOrbTexture(new Color(0.14f, 1.0f, 0.66f, 1f), new Color(0.75f, 1.0f, 0.88f, 1f));
+        if (rippleTex == null)
+            rippleTex = BuildRippleRingTexture();
+        if (pillTex == null)
+            pillTex = BuildPillTexture();
+    }
+
+    static Texture2D BuildLiquidOrbTexture(Color tint, Color rimTint)
+    {
+        const int N = 128;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false)
+        {
+            hideFlags = HideFlags.HideAndDontSave,
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+        };
+        var pixels = new Color[N * N];
+        float half = N * 0.5f;
+        for (int y = 0; y < N; y++)
+        {
+            for (int x = 0; x < N; x++)
+            {
+                float nx = (x + 0.5f - half) / half;
+                float ny = (y + 0.5f - half) / half;
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                if (r >= 1f) { pixels[y * N + x] = Color.clear; continue; }
+
+                // Soft outer luminous liquid bloom
+                float halo = 0.24f * Mathf.Exp(-Mathf.Pow((r - 0.72f) * 4.5f, 2f)) * Mathf.Clamp01((1f - r) * 5f);
+                // Translucent glossy glass body inside r <= 0.74
+                float inside = Mathf.Clamp01((0.74f - r) * 18f);
+                float bodyAlpha = inside * (0.13f + 0.22f * Mathf.Pow(r / 0.74f, 2.2f));
+                // Bright Fresnel liquid rim right around r = 0.72
+                float rim = 0.88f * Mathf.Exp(-Mathf.Pow((r - 0.72f) * 24f, 2f));
+                // Curved top-left specular crescent highlight (liquid-glass lens sheen)
+                float sx = nx + 0.28f;
+                float sy = ny - 0.28f;
+                float spec = inside * 0.55f * Mathf.Exp(-(sx * sx * 9.5f + sy * sy * 16f));
+                // Crisp glowing center focus dot
+                float core = 0.96f * Mathf.Exp(-Mathf.Pow(r * 11.5f, 2f));
+
+                float alpha = Mathf.Clamp01(halo + bodyAlpha + rim + spec * 0.65f + core);
+                Color c = Color.Lerp(tint, rimTint, Mathf.Clamp01(rim * 0.65f + spec + core * 0.9f));
+                c = Color.Lerp(c, Color.white, Mathf.Clamp01(spec * 0.75f + core * 0.7f));
+                c.a = alpha;
+                pixels[y * N + x] = c;
+            }
+        }
+        tex.SetPixels(pixels);
+        tex.Apply(false, false);
+        return tex;
+    }
+
+    static Texture2D BuildRippleRingTexture()
+    {
+        const int N = 128;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false)
+        {
+            hideFlags = HideFlags.HideAndDontSave,
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+        };
+        var pixels = new Color[N * N];
+        float half = N * 0.5f;
+        for (int y = 0; y < N; y++)
+        {
+            for (int x = 0; x < N; x++)
+            {
+                float nx = (x + 0.5f - half) / half;
+                float ny = (y + 0.5f - half) / half;
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float ring = Mathf.Exp(-Mathf.Pow((r - 0.86f) * 20f, 2f)) * Mathf.Clamp01((1f - r) * 8f);
+                pixels[y * N + x] = new Color(0.35f, 1f, 0.86f, ring * 0.75f);
+            }
+        }
+        tex.SetPixels(pixels);
+        tex.Apply(false, false);
+        return tex;
+    }
+
+    static Texture2D BuildPillTexture()
+    {
+        const int W = 32, H = 32, R = 10;
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false)
+        {
+            hideFlags = HideFlags.HideAndDontSave,
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+        };
+        var pixels = new Color[W * H];
+        for (int y = 0; y < H; y++)
+        {
+            for (int x = 0; x < W; x++)
+            {
+                float dx = Mathf.Max(0f, Mathf.Max(R - x, x - (W - 1 - R)));
+                float dy = Mathf.Max(0f, Mathf.Max(R - y, y - (H - 1 - R)));
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                float fill = Mathf.Clamp01(R - dist + 0.5f);
+                float border = Mathf.Clamp01(1.35f - Mathf.Abs(dist - (R - 0.75f))) * fill;
+                Color bg = new Color(0.05f, 0.09f, 0.12f, 0.84f * fill);
+                Color rim = new Color(0.28f, 0.94f, 0.88f, 0.60f * border);
+                pixels[y * W + x] = new Color(
+                    Mathf.Lerp(bg.r, rim.r, border * 0.65f),
+                    Mathf.Lerp(bg.g, rim.g, border * 0.65f),
+                    Mathf.Lerp(bg.b, rim.b, border * 0.65f),
+                    Mathf.Clamp01(bg.a + rim.a * 0.4f));
+            }
+        }
+        tex.SetPixels(pixels);
+        tex.Apply(false, false);
+        return tex;
+    }
+
+    static void EnsureStyles()
+    {
+        if (pillStyle == null)
+        {
+            pillStyle = new GUIStyle(EditorStyles.boldLabel)
+            {
+                fontSize = 12,
+                alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(10, 10, 4, 4),
+            };
+            pillStyle.normal.textColor = new Color(0.95f, 0.99f, 1f, 1f);
+        }
+        if (pillSubStyle == null)
+        {
+            pillSubStyle = new GUIStyle(EditorStyles.miniLabel)
+            {
+                fontSize = 10,
+                alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(10, 10, 0, 4),
+            };
+            pillSubStyle.normal.textColor = new Color(0.55f, 0.95f, 0.90f, 0.95f);
+        }
+        if (markTitleStyle == null)
+        {
+            markTitleStyle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 12 };
+            markTitleStyle.normal.textColor = new Color(0.95f, 0.99f, 1f, 1f);
+        }
+        if (markItemStyle == null)
+        {
+            markItemStyle = new GUIStyle(EditorStyles.label) { fontSize = 11 };
+            markItemStyle.normal.textColor = new Color(0.85f, 0.97f, 0.96f, 1f);
+        }
+    }
+
+    // --- Edit-mode SceneView 3D focus brackets + 2D liquid reticle -------------------------------
+
+    static void DrawSceneFocus3D()
+    {
+        if (hoverObject == null || !hoverHasBounds) return;
+        bool listening = GazeVoiceBridge.VoiceListening;
+        Color accent = listening ? new Color(0.18f, 1f, 0.68f, 0.92f) : new Color(0.24f, 0.95f, 0.90f, 0.85f);
+        float pulse = 0.5f + 0.5f * Mathf.Sin((float)(Now * 5.2));
+
+        var prevColor = Handles.color;
+        var prevZ = Handles.zTest;
         try
         {
-            Vector2? at = source == "mouse" ? pointer : marker;
-            if (at.HasValue)
+            // Draw sleek glowing 3D corner brackets around the focused object's bounds.
+            var b = hoverBounds;
+            var ext = b.extents * (1.015f + 0.01f * pulse);
+            var c = b.center;
+            float arm = Mathf.Clamp(Mathf.Min(ext.x, Mathf.Min(ext.y, ext.z)) * 0.42f, 0.04f, 0.28f);
+            Handles.zTest = UnityEngine.Rendering.CompareFunction.Always;
+            Handles.color = new Color(accent.r, accent.g, accent.b, accent.a * 0.85f);
+            for (int sx = -1; sx <= 1; sx += 2)
+            for (int sy = -1; sy <= 1; sy += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
             {
-                if (bubble == null)
-                {
-                    bubble = new Texture2D(64, 64, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
-                    var pixels = new Color[64 * 64];
-                    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
-                    {
-                        float d = Vector2.Distance(new Vector2(x + .5f, y + .5f), new Vector2(32, 32)) / 32;
-                        float alpha = Mathf.Clamp01((1 - d) * 8) * (.12f + .35f * Mathf.Exp(-Mathf.Pow((d - .86f) * 18, 2)));
-                        pixels[y * 64 + x] = new Color(.2f, .9f, .85f, alpha);
-                    }
-                    bubble.SetPixels(pixels); bubble.Apply();
-                }
-                var p = Local(at.Value);
-                float size = source == "mouse" ? 32 : 90;
-                GUI.DrawTexture(new Rect(p.x - size / 2, p.y - size / 2, size, size), bubble);
-                string label = source == "mouse" ? "Mouse focus · " + hoverName : "Camera gaze";
-                if (GazeVoiceBridge.VoiceListening) label = "\u25cf Listening · " + label;
-                GUI.Label(new Rect(p.x + size / 2, p.y, 260, 22), label, EditorStyles.helpBox);
+                var corner = c + new Vector3(sx * ext.x, sy * ext.y, sz * ext.z);
+                Handles.DrawAAPolyLine(2.8f, corner, corner - new Vector3(sx * Mathf.Min(arm, ext.x * 0.8f), 0f, 0f));
+                Handles.DrawAAPolyLine(2.8f, corner, corner - new Vector3(0f, sy * Mathf.Min(arm, ext.y * 0.8f), 0f));
+                Handles.DrawAAPolyLine(2.8f, corner, corner - new Vector3(0f, 0f, sz * Mathf.Min(arm, ext.z * 0.8f)));
             }
+
+            // Glowing surface focus disc right where gaze touches the mesh.
+            if (hoverHasPoint && view != null && view.camera != null)
+            {
+                float dist = Vector3.Distance(view.camera.transform.position, hoverPoint);
+                float r = Mathf.Clamp(dist * 0.016f, 0.025f, 0.18f) * (1f + 0.12f * pulse);
+                var pt = hoverPoint + hoverNormal * 0.004f;
+                Handles.color = new Color(accent.r, accent.g, accent.b, 0.22f);
+                Handles.DrawSolidDisc(pt, hoverNormal, r);
+                Handles.color = new Color(accent.r, accent.g, accent.b, 0.95f);
+                Handles.DrawWireDisc(pt, hoverNormal, r);
+            }
+        }
+        finally
+        {
+            Handles.color = prevColor;
+            Handles.zTest = prevZ;
+        }
+    }
+
+    static void DrawSceneReticleGUI()
+    {
+        EnsureLiquidTextures();
+        EnsureStyles();
+        Handles.BeginGUI();
+        var prevColor = GUI.color;
+        try
+        {
+            Vector2? rawTarget = source == "mouse" ? pointer : marker;
+            if (rawTarget.HasValue)
+            {
+                var uv = StepFluidUV(rawTarget.Value);
+                var p = Local(uv);
+                bool listening = GazeVoiceBridge.VoiceListening;
+                float t = (float)Now;
+                float breathe = 1f + 0.055f * Mathf.Sin(t * (listening ? 7.5f : 3.4f));
+                float baseSize = source == "mouse"
+                    ? Mathf.Lerp(54f, 44f, lockBlend)
+                    : Mathf.Lerp(104f, 82f, lockBlend);
+                float size = baseSize * breathe;
+
+                // Animated expanding liquid ripple wave when listening or locked onto a target.
+                if (listening || lockBlend > 0.2f)
+                {
+                    float phase = (t * (listening ? 1.4f : 0.75f)) % 1f;
+                    float rippleSize = size * (0.95f + phase * (listening ? 0.95f : 0.55f));
+                    float rippleAlpha = (1f - phase) * (listening ? 0.85f : 0.42f * lockBlend);
+                    GUI.color = listening
+                        ? new Color(0.25f, 1f, 0.72f, rippleAlpha)
+                        : new Color(0.28f, 0.95f, 0.92f, rippleAlpha);
+                    GUI.DrawTexture(new Rect(p.x - rippleSize * 0.5f, p.y - rippleSize * 0.5f, rippleSize, rippleSize), rippleTex);
+                    GUI.color = Color.white;
+                }
+
+                var orbTex = listening ? liquidListenTex : liquidIdleTex;
+                GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), orbTex);
+
+                // Dark-frosted floating pill badge with focused target name + mode/listening indicator.
+                string targetLabel = !string.IsNullOrEmpty(hoverName) && hoverName != "Empty space"
+                    ? "\u25c9 " + hoverName
+                    : "\u25ce Empty space";
+                string subLabel = (listening ? "\u25cf Listening \u00b7 " : "")
+                    + (source == "mouse" ? "2D Gaze (Mouse)" : "2D Gaze (Camera)");
+                float textW = Mathf.Max(
+                    pillStyle.CalcSize(new GUIContent(targetLabel)).x,
+                    pillSubStyle.CalcSize(new GUIContent(subLabel)).x) + 12f;
+                float pillW = Mathf.Clamp(textW, 130f, 290f);
+                float pillH = 38f;
+                float px = p.x + size * 0.5f + 10f;
+                float py = p.y - pillH * 0.5f;
+                if (px + pillW > content.xMax - 8f) px = p.x - size * 0.5f - pillW - 10f;
+                py = Mathf.Clamp(py, content.y + 8f, content.yMax - pillH - 8f);
+                var pillRect = new Rect(px, py, pillW, pillH);
+                GUI.DrawTexture(pillRect, pillTex, ScaleMode.StretchToFill);
+                GUI.Label(new Rect(pillRect.x, pillRect.y + 1f, pillRect.width, 21f), targetLabel, pillStyle);
+                GUI.Label(new Rect(pillRect.x, pillRect.y + 19f, pillRect.width, 16f), subLabel, pillSubStyle);
+            }
+
             foreach (var item in marks)
             {
                 var p = Local(new Vector2(item.Value<float>("u"), item.Value<float>("v")));
-                GUI.Label(new Rect(p.x, p.y, 220, 25), item.Value<int>("n") + " · " + item.Value<string>("name"), EditorStyles.helpBox);
+                var r = new Rect(p.x, p.y, 220f, 26f);
+                GUI.DrawTexture(r, pillTex, ScaleMode.StretchToFill);
+                GUI.Label(r, item.Value<int>("n") + " \u00b7 " + item.Value<string>("name"), pillStyle);
             }
             if (marks.Count > 0)
             {
-                // A fixed legend keeps the choices readable when nearby objects' labels overlap.
                 float width = Mathf.Min(340f, Mathf.Max(180f, content.width - 24f));
-                float height = 30f + marks.Count * 22f;
-                var panel = new Rect(content.x + 12f, Mathf.Max(content.y + 12f, content.yMax - height - 12f),
-                    width, height);
-                GUI.Box(panel, GUIContent.none, EditorStyles.helpBox);
-                GUI.Label(new Rect(panel.x + 8f, panel.y + 5f, width - 16f, 20f),
-                    "Which one? Say the number.", EditorStyles.boldLabel);
+                float height = 34f + marks.Count * 22f;
+                var panel = new Rect(content.x + 12f, Mathf.Max(content.y + 12f, content.yMax - height - 12f), width, height);
+                GUI.DrawTexture(panel, pillTex, ScaleMode.StretchToFill);
+                GUI.Label(new Rect(panel.x + 10f, panel.y + 6f, width - 20f, 20f), "Which one? Say the number.", markTitleStyle);
                 for (int i = 0; i < marks.Count; i++)
                 {
                     var item = marks[i];
-                    GUI.Label(new Rect(panel.x + 8f, panel.y + 28f + i * 22f, width - 16f, 20f),
-                        item.Value<int>("n") + " · " + item.Value<string>("name"), EditorStyles.label);
+                    GUI.Label(new Rect(panel.x + 10f, panel.y + 28f + i * 22f, width - 20f, 20f),
+                        item.Value<int>("n") + " \u00b7 " + item.Value<string>("name"), markItemStyle);
                 }
             }
         }
-        finally { Handles.EndGUI(); }
+        finally
+        {
+            GUI.color = prevColor;
+            Handles.EndGUI();
+        }
+    }
+
+    // --- Play-mode desktop GameView liquid reticle (zero MonoBehaviour, URP-safe) ----------------
+
+    static Material MakeTransparentUnlit(Texture2D tex, Color tint)
+    {
+        var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Transparent") ?? Shader.Find("Sprites/Default");
+        var mat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        PlayMaterials.Add(mat);
+        if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+        if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = 3500;
+        if (tex != null)
+        {
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+        }
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
+        return mat;
+    }
+
+    static Mesh BuiltinQuad()
+    {
+        var temp = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        var mesh = temp.GetComponent<MeshFilter>().sharedMesh;
+        UnityEngine.Object.DestroyImmediate(temp);
+        return mesh;
+    }
+
+    static GameObject MakePlayPart(string name, Transform parent, Mesh mesh, Material mat)
+    {
+        var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
+        if (parent != null) go.transform.SetParent(parent, false);
+        if (mesh != null) go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        if (mat != null) go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        return go;
+    }
+
+    static void EnsurePlayOverlay()
+    {
+        if (playRoot != null) return;
+        EnsureLiquidTextures();
+        SweepPlayStrays();
+        var quad = BuiltinQuad();
+        playReticleIdleMat = MakeTransparentUnlit(liquidIdleTex, Color.white);
+        playReticleListenMat = MakeTransparentUnlit(liquidListenTex, Color.white);
+        playRippleMat = MakeTransparentUnlit(rippleTex, new Color(0.28f, 0.98f, 0.90f, 0.65f));
+        playRingMat = MakeTransparentUnlit(rippleTex, new Color(0.22f, 0.96f, 0.90f, 0.95f));
+        playLabelBackMat = MakeTransparentUnlit(pillTex, Color.white);
+
+        playRoot = MakePlayPart("GazeVoice Desktop Overlay", null, null, null);
+        playReticle = MakePlayPart("Reticle", playRoot.transform, quad, playReticleIdleMat);
+        playReticleRenderer = playReticle.GetComponent<MeshRenderer>();
+        playRipple = MakePlayPart("Ripple", playRoot.transform, quad, playRippleMat);
+        playRippleRenderer = playRipple.GetComponent<MeshRenderer>();
+        playRing = MakePlayPart("SurfaceRing", playRoot.transform, quad, playRingMat);
+        playRingRenderer = playRing.GetComponent<MeshRenderer>();
+
+        playLabel = MakePlayPart("Label", playRoot.transform, null, null);
+        var textGo = MakePlayPart("Text", playLabel.transform, null, null);
+        playLabelText = textGo.AddComponent<TextMesh>();
+        var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        playLabelText.font = font;
+        textGo.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+        playLabelText.fontSize = 56;
+        playLabelText.characterSize = 0.0022f;
+        playLabelText.anchor = TextAnchor.MiddleLeft;
+        playLabelText.alignment = TextAlignment.Left;
+        playLabelText.color = new Color(0.95f, 0.99f, 1f, 1f);
+        playLabelBack = MakePlayPart("Back", playLabel.transform, quad, playLabelBackMat);
+        playLabelBack.transform.localPosition = new Vector3(0f, 0f, 0.002f);
+        playLabelShown = "";
+    }
+
+    static void UpdatePlayOverlay(Camera cam, Vector2 rawTarget)
+    {
+        EnsurePlayOverlay();
+        var uv = StepFluidUV(rawTarget);
+        bool listening = GazeVoiceBridge.VoiceListening;
+        float t = (float)Now;
+        float breathe = 1f + 0.055f * Mathf.Sin(t * (listening ? 7.5f : 3.4f));
+
+        // Position liquid-glass reticle cleanly in front of Camera.main along the gaze ray.
+        float dist = Mathf.Max(cam.nearClipPlane + 0.35f, 0.65f);
+        var ray = PlayRay(cam, uv);
+        float planeDist = dist / Mathf.Max(0.25f, Vector3.Dot(ray.direction, cam.transform.forward));
+        var pos = ray.origin + ray.direction * planeDist;
+        var facing = Quaternion.LookRotation(cam.transform.forward, cam.transform.up);
+        float frustumH = 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float baseFrac = source == "mouse" ? Mathf.Lerp(0.065f, 0.052f, lockBlend) : Mathf.Lerp(0.115f, 0.092f, lockBlend);
+        float worldSize = frustumH * baseFrac * breathe;
+
+        playRoot.SetActive(true);
+        playReticle.SetActive(true);
+        playReticle.transform.SetPositionAndRotation(pos, facing);
+        playReticle.transform.localScale = Vector3.one * worldSize;
+        if (playReticleRenderer != null)
+            playReticleRenderer.sharedMaterial = listening ? playReticleListenMat : playReticleIdleMat;
+
+        bool showRipple = listening || lockBlend > 0.2f;
+        playRipple.SetActive(showRipple);
+        if (showRipple)
+        {
+            float phase = (t * (listening ? 1.4f : 0.75f)) % 1f;
+            float rScale = worldSize * (0.95f + phase * (listening ? 0.95f : 0.55f));
+            playRipple.transform.SetPositionAndRotation(pos + cam.transform.forward * 0.002f, facing);
+            playRipple.transform.localScale = Vector3.one * rScale;
+            var rc = listening
+                ? new Color(0.25f, 1f, 0.72f, (1f - phase) * 0.85f)
+                : new Color(0.28f, 0.95f, 0.92f, (1f - phase) * 0.45f * lockBlend);
+            if (playRippleMat.HasProperty("_BaseColor")) playRippleMat.SetColor("_BaseColor", rc);
+            if (playRippleMat.HasProperty("_Color")) playRippleMat.SetColor("_Color", rc);
+        }
+
+        // 3D contact highlight ring on the focused object's surface.
+        playRing.SetActive(hoverObject != null && hoverHasPoint);
+        if (hoverObject != null && hoverHasPoint)
+        {
+            float hitDist = Vector3.Distance(cam.transform.position, hoverPoint);
+            float ringSize = Mathf.Clamp(hitDist * 0.048f, 0.06f, 0.42f) * (1f + 0.1f * Mathf.Sin(t * 5.2f));
+            var ringRot = Quaternion.LookRotation(-hoverNormal, cam.transform.up);
+            playRing.transform.SetPositionAndRotation(hoverPoint + hoverNormal * 0.008f, ringRot);
+            playRing.transform.localScale = Vector3.one * ringSize;
+        }
+
+        // Floating frosted target pill beside the reticle.
+        string text = (!string.IsNullOrEmpty(hoverName) && hoverName != "Empty space" ? "\u25c9 " + hoverName : "\u25ce Empty space")
+            + (listening ? "  \u00b7  Listening" : "");
+        if (text != playLabelShown)
+        {
+            playLabelShown = text;
+            playLabelText.text = text;
+            var prevRot = playLabel.transform.rotation;
+            playLabel.transform.rotation = Quaternion.identity;
+            var b = playLabelText.GetComponent<Renderer>().bounds.size;
+            playLabel.transform.rotation = prevRot;
+            float padX = 0.024f, padY = 0.014f;
+            playLabelBack.transform.localScale = new Vector3(b.x + padX, b.y + padY, 1f);
+            playLabelBack.transform.localPosition = new Vector3(b.x * 0.5f, 0f, 0.002f);
+        }
+        playLabel.SetActive(true);
+        float sideSign = uv.x > 0.72f ? -1f : 1f;
+        float offsetX = sideSign * (worldSize * 0.58f + (sideSign < 0f ? playLabelBack.transform.localScale.x : 0.012f));
+        playLabel.transform.SetPositionAndRotation(pos + cam.transform.right * offsetX, facing);
+    }
+
+    static void HidePlayOverlay(bool destroy)
+    {
+        if (!destroy)
+        {
+            if (playRoot != null) playRoot.SetActive(false);
+            return;
+        }
+        if (playRoot != null) UnityEngine.Object.DestroyImmediate(playRoot);
+        foreach (var mat in PlayMaterials)
+            if (mat != null) UnityEngine.Object.DestroyImmediate(mat);
+        PlayMaterials.Clear();
+        playRoot = playReticle = playRipple = playRing = playLabel = playLabelBack = null;
+        playLabelText = null;
+        playReticleRenderer = playRippleRenderer = playRingRenderer = null;
+        playReticleIdleMat = playReticleListenMat = playRippleMat = playRingMat = playLabelBackMat = null;
+        playLabelShown = "";
+    }
+
+    static void SweepPlayStrays()
+    {
+        foreach (var go in Resources.FindObjectsOfTypeAll<GameObject>())
+        {
+            if (go == null || go == playRoot || go.transform.parent != null || go.hideFlags != HideFlags.HideAndDontSave) continue;
+            if (go.name != "GazeVoice Desktop Overlay") continue;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 }

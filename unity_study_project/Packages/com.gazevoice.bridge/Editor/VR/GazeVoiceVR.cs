@@ -397,11 +397,18 @@ internal static class GazeVoiceVR
         string line = null;
         var last = Samples.Count > 0 ? Samples[Samples.Count - 1] : default;
         var listening = GazeVoiceBridge.VoiceListening;
-        if (listening) line = "\u25cf Listening\u2026" + (last.Hit ? " Aiming at " + Aimed(last) + "." : "")
-                              + (now - eyesAt < EyesFresh ? "" : " (head gaze)");
+        var gazeOn = GazeVoiceBridge.VoiceGazeOn;
+        if (listening)
+        {
+            if (gazeOn)
+                line = "\u25cf Listening\u2026" + (last.Hit ? " Aiming at " + Aimed(last) + "." : "")
+                       + (now - eyesAt < EyesFresh ? "" : " (head gaze)");
+            else
+                line = "\u25cf Listening\u2026 (voice only)";
+        }
         else if (now - noticeAt < StatusSeconds) line = notice;
         else if (GazeVoiceBridge.VoiceInVr && status.Length > 0 && (now - statusAt < StatusSeconds || Busy(status))) line = status;
-        var point = GazeVoiceBridge.VoiceInVr && last.Hit;
+        var point = GazeVoiceBridge.VoiceInVr && gazeOn && last.Hit;
         if (head == null || (line == null && !point)) { Hide(false); return; }
         Build();
         var eye = head.transform;

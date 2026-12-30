@@ -474,11 +474,19 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertEqual(state["settings"]["voice_host"], "unity")
                 self.assertEqual(state["settings"]["gaze_mode"], "on")
 
-                # Attempting to flip locked keys fails cleanly with 400.
+                # Attempting to flip locked host fails cleanly with 400.
                 status, _, _ = self._req(port, "PUT", "/api/settings", {"voice_host": "blender"})
                 self.assertEqual(status, 400)
-                status, _, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "off"})
-                self.assertEqual(status, 400)
+
+                # Gaze can be toggled freely between With Gaze ('on') and Without Gaze ('off') without touching disk!
+                status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "off"})
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(raw)["gaze_mode"], "off")
+                self.assertEqual(load_settings(t.paths.settings_file).gaze_mode, "off")
+                status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "on"})
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(raw)["gaze_mode"], "on")
+                self.assertEqual(load_settings(t.paths.settings_file).gaze_mode, "off")
 
                 # Non-locked setting saves to disk while preserving original blender/off on disk!
                 status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_source": "mouse"})
@@ -647,6 +655,70 @@ class StudyHttpApiTest(unittest.TestCase):
                     self.assertEqual(mock_bv.call_args.kwargs["logs_dir"], t.ctx.paths.logs)
             finally:
                 center_prod.shutdown()
+        finally:
+            t.cleanup()
+
+    def test_with_gaze_and_without_gaze_toggle_live_and_logged_in_csv(self):
+        t = TempCtx()
+        try:
+            persisted = Settings(voice_host="blender", gaze_mode="off", gaze_source="camera")
+            save_settings(t.paths.settings_file, persisted)
+            created: list[_FakeVoice] = []
+
+            class _LiveGazeVoice(_FakeVoice):
+                def __init__(self, **kwargs):
+                    super().__init__(**kwargs)
+                    self.gaze_mode = "on"
+                    self.live_modes = []
+
+                def set_gaze_mode(self, mode: str) -> bool:
+                    self.gaze_mode = mode
+                    self.live_modes.append(mode)
+                    return True
+
+            def make_voice(_sources):
+                v = _LiveGazeVoice(vr=False, host="unity")
+                created.append(v)
+                return v
+
+            # Uncalibrated camera in test_2d defaults cleanly in-memory to mouse so 2D gaze works immediately.
+            center, server, thread, port = self._serve(t.ctx, "test_2d", persisted, voice_factory=make_voice)
+            try:
+                status, raw, _ = self._req(port, "GET", "/api/state", write_hdr=False)
+                self.assertEqual(status, 200)
+                state = json.loads(raw)
+                self.assertEqual(state["settings"]["gaze_mode"], "on")
+                self.assertEqual(state["settings"]["gaze_source"], "mouse")
+                self.assertEqual(load_settings(t.paths.settings_file).gaze_source, "camera")
+
+                # Start a Without-Gaze session explicitly via gaze_mode="off".
+                with mock.patch("gazevoice.blender_socket.port_open", return_value=True):
+                    status, raw, _ = self._req(port, "POST", "/api/study/session", {
+                        "participant_id": "P30", "experience": "novice", "order_index": 0, "gaze_mode": "off",
+                    })
+                self.assertEqual(status, 200)
+                sess = json.loads(raw)["session"]
+                self.assertEqual(sess["gaze_mode"], "off")
+                deadline = time.monotonic() + 3.0
+                while not created and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(len(created), 1)
+                self.assertTrue(created[0].started_event.wait(timeout=3.0))
+
+                # Toggle gaze live back ON during the active session.
+                status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "on"})
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(raw)["gaze_mode"], "on")
+                self.assertIn("on", created[0].live_modes)
+
+                status, csv_text, _ = self._req(port, "GET", "/api/study/export.csv", write_hdr=False)
+                self.assertEqual(status, 200)
+                rows = list(csv.DictReader(io.StringIO(csv_text)))
+                self.assertEqual(rows[0]["gaze_mode"], "on")
+            finally:
+                server.shutdown()
+                center.shutdown()
+                server.server_close()
         finally:
             t.cleanup()
 

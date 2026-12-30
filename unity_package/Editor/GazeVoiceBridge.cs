@@ -65,6 +65,7 @@ internal static class GazeVoiceBridge
     static bool voiceVr;
     static bool voiceListening;
     static bool voiceHandsFree;
+    static string voiceGazeMode = "off";
     // Set by the VR assembly when it loads: it answers the vr_ commands and keeps edits made in Play mode.
     internal static Func<JObject, object> VrRequest;
     internal static Action EditBegan, EditEnded;
@@ -101,6 +102,7 @@ internal static class GazeVoiceBridge
         public bool? vr;
         public bool? listening;
         public bool? hands_free;
+        public string gaze_mode;
         public string scene;
         public bool? reset;
         public bool? only_if_different;
@@ -505,6 +507,7 @@ internal static class GazeVoiceBridge
                 voiceVr = request.vr ?? false;
                 voiceListening = request.listening ?? false;
                 voiceHandsFree = request.hands_free ?? false;
+                voiceGazeMode = request.gaze_mode ?? "off";
                 var events = new List<Dictionary<string, object>>();
                 if (!request.ack.HasValue)
                 {
@@ -873,6 +876,7 @@ internal static class GazeVoiceBridge
     internal static bool VoiceInVr => VoiceIsOn && voiceVr;
     internal static bool VoiceListening => VoiceIsOn && voiceListening;
     internal static bool VoiceHandsFree => VoiceIsOn && voiceHandsFree;
+    internal static bool VoiceGazeOn => VoiceIsOn && !String.Equals(voiceGazeMode, "off", StringComparison.OrdinalIgnoreCase);
 
     static string TalkKey()
     {

@@ -424,8 +424,8 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 | Mode | Command | What it locks |
 |---|---|---|
 | Main product | `python3 -m gazevoice` (or `gazevoice`) | Full control center (unchanged) |
-| Group A · 2D Testing | `python3 -m gazevoice test-2d` (or `--mode test-2d` / `gazevoice-test-2d`) | Unity Desktop (`unity`) + Gaze **ON** + Study Bench CSV logger |
-| Group B · 3D Testing | `python3 -m gazevoice test-3d` (or `--mode test-3d` / `gazevoice-test-3d`) | Unity VR (`unity_vr`) + Gaze **ON** + Study Bench CSV logger |
+| Group A · 2D Testing | `python3 -m gazevoice test-2d` (or `--mode test-2d` / `gazevoice-test-2d`) | Unity Desktop (`unity`) + Study Bench (toggle **With Gaze** / **Without Gaze**, Mouse or Camera 2D liquid-glass focus reticle) |
+| Group B · 3D Testing | `python3 -m gazevoice test-3d` (or `--mode test-3d` / `gazevoice-test-3d`) | Unity VR (`unity_vr`) + Study Bench (toggle **With Gaze** / **Without Gaze**) |
 
 Each testing dashboard adds a **Study bench** panel above Voice with:
 

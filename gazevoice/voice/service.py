@@ -399,7 +399,43 @@ class VoiceService:
 
     def _camera_on(self) -> bool:
         gaze = self._gaze
-        return self.gaze_source == "camera" and gaze is not None and bool(gaze.alive)
+        return self.gaze_mode != "off" and self.gaze_source == "camera" and gaze is not None and bool(gaze.alive)
+
+    def set_gaze_mode(self, mode: str) -> bool:
+        """Toggle gaze_mode live when the active gaze backend supports it without restarting voice."""
+        if mode not in ("off", "shadow", "on"):
+            raise ValueError("gaze_mode must be off, shadow or on")
+        with self._lock:
+            if self.state in ("off", "error"):
+                self.gaze_mode = mode
+                return True
+            if mode == self.gaze_mode:
+                return True
+            if mode == "off":
+                self.gaze_mode = "off"
+                self._marker_told, self._marker_shown = _UNKNOWN, False
+                applied = True
+            elif self.vr:
+                self.gaze_mode = mode
+                applied = True
+            elif self.gaze_source == "mouse":
+                if self._gaze is None:
+                    tracker = PointerTracker()
+                    tracker.start()
+                    self._gaze = tracker
+                self.gaze_mode = mode
+                applied = True
+            elif self._gaze is not None and bool(self._gaze.alive):
+                self.gaze_mode = mode
+                applied = True
+            else:
+                return False
+        if mode == "off":
+            self._hide_gaze()
+        self._publish_state()
+        if self.state == "ready":
+            self._status(self._idle_hint(), "idle")
+        return applied
 
     def _idle_hint(self) -> str:
         if self.hands_free:
@@ -1089,7 +1125,7 @@ class VoiceService:
         request = {"cmd": "poll", "ack": ack, "boot": boot}
         if self.host == "unity":
             request["gaze_mode"], request["gaze_source"] = self.gaze_mode, self.gaze_source
-            request["gaze_live"] = self._gaze is not None and bool(self._gaze.alive)
+            request["gaze_live"] = self.gaze_mode != "off" and self._gaze is not None and bool(self._gaze.alive)
             request["vr"] = self.vr
             request["listening"] = self._listening
             request["hands_free"] = self.hands_free
