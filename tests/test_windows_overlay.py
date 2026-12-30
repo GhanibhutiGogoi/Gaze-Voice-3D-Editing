@@ -43,7 +43,6 @@ def _fake_wintypes():
         HINSTANCE=ctypes.c_void_p,
         HMODULE=ctypes.c_void_p,
         HICON=ctypes.c_void_p,
-        HCURSOR=ctypes.c_void_p,
         HBRUSH=ctypes.c_void_p,
         HMENU=ctypes.c_void_p,
         HDC=ctypes.c_void_p,
@@ -199,6 +198,49 @@ class WindowsOverlayTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertFalse(ov.alive)
         self.assertIn("win32 boom", ov.last_error)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only")
+    def test_real_win32_bindings_and_live_overlay_window(self):
+        import time
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        bound = configure_win32_apis(user32, gdi32, kernel32)
+        self.assertIn("WNDCLASSEXW", bound)
+        self.assertEqual(ctypes.sizeof(bound["BITMAPINFO"]), 44)
+        self.assertEqual(ctypes.sizeof(bound["BLENDFUNCTION"]), 4)
+
+        user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+        user32.FindWindowW.restype = ctypes.c_void_p
+        user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        user32.IsWindowVisible.restype = ctypes.c_int
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+
+        ov = DesktopGazeOverlay()
+        try:
+            self.assertTrue(ov.start(), f"overlay failed to start: {ov.last_error}")
+            ov.update(400.0, 300.0, radius=46.0, listening=False)
+            time.sleep(0.25)
+            self.assertTrue(ov.alive)
+            ov.update(500.0, 350.0, radius=46.0, listening=True)
+            time.sleep(0.25)
+            self.assertTrue(ov.alive)
+
+            hwnd = user32.FindWindowW(None, "GazeVoice Gaze Overlay")
+            self.assertTrue(hwnd, "expected live Win32 overlay window")
+            self.assertTrue(user32.IsWindowVisible(hwnd), "expected overlay window to be visible")
+            ex_style = user32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+            want = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+            self.assertEqual(ex_style & want, want, f"missing flags: got=0x{ex_style:08x} want=0x{want:08x}")
+
+            ov.hide()
+            time.sleep(0.15)
+            self.assertFalse(user32.IsWindowVisible(hwnd), "expected overlay window to hide")
+        finally:
+            ov.stop()
+        self.assertFalse(ov.alive)
 
 
 if __name__ == "__main__":
