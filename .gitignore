@@ -14,6 +14,7 @@ __pycache__/
 
 # Conference submissions, local LaTeX reports, presentations, and private notes
 submission/
+docs/slides/
 docs/report/*
 !docs/report/GazeVoice_Simple_Study_Overview.pdf
 !docs/report/GazeVoice_Study_OnePager.pdf
