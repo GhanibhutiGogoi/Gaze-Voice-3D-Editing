@@ -32,19 +32,22 @@ import urllib.request
 from pathlib import Path
 
 from .. import gaze_model
-from ..blender_socket import BridgeClient
+from ..blender_socket import BridgeClient, port_open
 from ..download import download
+from ..gaze_overlay import DesktopGazeOverlay
 from ..gaze_worker import GUIDE_RATE
 from ..jobs import Job, JobError
 from ..mac_windows import page_width_cm, window_frame
 from ..paths import AppPaths
 from ..probes import ProbeTimedOut
+from ..settings import editor_host
 from ..voice.gaze import MIN_CONFIDENCE, Area, area_from, on_viewport, reach_on_viewport, viewport_area
 from ..voice.gaze_tracker import GazeError, GazeTracker, screen_of
 from ..voice.leftovers import CHECK_CONFIRM as PICTURE_CHECK_CONFIRM, run_leftover_check
 from ..voice.picture import read_picture_check
 from .base import ActionSpec, Component, ComponentState, Health
 from .microphone import Microphone, face_cameras, pick_camera
+from .unity_bridge import BRIDGE_PORT as UNITY_PORT
 
 WORKER = Path(__file__).resolve().parents[1] / "gaze_worker.py"
 VENV_PYTHON = "3.12"
@@ -64,6 +67,10 @@ INSTALL_CONFIRM = (
     "(MediaPipe, MNN, and their face/gaze models). No picture from your camera ever leaves this computer."
 )
 TEST_CONFIRM = "Opens the camera for about 15 seconds. A ring in Blender follows where you look."
+TEST_CONFIRM_DESKTOP = (
+    "Opens the camera for 10 seconds. A live liquid-glass overlay follows where you look across your whole screen "
+    "(works over Unity and every other app — no Blender needed)."
+)
 
 # Calibration: dots on the calibration page, as shares of its width and height from the top left.
 DOT_SECONDS = 1.0  # how long each dot is looked at and its readings kept: on the run of 2026-11-09, as good as 2 s
@@ -301,6 +308,8 @@ class Gaze(Component):
         # screens, and the passing of time.
         self.opener = urllib.request.urlopen
         self.bridge_factory = BridgeClient
+        self.unity_bridge_factory = lambda: BridgeClient(port=UNITY_PORT)
+        self.overlay_factory = lambda: DesktopGazeOverlay(self.paths.state)
         self.tracker_factory = self._make_tracker
         self.window_frame = window_frame
         self.page_width_cm = page_width_cm
@@ -430,7 +439,8 @@ class Gaze(Component):
                                   [self._calibrate_action(), *upgrade_action])
             return self.state(Health.INSTALLED, "Gaze is installed. Calibration comes next: it learns how your eyes "
                                                 "map to your screen.", details, [self._calibrate_action(), *upgrade_action])
-        actions = [self._calibrate_action(again=True), ActionSpec("test", "Test", confirm=TEST_CONFIRM), *upgrade_action]
+        test_confirm = TEST_CONFIRM_DESKTOP if editor_host(self.settings.voice_host) == "unity" else TEST_CONFIRM
+        actions = [self._calibrate_action(again=True), ActionSpec("test", "Test", confirm=test_confirm), *upgrade_action]
         check = calibration.get("check")
         median, p90 = (_percent(check.get(key)) for key in ("median", "p90")) if isinstance(check, dict) else (None, None)
         if median and p90:
@@ -750,16 +760,18 @@ class Gaze(Component):
         return calibration
 
     def action_test(self, job: Job) -> dict:
-        """A ring in Blender's viewport that follows where the camera says you are looking, for a few seconds."""
+        """Follow where the camera says you are looking: whole-screen overlay (Unity/desktop) or Blender ring."""
         with self._camera_for("test it"):
             calibration = load_calibration(self.paths.gaze_calibration)
             if calibration is None:
                 raise JobError("There is no usable calibration yet. Calibrate gaze first.")
             camera = self._camera_index()
+            screen = screen_of(calibration)
+            if editor_host(self.settings.voice_host) == "unity":
+                return self._test_desktop_overlay(job, calibration, camera, screen)
             client = self.bridge_factory()
             tracker = None
             try:
-                screen = screen_of(calibration)
                 view = self._viewport(client, screen)  # Blender first: no point opening the camera without it
                 tracker = self.tracker_factory(camera, calibration)
                 job.log("Opening the camera… (allow desktop camera access in system privacy settings)")
@@ -772,6 +784,100 @@ class Gaze(Component):
             finally:
                 self._let_go(tracker, client)
         return {"tested": True, "seconds": TEST_SECONDS, "followed": followed}
+
+    def _test_desktop_overlay(self, job: Job, calibration: dict, camera: str, screen: Area) -> dict:
+        """Float a whole-screen click-through liquid-glass gaze reticle across the entire computer (plus Unity if open)."""
+        tracker = self.tracker_factory(camera, calibration)
+        overlay = self.overlay_factory()
+        unity_client = None
+        unity_view: Area | None = None
+        try:
+            job.log("Opening the camera… (allow desktop camera access in system privacy settings)")
+            try:
+                tracker.start()
+            except GazeError as exc:
+                raise JobError(str(exc)) from exc
+            overlay_on = bool(overlay.start())
+            if port_open("127.0.0.1", UNITY_PORT):
+                try:
+                    unity_client = self.unity_bridge_factory()
+                    reply = unity_client.request({"cmd": "gaze_view"})
+                    unity_view = area_from(reply.get("screen_area")) if reply and reply.get("ok") else None
+                except (OSError, ValueError):
+                    if unity_client is not None:
+                        unity_client.close()
+                        unity_client = None
+            if not overlay_on and unity_view is None:
+                detail = f" ({overlay.last_error})" if getattr(overlay, "last_error", "") else ""
+                raise JobError(
+                    f"Couldn't open the desktop gaze overlay{detail} and Unity isn't connected. "
+                    "Open Unity or check desktop overlay permissions."
+                )
+            where = "across your whole screen (and inside Unity)" if (overlay_on and unity_view is not None) else (
+                "across your whole screen" if overlay_on else "inside Unity"
+            )
+            job.log(f"A liquid-glass reticle follows where you look {where}, for {TEST_SECONDS:g} seconds.")
+            followed = self._follow_desktop(tracker, screen, overlay if overlay_on else None, unity_client, unity_view)
+        finally:
+            try:
+                tracker.stop()
+            finally:
+                try:
+                    overlay.stop()
+                finally:
+                    if unity_client is not None:
+                        try:
+                            unity_client.request({
+                                "cmd": "poll", "ack": 0, "gaze_mode": "off", "gaze_source": "camera",
+                                "gaze_live": False, "desktop_overlay": False, "marker": None,
+                            })
+                        except (OSError, ValueError):
+                            pass
+                        finally:
+                            unity_client.close()
+        return {"tested": True, "seconds": TEST_SECONDS, "followed": followed, "scope": "desktop"}
+
+    def _follow_desktop(
+        self,
+        tracker,
+        screen: Area,
+        overlay,
+        unity_client,
+        unity_view: Area | None,
+    ) -> float:
+        radius_px = max(24.0, min(72.0, min(screen.width, screen.height) * min(tracker.radius) * 0.45))
+        end = self.clock() + TEST_SECONDS
+        drawn = found = 0
+        while self.clock() < end:
+            now = self.clock()
+            good = [s for s in tracker.track.between(now - TEST_WINDOW, now) if s.confidence >= MIN_CONFIDENCE]
+            if len(good) >= TEST_MIN_SAMPLES:
+                mu = statistics.median(s.u for s in good)
+                mv = statistics.median(s.v for s in good)
+                sx = screen.left + min(1.0, max(0.0, mu)) * screen.width
+                sy = screen.top + min(1.0, max(0.0, mv)) * screen.height
+                if overlay is not None:
+                    overlay.update(sx, sy, radius=radius_px, listening=False, label="Gaze test")
+                if unity_client is not None and unity_view is not None and screen.holds(unity_view):
+                    vu, vv = on_viewport(mu, mv, screen, unity_view)
+                    marker = [min(1.0, max(0.0, vu)), min(1.0, max(0.0, vv))] if (0.0 <= vu <= 1.0 and 0.0 <= vv <= 1.0) else None
+                    try:
+                        unity_client.request({
+                            "cmd": "poll", "ack": 0, "gaze_mode": "on", "gaze_source": "camera",
+                            "gaze_live": True, "desktop_overlay": overlay is not None, "marker": marker,
+                        })
+                    except (OSError, ValueError):
+                        pass
+                found += 1
+            else:
+                if overlay is not None:
+                    overlay.hide()
+            drawn += 1
+            self.sleep(1 / TEST_RATE)
+        if not found:
+            raise JobError("The camera never found your face. Check that the light is on your face and that you are in "
+                           "front of the camera, then test again.")
+        return found / drawn
 
     def _follow_with_the_ring(self, client, tracker, screen: Area, view: Area) -> float:
         """Redraw the ring TEST_RATE times a second at the middle of the last TEST_WINDOW of readings.

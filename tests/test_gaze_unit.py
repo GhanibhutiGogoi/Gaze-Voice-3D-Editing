@@ -1836,6 +1836,109 @@ class WithTheRealWorkerTest(GazeCase):
         self.assertIsNone(self.t.ctx.camera.holder)
 
 
+class DesktopOverlayTest(GazeCase):
+    """In Unity / desktop testing modes, Gaze Test runs a whole-screen overlay with zero Blender dependency."""
+
+    def setUp(self):
+        super().setUp()
+        self.install()
+        self.calibrate()
+        self.t.ctx.settings = Settings(voice_host="unity", gaze_mode="on", gaze_source="camera")
+        self.blender.down = True  # Blender is NOT installed or running
+
+    def test_unity_card_and_test_use_whole_screen_overlay_without_blender(self):
+        from gazevoice.gaze_overlay import build_liquid_orb_bgra
+
+        state = self.gaze.check()
+        test_action = next(a for a in state.actions if a.id == "test")
+        self.assertIn("whole screen", test_action.confirm)
+        self.assertIn("no Blender needed", test_action.confirm)
+
+        overlay_calls = []
+
+        class FakeOverlay:
+            def __init__(self):
+                self.alive = False
+
+            def start(self):
+                self.alive = True
+                overlay_calls.append(("start",))
+                return True
+
+            def update(self, x, y, **kw):
+                overlay_calls.append(("update", round(x, 1), round(y, 1), kw.get("label", "")))
+
+            def hide(self):
+                overlay_calls.append(("hide",))
+
+            def stop(self):
+                self.alive = False
+                overlay_calls.append(("stop",))
+
+        self.gaze.overlay_factory = FakeOverlay
+        self.gaze.tracker_factory = self._tracker_with_samples([(0.5, 0.25)])
+        with patch("gazevoice.components.gaze.port_open", return_value=False):
+            job = make_job("gaze", "test")
+            result = self.gaze.run_action("test", job)
+
+        self.assertTrue(result["tested"])
+        self.assertEqual(result["scope"], "desktop")
+        self.assertEqual(result["followed"], 1.0)
+        self.assertEqual(overlay_calls[0], ("start",))
+        self.assertEqual(overlay_calls[-1], ("stop",))
+        updates = [c for c in overlay_calls if c[0] == "update"]
+        self.assertTrue(updates)
+        expected_x = round(SCREEN["left"] + 0.5 * SCREEN["width"], 1)
+        expected_y = round(SCREEN["top"] + 0.25 * SCREEN["height"], 1)
+        self.assertEqual((updates[0][1], updates[0][2]), (expected_x, expected_y))
+        self.assertIsNone(self.t.ctx.camera.holder)
+
+        # Also verify Windows premultiplied BGRA orb generator produces non-empty valid buffer.
+        buf = build_liquid_orb_bgra(64, (0.2, 0.93, 0.9), (0.6, 0.99, 1.0))
+        self.assertEqual(len(buf), 64 * 64 * 4)
+        self.assertTrue(any(buf))
+
+    def _tracker_with_samples(self, points):
+        def make(camera, calibration):
+            tr = self.make_tracker(camera, calibration)
+            for i in range(600):
+                u, v = points[i % len(points)]
+                tr.track.add(GazeSample(999.0 + i / 30, u, v, 0.95))
+            return tr
+        return make
+
+    def test_unity_overlay_also_streams_markers_when_unity_is_open(self):
+        unity_reqs = []
+
+        class FakeUnityClient:
+            def request(self, req):
+                unity_reqs.append(dict(req))
+                if req["cmd"] == "gaze_view":
+                    return {"ok": True, "screen_area": {"left": 100, "top": 100, "width": 800, "height": 600}}
+                return {"ok": True}
+
+            def close(self):
+                unity_reqs.append({"cmd": "close"})
+
+        class FakeOverlay:
+            alive = True
+            def start(self): return True
+            def update(self, *a, **kw): pass
+            def hide(self): pass
+            def stop(self): self.alive = False
+
+        self.gaze.overlay_factory = FakeOverlay
+        self.gaze.unity_bridge_factory = FakeUnityClient
+        self.gaze.tracker_factory = self._tracker_with_samples([(0.3, 0.3)])
+        with patch("gazevoice.components.gaze.port_open", return_value=True):
+            result = self.gaze.run_action("test", make_job("gaze", "test"))
+        self.assertEqual(result["scope"], "desktop")
+        polls = [r for r in unity_reqs if r.get("cmd") == "poll" and r.get("gaze_live")]
+        self.assertTrue(polls)
+        self.assertTrue(polls[0]["desktop_overlay"])
+        self.assertIsNotNone(polls[0]["marker"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

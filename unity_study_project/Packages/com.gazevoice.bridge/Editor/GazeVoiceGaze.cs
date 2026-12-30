@@ -36,7 +36,7 @@ internal static class GazeVoiceGaze
     static Matrix4x4 cameraMatrix, projection;
     static int revision;
     static string mode = "off", source = "mouse";
-    static bool live;
+    static bool live, desktopOverlay;
     static Vector2? pointer, marker, smoothUV;
     static double pointerAt, markerAt, sampledAt, lastPaint, lastHoverPick, lastFrameAt;
     static float lockBlend;
@@ -130,6 +130,7 @@ internal static class GazeVoiceGaze
     {
         mode = "off";
         live = false;
+        desktopOverlay = false;
         Invalidate();
         DestroyResources();
         while (Jobs.Count > 0) Jobs.Dequeue().Reply(new { ok = false, error = "gaze_stopped" });
@@ -200,6 +201,7 @@ internal static class GazeVoiceGaze
         var nextMode = request.Value<string>("gaze_mode") ?? "off";
         var nextSource = request.Value<string>("gaze_source") ?? "mouse";
         var nextLive = request.Value<bool?>("gaze_live") ?? false;
+        desktopOverlay = request.Value<bool?>("desktop_overlay") ?? false;
         if (nextMode != mode || nextSource != source || nextLive != live) Invalidate();
         mode = nextMode; source = nextSource; live = nextLive;
         if (mode == "off" || !live) HidePlayOverlay(false);
@@ -1007,21 +1009,26 @@ internal static class GazeVoiceGaze
                     : Mathf.Lerp(104f, 82f, lockBlend);
                 float size = baseSize * breathe;
 
-                // Animated expanding liquid ripple wave when listening or locked onto a target.
-                if (listening || lockBlend > 0.2f)
+                // Skip duplicate 2D orb when the whole-computer desktop overlay is already drawing it over Unity.
+                bool drawOrb = !(source == "camera" && desktopOverlay);
+                if (drawOrb)
                 {
-                    float phase = (t * (listening ? 1.4f : 0.75f)) % 1f;
-                    float rippleSize = size * (0.95f + phase * (listening ? 0.95f : 0.55f));
-                    float rippleAlpha = (1f - phase) * (listening ? 0.85f : 0.42f * lockBlend);
-                    GUI.color = listening
-                        ? new Color(0.25f, 1f, 0.72f, rippleAlpha)
-                        : new Color(0.28f, 0.95f, 0.92f, rippleAlpha);
-                    GUI.DrawTexture(new Rect(p.x - rippleSize * 0.5f, p.y - rippleSize * 0.5f, rippleSize, rippleSize), rippleTex);
-                    GUI.color = Color.white;
-                }
+                    // Animated expanding liquid ripple wave when listening or locked onto a target.
+                    if (listening || lockBlend > 0.2f)
+                    {
+                        float phase = (t * (listening ? 1.4f : 0.75f)) % 1f;
+                        float rippleSize = size * (0.95f + phase * (listening ? 0.95f : 0.55f));
+                        float rippleAlpha = (1f - phase) * (listening ? 0.85f : 0.42f * lockBlend);
+                        GUI.color = listening
+                            ? new Color(0.25f, 1f, 0.72f, rippleAlpha)
+                            : new Color(0.28f, 0.95f, 0.92f, rippleAlpha);
+                        GUI.DrawTexture(new Rect(p.x - rippleSize * 0.5f, p.y - rippleSize * 0.5f, rippleSize, rippleSize), rippleTex);
+                        GUI.color = Color.white;
+                    }
 
-                var orbTex = listening ? liquidListenTex : liquidIdleTex;
-                GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), orbTex);
+                    var orbTex = listening ? liquidListenTex : liquidIdleTex;
+                    GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), orbTex);
+                }
 
                 // Dark-frosted floating pill badge with focused target name + mode/listening indicator.
                 string targetLabel = !string.IsNullOrEmpty(hoverName) && hoverName != "Empty space"
@@ -1168,14 +1175,18 @@ internal static class GazeVoiceGaze
         float baseFrac = source == "mouse" ? Mathf.Lerp(0.065f, 0.052f, lockBlend) : Mathf.Lerp(0.115f, 0.092f, lockBlend);
         float worldSize = frustumH * baseFrac * breathe;
 
+        bool drawOrb = !(source == "camera" && desktopOverlay);
         playRoot.SetActive(true);
-        playReticle.SetActive(true);
-        playReticle.transform.SetPositionAndRotation(pos, facing);
-        playReticle.transform.localScale = Vector3.one * worldSize;
-        if (playReticleRenderer != null)
-            playReticleRenderer.sharedMaterial = listening ? playReticleListenMat : playReticleIdleMat;
+        playReticle.SetActive(drawOrb);
+        if (drawOrb)
+        {
+            playReticle.transform.SetPositionAndRotation(pos, facing);
+            playReticle.transform.localScale = Vector3.one * worldSize;
+            if (playReticleRenderer != null)
+                playReticleRenderer.sharedMaterial = listening ? playReticleListenMat : playReticleIdleMat;
+        }
 
-        bool showRipple = listening || lockBlend > 0.2f;
+        bool showRipple = drawOrb && (listening || lockBlend > 0.2f);
         playRipple.SetActive(showRipple);
         if (showRipple)
         {

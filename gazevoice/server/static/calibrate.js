@@ -64,7 +64,7 @@ function resultText(job) {
   return {
     title: "Calibrated",
     text: `Typically off by ${Math.round(median * 100)}% of your screen, and 9 times in 10 within ${Math.round(p90 * 100)}%. `
-      + "Press Test on the Gaze unit, with Blender open, to see it follow your eyes.",
+      + "Press Test on the Gaze unit to see the live overlay follow your eyes across your screen.",
     lines,
   };
 }

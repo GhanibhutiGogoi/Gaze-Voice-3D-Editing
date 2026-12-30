@@ -9,6 +9,7 @@ from ..components.base import ComponentState, Context, Health
 from ..components.brains import BRAIN_ORDER, brain_pending
 from ..components.mlagents import LIVE_STATES as TRAINING_LIVE
 from ..events import EventBus
+from ..gaze_overlay import DesktopGazeOverlay
 from ..providers import ChatClient, KeyStore
 from ..settings import Settings, editor_host
 from .api_brain import ApiSession, host_mcp
@@ -257,6 +258,7 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         gaze=gaze,
         pictures=pictures if host == "blender" else None,
         editor_notice=vr_notice if vr else training_notice if host == "unity" else None,
+        desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr else None,
     )
     return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key, brain=sources["editor"], host=host, vr=vr,
                         gaze_mode=gaze_mode, gaze_source=settings.gaze_source,

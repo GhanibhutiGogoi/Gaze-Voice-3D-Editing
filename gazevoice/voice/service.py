@@ -190,6 +190,8 @@ class Factories:
     # Asked for each command: one more line for the editing AI (or None), such as that a training run has Unity in Play
     # mode. It is the host's wiring that knows; the service only passes the line on.
     editor_notice: Callable[[], str | None] | None = None
+    # Optional whole-computer click-through liquid-glass gaze overlay for desktop camera gaze.
+    desktop_overlay: Callable[[], Any] | None = None
 
 
 class PointerTracker:
@@ -305,6 +307,7 @@ class VoiceService:
         self._reset_pending = False
         self._conversation_since = 0.0
         self._bridge = self._mic = self._stt = self._refiner = self._editor = self._gaze = None
+        self._desktop_overlay = None
         self._pictures = None  # describes big unnamed targets from a picture, when pictures are on
         # The pictures that went to the describer, in memory only, for the dashboard to show. A command's pictures go when
         # the command falls off the list of recent commands (see _new_record), or when twenty newer pictures have been
@@ -432,6 +435,11 @@ class VoiceService:
                 return False
         if mode == "off":
             self._hide_gaze()
+            if self._desktop_overlay is not None:
+                try:
+                    self._desktop_overlay.hide()
+                except Exception:  # noqa: BLE001
+                    pass
         self._publish_state()
         if self.state == "ready":
             self._status(self._idle_hint(), "idle")
@@ -580,6 +588,17 @@ class VoiceService:
                     self._gaze = None
             _end(part)
             self._gaze_unavailable(run, exc)
+            return
+        if getattr(part, "screen", None) is not None and self.factories.desktop_overlay is not None:
+            try:
+                overlay = self._attach(run, "_desktop_overlay", self.factories.desktop_overlay())
+                if not overlay.start():
+                    with self._lock:
+                        if self._desktop_overlay is overlay:
+                            self._desktop_overlay = None
+            except Exception:  # noqa: BLE001 - overlay never interrupts voice
+                with self._lock:
+                    self._desktop_overlay = None
 
     def _start_pictures(self, run: _Run) -> None:
         """Pictures are an extra too: if they can't be set up, voice goes on without them."""
@@ -672,8 +691,11 @@ class VoiceService:
 
     def _teardown_parts(self) -> None:
         with self._lock:
-            parts = [p for p in (self._gaze, self._editor, self._refiner, self._stt, self._mic) if p is not None]
-            self._mic = self._stt = self._refiner = self._editor = self._gaze = self._pictures = None
+            parts = [
+                p for p in (self._desktop_overlay, self._gaze, self._editor, self._refiner, self._stt, self._mic)
+                if p is not None
+            ]
+            self._mic = self._stt = self._refiner = self._editor = self._gaze = self._desktop_overlay = self._pictures = None
         for part in parts:
             _end(part)
 
@@ -1129,6 +1151,8 @@ class VoiceService:
             request["vr"] = self.vr
             request["listening"] = self._listening
             request["hands_free"] = self.hands_free
+            request["desktop_overlay"] = bool(self._desktop_overlay is not None and self._desktop_overlay.alive)
+        self._update_desktop_overlay()
         news = self._marker_news()
         if news is not _NO_NEWS:  # the marker rides on this poll: there is no other request or thread for it
             request["marker"] = None if news is None else list(news)
@@ -1173,6 +1197,31 @@ class VoiceService:
         return ack, boot
 
     # --- the live gaze marker ---------------------------------------------------------------------
+    def _update_desktop_overlay(self) -> None:
+        """Keep the whole-screen click-through liquid-glass reticle aligned with live camera gaze."""
+        overlay = self._desktop_overlay
+        if overlay is None or not overlay.alive:
+            return
+        try:
+            gaze = self._marker_gaze()
+            if gaze is None or self.gaze_mode == "off":
+                overlay.hide()
+                return
+            screen = gaze.screen
+            now = self.clock()
+            good = [s for s in gaze.track.between(now - MARKER_WINDOW, now) if s.confidence >= 0.5]
+            if len(good) < 3:
+                overlay.hide()
+                return
+            mu = sorted(s.u for s in good)[len(good) // 2]
+            mv = sorted(s.v for s in good)[len(good) // 2]
+            sx = screen.left + min(1.0, max(0.0, mu)) * screen.width
+            sy = screen.top + min(1.0, max(0.0, mv)) * screen.height
+            rad = max(24.0, min(72.0, min(screen.width, screen.height) * min(getattr(gaze, "radius", (0.1, 0.1))) * 0.45))
+            overlay.update(sx, sy, radius=rad, listening=bool(self._listening))
+        except Exception:  # noqa: BLE001 - overlay never breaks polling
+            pass
+
     def _marker_gaze(self):
         """The gaze part the marker follows: the camera's, while it is alive and gaze isn't off. The mouse has none."""
         gaze = self._gaze
