@@ -127,6 +127,62 @@ class ScreenRecorderArgvTest(unittest.TestCase):
         self.assertEqual(res["status"], "error")
         self.assertIn("ffmpeg", res["error"].lower())
 
+    def test_windows_capture_argv_supports_unity_region_and_macos_crop(self):
+        cfg = CompressionConfig(audio="none")
+        argv_win = build_capture_argv(
+            "ffmpeg.exe", r"C:\logs\T1_raw.mp4", windows=True, config=cfg,
+            region=(100, 40, 1400, 900),
+        )
+        self.assertEqual(argv_win[argv_win.index("-offset_x") + 1], "100")
+        self.assertEqual(argv_win[argv_win.index("-offset_y") + 1], "40")
+        self.assertEqual(argv_win[argv_win.index("-video_size") + 1], "1400x900")
+        self.assertEqual(argv_win[argv_win.index("-i") + 1], "desktop")
+
+        argv_mac = build_capture_argv(
+            "/opt/homebrew/bin/ffmpeg", "/tmp/T1_raw.mp4", windows=False, config=cfg,
+            screen_index="2", crop=(100, 50, 1280, 720),
+        )
+        vf = argv_mac[argv_mac.index("-vf") + 1]
+        self.assertTrue(vf.startswith("crop=1280:720:100:50,scale=1280:720:"))
+
+    def test_windows_recorder_uses_unity_region_and_falls_back_to_desktop_on_immediate_exit(self):
+        spawned = []
+
+        class FakeProc:
+            def __init__(self, fail_now):
+                self._fail = fail_now
+                self.stdin = mock.Mock(closed=False)
+                self.stdout = mock.Mock()
+                self.stderr = mock.Mock()
+                self.stderr.read.return_value = b"bad region" if fail_now else b""
+
+            def poll(self):
+                return 1 if self._fail else None
+
+            def wait(self, timeout=None):
+                return 0
+
+        def fake_spawn(argv, **kwargs):
+            spawned.append(list(argv))
+            return FakeProc(fail_now=len(spawned) == 1)
+
+        recorder = ScreenRecorder(
+            ffmpeg_resolver=lambda: "ffmpeg.exe",
+            region_resolver=lambda: (100, 40, 1400, 900),
+        )
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(platforms, "is_windows", return_value=True), \
+             mock.patch.object(platforms, "spawn", side_effect=fake_spawn):
+            res = recorder.start(Path(tmp), "P01_T1_1")
+            self.assertEqual(res["status"], "recording")
+            self.assertEqual(len(spawned), 2)
+            self.assertIn("-offset_x", spawned[0])
+            self.assertIn("-video_size", spawned[0])
+            self.assertNotIn("-offset_x", spawned[1])
+            self.assertNotIn("-video_size", spawned[1])
+            self.assertEqual(spawned[1][spawned[1].index("-i") + 1], "desktop")
+            recorder.shutdown()
+
 
 @unittest.skipUnless(FFMPEG and FFPROBE, "ffmpeg/ffprobe not installed")
 class ScreenRecorderLiveSmokeTest(unittest.TestCase):

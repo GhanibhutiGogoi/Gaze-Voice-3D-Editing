@@ -95,6 +95,12 @@ RBF_GAMMA_MULTS = (0.05, 0.2, 0.5, 1.0, 2.0)
 RBF_ALPHAS = (0.003, 0.02, 0.1, 0.5)
 DEFAULT_EYE_WEIGHT = 0.35
 DEFAULT_MAX_CENTERS_PER_DOT = 8
+RAW_RBF_GAMMAS = (0.001, 0.003, 0.005, 0.01, 0.02)  # GazeFollower SVRCalibration uses 0.005 on raw features
+APPEARANCE_DEAD_STD_RATIO = 0.02
+APPEARANCE_MIN_STD_RATIO = 0.05
+APPEARANCE_Z_CLIP = 6.0
+APPEARANCE_HIGH_DIM_PENALTY = 0.012
+_DEAD_SCALE = 1e6
 
 
 def _eye(landmarks, eye: tuple[int, ...], aspect: float) -> tuple[float, float, float]:
@@ -427,9 +433,13 @@ def validate(model: object) -> None:
         )
 
 
+def _clamp_z(value: float) -> float:
+    return max(-APPEARANCE_Z_CLIP, min(APPEARANCE_Z_CLIP, value))
+
+
 def _standardize_vector(raw: list[float], mean: list[float], scale: list[float], app_dim: int, eye_weight: float) -> list[float]:
     return [
-        ((v - m) / s) * (1.0 if idx < app_dim else eye_weight)
+        _clamp_z(((v - m) / s) * (1.0 if idx < app_dim else eye_weight))
         for idx, (v, m, s) in enumerate(zip(raw, mean, scale))
     ]
 
@@ -538,6 +548,8 @@ class AppearanceChoice(NamedTuple):
     use_eyes: bool
     score: float
     landmark_choice: Choice | None = None
+    xy_only: bool = False
+    uniform_scale: bool = False
 
 
 def _by_dot(targets: list[tuple[float, float]]) -> dict[tuple[float, float], list[int]]:
@@ -590,7 +602,34 @@ def trim_dot_outliers(
     return sorted(kept)
 
 
-def _standardize_matrix(raw_rows: list[list[float]], eye_dim: int, eye_weight: float):
+def _appearance_scales(
+    stds: list[float], app_dim: int, *, xy_only: bool = False, uniform_scale: bool = False
+) -> list[float]:
+    """Compute safe standardization scales that mask dead LeakyReLU neurons instead of amplifying them."""
+    max_app_std = max(stds[:app_dim]) if app_dim > 0 else 0.0
+    if uniform_scale:
+        uni = max(1.0, max_app_std)
+        return [uni if idx < app_dim else (s if s > 1e-9 else 1.0) for idx, s in enumerate(stds)]
+    dead_floor = max(1e-3, APPEARANCE_DEAD_STD_RATIO * max_app_std)
+    min_floor = max(1e-3, APPEARANCE_MIN_STD_RATIO * max_app_std)
+    scales: list[float] = []
+    for idx, s in enumerate(stds):
+        if idx < app_dim:
+            if xy_only and app_dim > 2 and idx >= 2:
+                scales.append(_DEAD_SCALE)
+            elif app_dim > 2:
+                scales.append(_DEAD_SCALE if s < dead_floor else max(s, min_floor))
+            else:
+                scales.append(s if s > 1e-6 else _DEAD_SCALE)
+        else:
+            scales.append(s if s > 1e-9 else 1.0)
+    return scales
+
+
+def _standardize_matrix(
+    raw_rows: list[list[float]], eye_dim: int, eye_weight: float,
+    *, xy_only: bool = False, uniform_scale: bool = False,
+):
     count = len(raw_rows)
     dim = len(raw_rows[0])
     app_dim = dim - eye_dim
@@ -598,16 +637,19 @@ def _standardize_matrix(raw_rows: list[list[float]], eye_dim: int, eye_weight: f
         arr = _np.asarray(raw_rows, dtype=_np.float64)
         mean_arr = arr.mean(axis=0)
         std_arr = arr.std(axis=0)
-        scale_arr = _np.where(std_arr > 1e-9, std_arr, 1.0)
+        scales = _appearance_scales([float(v) for v in std_arr], app_dim, xy_only=xy_only, uniform_scale=uniform_scale)
+        scale_arr = _np.asarray(scales, dtype=_np.float64)
         z = (arr - mean_arr) / scale_arr
         if eye_dim > 0:
             z[:, app_dim:] *= eye_weight
-        return [float(v) for v in mean_arr], [float(v) for v in scale_arr], z
+        z = _np.clip(z, -APPEARANCE_Z_CLIP, APPEARANCE_Z_CLIP)
+        return [float(v) for v in mean_arr], scales, z
     whole = list(zip(*raw_rows))
     mean = [math.fsum(col) / count for col in whole]
-    scale = [s if s > 1e-9 else 1.0 for s in map(_spread, whole)]
+    stds = [_spread(col) for col in whole]
+    scale = _appearance_scales(stds, app_dim, xy_only=xy_only, uniform_scale=uniform_scale)
     z_rows = [
-        [((v - m) / s) * (1.0 if idx < app_dim else eye_weight) for idx, (v, m, s) in enumerate(zip(row, mean, scale))]
+        [_clamp_z(((v - m) / s) * (1.0 if idx < app_dim else eye_weight)) for idx, (v, m, s) in enumerate(zip(row, mean, scale))]
         for row in raw_rows
     ]
     return mean, scale, z_rows
@@ -627,6 +669,7 @@ def fit_appearance(
     mode: str = "rbf", alpha: float = 0.05, gamma: float | None = None, poly2: bool = False,
     eye_rows: list[list[float]] | None = None, eye_weight: float = DEFAULT_EYE_WEIGHT,
     max_centers_per_dot: int = DEFAULT_MAX_CENTERS_PER_DOT, backend: str = "mgazenet",
+    xy_only: bool = False, uniform_scale: bool = False,
 ) -> dict:
     """Fit a deep appearance gaze calibration (`mode="rbf"` kernel ridge or `mode="ridge"` linear/poly2)."""
     count = len(appearances)
@@ -650,7 +693,7 @@ def fit_appearance(
     raw_rows = [_combine_appearance(a, eye_rows[i] if eye_rows is not None else None, eye_dim)
                 for i, a in enumerate(appearances)]
     total_dim = app_dim + eye_dim
-    mean, scale, z = _standardize_matrix(raw_rows, eye_dim, eye_weight)
+    mean, scale, z = _standardize_matrix(raw_rows, eye_dim, eye_weight, xy_only=xy_only, uniform_scale=uniform_scale)
     bias = [math.fsum(t[k] for t in targets) / count for k in (0, 1)]
 
     if mode == "ridge":
@@ -847,7 +890,9 @@ def choose_appearance(
         cv_idx.extend(picked)
         dot_spans.append((start, len(cv_idx)))
 
-    def eval_variant(use_eyes: bool) -> None:
+    full_app_dim = len(appearances[0])
+
+    def eval_variant(use_eyes: bool, *, xy_only: bool = False, uniform_scale: bool = False) -> None:
         raw = [
             _combine_appearance(appearances[i], eye_rows[i] if use_eyes and eye_rows is not None else None,
                                 len(eye_rows[0]) if use_eyes and eye_rows is not None else 0)
@@ -856,7 +901,7 @@ def choose_appearance(
         dim = len(raw[0])
         eye_dim = len(eye_rows[0]) if use_eyes and eye_rows is not None else 0
         app_dim = dim - eye_dim
-        mean_all, scale_all, z_all = _standardize_matrix(raw, eye_dim, eye_weight)
+        mean_all, scale_all, z_all = _standardize_matrix(raw, eye_dim, eye_weight, xy_only=xy_only, uniform_scale=uniform_scale)
         y_all = _np.asarray([targets[i] for i in cv_idx], dtype=_np.float64) if _np is not None else [targets[i] for i in cv_idx]
 
         # Precompute fold splits
@@ -873,9 +918,25 @@ def choose_appearance(
                 folds.append(([z_all[p] for p in tr_pos], [y_all[p] for p in tr_pos],
                               [z_all[p] for p in val_pos], [y_all[p] for p in val_pos]))
 
+        if uniform_scale:
+            uni_s = scale_all[0] if scale_all else 1.0
+            for g_raw in RAW_RBF_GAMMAS:
+                gamma = g_raw * (uni_s * uni_s)
+                for alpha in RBF_ALPHAS:
+                    try:
+                        misses = [_eval_rbf_fold(tr_z, tr_y, va_z, va_y, gamma, alpha) for tr_z, tr_y, va_z, va_y in folds]
+                        score = statistics.median(misses)
+                    except ValueError:
+                        continue
+                    candidates.append(AppearanceChoice(
+                        "mgaze raw rbf", "appearance", "rbf", alpha, gamma, False, False, score,
+                        xy_only=False, uniform_scale=True,
+                    ))
+            return
+
         if not use_eyes:
             for poly2 in (False, True):
-                label = "mgaze poly2" if poly2 else "mgaze linear"
+                label = ("mgaze xy poly2" if poly2 else "mgaze xy linear") if xy_only else ("mgaze poly2" if poly2 else "mgaze linear")
                 for share in ALPHA_SHARES:
                     # Ridge solves cleanly per fold using mean train size
                     alpha = share * max(1, len(folds[0][1]))
@@ -884,10 +945,11 @@ def choose_appearance(
                         score = statistics.median(misses)
                     except ValueError:
                         continue
-                    candidates.append(AppearanceChoice(label, "appearance", "ridge", alpha, None, poly2, False, score))
+                    candidates.append(AppearanceChoice(label, "appearance", "ridge", alpha, None, poly2, False, score, xy_only=xy_only))
 
-        rbf_label = "mgaze + eyes rbf" if use_eyes else "mgaze rbf"
-        base_gamma = 1.0 / max(1, app_dim + (eye_dim if use_eyes else 0))
+        eff_dim = 2 if (xy_only and app_dim > 2) else (app_dim + (eye_dim if use_eyes else 0))
+        rbf_label = "mgaze xy rbf" if xy_only else ("mgaze + eyes rbf" if use_eyes else "mgaze rbf")
+        base_gamma = 1.0 / max(1, eff_dim)
         for g_mult in RBF_GAMMA_MULTS:
             gamma = base_gamma * g_mult
             for alpha in RBF_ALPHAS:
@@ -896,21 +958,32 @@ def choose_appearance(
                     score = statistics.median(misses)
                 except ValueError:
                     continue
-                candidates.append(AppearanceChoice(rbf_label, "appearance", "rbf", alpha, gamma, False, use_eyes, score))
+                candidates.append(AppearanceChoice(rbf_label, "appearance", "rbf", alpha, gamma, False, use_eyes, score, xy_only=xy_only))
 
-    eval_variant(use_eyes=False)
+    if full_app_dim > 2:
+        eval_variant(use_eyes=False, xy_only=True)
+    eval_variant(use_eyes=False, xy_only=False, uniform_scale=True)
+    eval_variant(use_eyes=False, xy_only=False)
     if eye_rows is not None and len(eye_rows) == len(appearances) and eye_rows[0]:
-        eval_variant(use_eyes=True)
+        eval_variant(use_eyes=True, xy_only=False)
 
-    best = min(c.score for c in candidates)
-    close = [c for c in candidates if c.score <= best + CLOSE_ENOUGH]
+    def effective_score(c: AppearanceChoice) -> float:
+        high_dim_ridge = c.kind == "appearance" and c.mode == "ridge" and not c.xy_only and full_app_dim > 16
+        return c.score + (APPEARANCE_HIGH_DIM_PENALTY if high_dim_ridge else 0.0)
+
+    best = min(effective_score(c) for c in candidates)
+    close = [c for c in candidates if effective_score(c) <= best + CLOSE_ENOUGH]
 
     def simplicity(c: AppearanceChoice) -> tuple[int, int, float]:
-        # Prefer simpler models when within CLOSE_ENOUGH: linear < poly2 < rbf < rbf+eyes < landmarks last only if simpler
-        if c.kind == "appearance" and c.mode == "ridge":
+        # Prefer low-dim MGazeNet xy & GazeFollower uniform-scale raw RBF over per-dim standardized RBF / high-dim ridge
+        if c.kind == "appearance" and c.xy_only and c.mode == "ridge":
             rank = 1 if c.poly2 else 0
+        elif c.kind == "appearance" and (c.xy_only or c.uniform_scale) and c.mode == "rbf":
+            rank = 2
         elif c.kind == "appearance" and c.mode == "rbf":
-            rank = 3 if c.use_eyes else 2
+            rank = 4 if c.use_eyes else 3
+        elif c.kind == "appearance" and c.mode == "ridge":
+            rank = 6 if c.poly2 else 5
         else:
             rank = 0
         return (rank, 1 if c.use_eyes else 0, -c.alpha)
@@ -936,7 +1009,8 @@ def fit_appearance_choice(
     return fit_appearance(
         app_kept, tgt_kept, mode=choice.mode, alpha=choice.alpha, gamma=choice.gamma,
         poly2=choice.poly2, eye_rows=eye_kept, eye_weight=eye_weight,
-        max_centers_per_dot=max_centers_per_dot,
+        max_centers_per_dot=max_centers_per_dot, xy_only=choice.xy_only,
+        uniform_scale=choice.uniform_scale,
     )
 
 

@@ -1669,21 +1669,27 @@ class VoiceService:
 
     def _pick(self, points: list[list[float]]) -> list | None:
         """What is under each point of the viewport, or None when Blender couldn't say."""
-        reply = self._gaze_call({"cmd": "gaze_pick", "points": points})
-        if (self.host == "unity" and getattr(self._gaze, "screen", None) is not None
-                and reply and reply.get("error") == "stale_viewport"):
+        is_cam = self.host == "unity" and getattr(self._gaze, "screen", None) is not None
+        req = {"cmd": "gaze_pick", "points": points}
+        if is_cam:
+            req["allow_revision_drift"] = True
+        reply = self._gaze_call(req)
+        if is_cam and reply and reply.get("error") == "stale_viewport":
             if self._refresh_ground_view():
-                reply = self._gaze_call({"cmd": "gaze_pick", "points": points})
+                reply = self._gaze_call(req)
         hits = reply.get("hits") if reply and reply.get("ok") else None
         return hits if isinstance(hits, list) else None
 
     def _place(self, u: float, v: float) -> dict | None:
         """Ask the active editor for the forward work-plane intersection at a fixation."""
-        reply = self._gaze_call({"cmd": "gaze_ground", "point": [u, v]})
-        if (self.host == "unity" and getattr(self._gaze, "screen", None) is not None
-                and reply and reply.get("error") == "stale_viewport"):
+        is_cam = self.host == "unity" and getattr(self._gaze, "screen", None) is not None
+        req = {"cmd": "gaze_ground", "point": [u, v]}
+        if is_cam:
+            req["allow_revision_drift"] = True
+        reply = self._gaze_call(req)
+        if is_cam and reply and reply.get("error") == "stale_viewport":
             if self._refresh_ground_view():
-                reply = self._gaze_call({"cmd": "gaze_ground", "point": [u, v]})
+                reply = self._gaze_call(req)
         return reply if reply and reply.get("ok") else None
 
     def _piece(self, candidate) -> dict | None:

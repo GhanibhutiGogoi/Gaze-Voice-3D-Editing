@@ -202,6 +202,151 @@ def detect_audio_device(
     return picked[0] if picked is not None else None
 
 
+def find_unity_window_region() -> tuple[int, int, int, int] | None:
+    """Return physical (x, y, w, h) rect for the largest visible Unity Editor window on Windows, or None.
+
+    Uses DWM desktop-region coordinates rather than gdigrab 'title=...' because Unity 6 DX12 swapchains
+    render blank dark frames under GDI per-window capture.
+    """
+    if not platforms.is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        cb_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        u32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        u32.GetSystemMetrics.restype = ctypes.c_int
+        u32.EnumWindows.argtypes = [cb_type, wintypes.LPARAM]
+        u32.EnumWindows.restype = wintypes.BOOL
+        u32.IsWindowVisible.argtypes = [wintypes.HWND]
+        u32.IsWindowVisible.restype = wintypes.BOOL
+        u32.IsIconic.argtypes = [wintypes.HWND]
+        u32.IsIconic.restype = wintypes.BOOL
+        u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        u32.GetWindowTextLengthW.restype = ctypes.c_int
+        u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u32.GetWindowTextW.restype = ctypes.c_int
+        u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        u32.GetWindowRect.restype = wintypes.BOOL
+        u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD),
+        ]
+        k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+
+        excluded_titles = ("chrome", "edge", "firefox", "antigravity", "visual studio code", "vscode")
+        candidates: list[tuple[int, tuple[int, int, int, int]]] = []
+
+        def is_unity_pid(pid: int) -> bool | None:
+            handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                size = wintypes.DWORD(1024)
+                buf = ctypes.create_unicode_buffer(size.value)
+                if k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                    return Path(buf.value).name.casefold() == "unity.exe"
+                return None
+            finally:
+                k32.CloseHandle(handle)
+
+        prev_ctx = u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+        try:
+            vx0 = int(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+            vy0 = int(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+            vx1 = vx0 + int(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+            vy1 = vy0 + int(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+
+            @cb_type
+            def visit(hwnd, _):
+                if not u32.IsWindowVisible(hwnd) or u32.IsIconic(hwnd):
+                    return True
+                length = u32.GetWindowTextLengthW(hwnd)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                u32.GetWindowTextW(hwnd, buf, length + 1)
+                title = buf.value.strip()
+                if not title:
+                    return True
+                rect = wintypes.RECT()
+                if not u32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    return True
+                x0 = max(vx0, int(rect.left))
+                y0 = max(vy0, int(rect.top))
+                x1 = min(vx1, int(rect.right))
+                y1 = min(vy1, int(rect.bottom))
+                w = (x1 - x0) & ~1
+                h = (y1 - y0) & ~1
+                if w < 200 or h < 200:
+                    return True
+                pid = wintypes.DWORD()
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                by_exe = is_unity_pid(pid.value) if pid.value else None
+                if by_exe is True:
+                    candidates.append((w * h, (x0, y0, w, h)))
+                elif by_exe is None:
+                    low = title.casefold()
+                    if "unity" in low and not any(tok in low for tok in excluded_titles):
+                        candidates.append((w * h, (x0, y0, w, h)))
+                return True
+
+            u32.EnumWindows(visit, 0)
+        finally:
+            if prev_ctx:
+                u32.SetThreadDpiAwarenessContext(prev_ctx)
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return candidates[0][1]
+    except Exception:  # noqa: BLE001 - fall back to desktop capture non-fatally
+        return None
+
+
+def find_macos_unity_crop() -> tuple[int, int, int, int] | None:
+    """Return even-aligned (x, y, w, h) crop for the largest layer-0 Unity window on macOS, or None."""
+    if platforms.is_windows() or not platforms.is_macos():
+        return None
+    try:
+        from .mac_windows import list_windows
+
+        out = subprocess.run(["pgrep", "-x", "Unity"], capture_output=True, text=True, timeout=3.0)
+        pids = {int(tok) for tok in out.stdout.split() if tok.isdigit()}
+        if not pids:
+            return None
+        best: tuple[int, int, int, int, int] | None = None
+        for win in list_windows():
+            if win.get("pid") not in pids or win.get("layer") != 0:
+                continue
+            x = max(0, int(round(win["x"])))
+            y = max(0, int(round(win["y"])))
+            w = int(round(win["width"]))
+            h = int(round(win["height"]))
+            w -= w % 2
+            h -= h % 2
+            if w < 200 or h < 200:
+                continue
+            area = w * h
+            if best is None or area > best[0]:
+                best = (area, x, y, w, h)
+        return None if best is None else (best[1], best[2], best[3], best[4])
+    except Exception:  # noqa: BLE001 - fall back to full-screen capture non-fatally
+        return None
+
+
 def build_capture_argv(
     ffmpeg_bin: str,
     out_path: Path | str,
@@ -211,6 +356,8 @@ def build_capture_argv(
     screen_index: str = "0",
     audio_device: str | None = None,
     capture_target: str = "desktop",
+    region: tuple[int, int, int, int] | None = None,
+    crop: tuple[int, int, int, int] | None = None,
 ) -> list[str]:
     """Build low-CPU realtime screen capture ffmpeg argv for Windows or macOS."""
     wants_audio = config.audio != "none" and bool(audio_device)
@@ -220,8 +367,17 @@ def build_capture_argv(
             "-f", "gdigrab",
             "-framerate", str(config.fps),
             "-draw_mouse", "1",
-            "-i", capture_target,
         ])
+        if region is not None:
+            rx, ry, rw, rh = region
+            rw = max(2, int(rw) - (int(rw) % 2))
+            rh = max(2, int(rh) - (int(rh) % 2))
+            argv.extend([
+                "-offset_x", str(int(rx)),
+                "-offset_y", str(int(ry)),
+                "-video_size", f"{rw}x{rh}",
+            ])
+        argv.extend(["-i", capture_target])
         if wants_audio:
             argv.extend(["-f", "dshow", "-i", f"audio={audio_device}"])
     else:
@@ -232,8 +388,14 @@ def build_capture_argv(
             "-capture_cursor", "1",
             "-i", f"{screen_index}:{audio_spec}",
         ])
+    vf = _scale_filter(config.resolution)
+    if not windows and crop is not None:
+        cx, cy, cw, ch = crop
+        cw = max(2, int(cw) - (int(cw) % 2))
+        ch = max(2, int(ch) - (int(ch) % 2))
+        vf = f"crop={cw}:{ch}:{max(0, int(cx))}:{max(0, int(cy))},{vf}"
     argv.extend([
-        "-vf", _scale_filter(config.resolution),
+        "-vf", vf,
         "-r", str(config.fps),
         "-c:v", "libx264",
         "-preset", "ultrafast",
@@ -366,8 +528,13 @@ def compress_video(
 class ScreenRecorder:
     """Thread-safe ffmpeg screen recorder with background H.264 post-compression."""
 
-    def __init__(self, ffmpeg_resolver: Callable[[], str | None] = resolve_ffmpeg) -> None:
+    def __init__(
+        self,
+        ffmpeg_resolver: Callable[[], str | None] = resolve_ffmpeg,
+        region_resolver: Callable[[], tuple[int, int, int, int] | None] | None = None,
+    ) -> None:
         self._resolve_ffmpeg = ffmpeg_resolver
+        self._resolve_region = region_resolver
         self._lock = threading.RLock()
         self._proc: subprocess.Popen | None = None
         self._raw_path: Path | None = None
@@ -432,33 +599,48 @@ class ScreenRecorder:
 
             raw_path = out_dir / f"{stem}_raw.mp4"
             compressed_path = out_dir / f"{stem}.mp4"
-            argv = build_capture_argv(
-                ffmpeg_bin,
-                raw_path,
-                windows=windows,
-                config=cfg,
-                screen_index=screen_index,
-                audio_device=resolved_audio,
-            )
-            try:
-                proc = platforms.spawn(platforms.command_argv(argv), **_spawn_kwargs(pipe_stdin=True))
-            except OSError as exc:
-                self._state["status"] = "error"
-                self._state["error"] = f"Couldn't start ffmpeg screen recording: {exc}"
-                return self.status()
+            resolver = self._resolve_region or (find_unity_window_region if windows else find_macos_unity_crop)
+            resolved_rect = resolver()
+            win_region = resolved_rect if windows else None
+            mac_crop = None if windows else resolved_rect
 
-            # Briefly check for immediate permission/device startup failure.
-            deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    stderr_bytes = proc.stderr.read() if proc.stderr is not None else b""
-                    _close_pipes(proc)
-                    self._state["status"] = "error"
-                    self._state["error"] = _friendly_capture_error(
-                        stderr_bytes.decode("utf-8", errors="replace"), windows=windows,
-                    )
-                    return self.status()
-                time.sleep(0.05)
+            def try_launch(
+                region_rect: tuple[int, int, int, int] | None,
+                win_crop: tuple[int, int, int, int] | None,
+            ) -> tuple[subprocess.Popen | None, str]:
+                argv = build_capture_argv(
+                    ffmpeg_bin,
+                    raw_path,
+                    windows=windows,
+                    config=cfg,
+                    screen_index=screen_index,
+                    audio_device=resolved_audio,
+                    capture_target="desktop",
+                    region=region_rect,
+                    crop=win_crop,
+                )
+                try:
+                    p = platforms.spawn(platforms.command_argv(argv), **_spawn_kwargs(pipe_stdin=True))
+                except OSError as exc:
+                    return None, f"Couldn't start ffmpeg screen recording: {exc}"
+                deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
+                while time.monotonic() < deadline:
+                    if p.poll() is not None:
+                        stderr_bytes = p.stderr.read() if p.stderr is not None else b""
+                        _close_pipes(p)
+                        return None, _friendly_capture_error(
+                            stderr_bytes.decode("utf-8", errors="replace"), windows=windows,
+                        )
+                    time.sleep(0.05)
+                return p, ""
+
+            proc, err = try_launch(win_region, mac_crop)
+            if proc is None and (win_region is not None or mac_crop is not None):
+                proc, err = try_launch(None, None)
+            if proc is None:
+                self._state["status"] = "error"
+                self._state["error"] = err
+                return self.status()
 
             start_t = clock()
             self._proc = proc

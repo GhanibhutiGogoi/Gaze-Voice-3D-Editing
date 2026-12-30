@@ -250,5 +250,107 @@ class SessionAppearanceAndCameraTest(unittest.TestCase):
         self.assertIn("force_original_aspect_ratio=increase", " ".join(calls[1]))
 
 
+class DeadNeuronStabilityTest(unittest.TestCase):
+    def _synth_mgazenet_like(self, n_hidden: int = 256, seed: int = 23):
+        rng = random.Random(seed)
+
+        def sample(u: float, v: float):
+            a0 = 6.0 * (u - 0.5) + rng.gauss(0, 0.12)
+            a1 = 10.0 * (v - 0.5) + rng.gauss(0, 0.20)
+            hidden = []
+            for j in range(n_hidden):
+                if j < 140:
+                    # Dead LeakyReLU neuron with ~1e-9 variance (matches real mgazenet_base.mnn)
+                    hidden.append(-0.0001 + rng.gauss(0, 1e-8))
+                else:
+                    hidden.append(0.1 * (u - 0.5) - 0.08 * (v - 0.5) + rng.gauss(0, 0.08))
+            row = gaze_model.expand([
+                0.08 * (u - 0.5) + rng.gauss(0, 0.015), 0.06 * (v - 0.5) + rng.gauss(0, 0.025),
+                0.08 * (u - 0.5) + rng.gauss(0, 0.015), 0.06 * (v - 0.5) + rng.gauss(0, 0.025),
+                0.2 + rng.gauss(0, 0.01), 0.2 + rng.gauss(0, 0.01), 0.0, 0.0, 0.0, 0.0, 0.0, 35.0,
+            ])
+            return row, [a0, a1] + hidden, gaze_model.eye_context(row)
+
+        tr_r, tr_a, tr_t, tr_e = [], [], [], []
+        ck_r, ck_a, ck_t, ck_e = [], [], [], []
+        for dot in CALIBRATION_DOTS:
+            for _ in range(8):
+                r, a, e = sample(*dot)
+                tr_r.append(r); tr_a.append(a); tr_t.append(dot); tr_e.append(e)
+        for dot in CHECK_DOTS:
+            for _ in range(8):
+                r, a, e = sample(*dot)
+                ck_r.append(r); ck_a.append(a); ck_t.append(dot); ck_e.append(e)
+        return (tr_r, tr_a, tr_t, tr_e), (ck_r, ck_a, ck_t, ck_e)
+
+    def test_dead_neurons_are_masked_and_cannot_explode_predictions(self):
+        (tr_r, tr_a, tr_t, tr_e), (ck_r, ck_a, ck_t, ck_e) = self._synth_mgazenet_like()
+        model = gaze_model.fit_appearance(tr_a, tr_t, mode="ridge", alpha=1.0, poly2=True)
+        gaze_model.validate(model)
+
+        # Amplification |w|/scale must stay bounded (previously reached 542,000x!)
+        for weights in model["weights"]:
+            for idx in range(2, len(model["scale"])):
+                self.assertLess(abs(weights[idx]) / model["scale"][idx], 1.0)
+
+        # When dead neurons wake up to 0.5 after posture/lighting shift, prediction stays stable
+        base_u, base_v = gaze_model.predict(model, ck_r[0], ck_a[0], ck_e[0])
+        shifted = list(ck_a[0])
+        for j in range(2, 142):
+            shifted[j] = 0.5
+        shift_u, shift_v = gaze_model.predict(model, ck_r[0], shifted, ck_e[0])
+        self.assertLess(abs(shift_u - base_u), 0.05)
+        self.assertLess(abs(shift_v - base_v), 0.05)
+
+    def test_choose_appearance_prefers_low_dim_xy_or_rbf_over_high_dim_ridge(self):
+        (tr_r, tr_a, tr_t, tr_e), (ck_r, ck_a, ck_t, ck_e) = self._synth_mgazenet_like()
+        choice = gaze_model.choose_appearance(
+            tr_r, tr_a, tr_t, eye_rows=tr_e, screen_width_cm=29.0, screen_height_cm=18.25,
+        )
+        self.assertTrue(
+            choice.xy_only or choice.mode == "rbf",
+            f"expected low-dim xy or bounded rbf, got {choice}",
+        )
+        model = gaze_model.fit_appearance_choice(
+            tr_r, tr_a, tr_t, choice, eye_rows=tr_e, screen_width_cm=29.0, screen_height_cm=18.25,
+        )
+        gaze_model.validate(model)
+        marks = gaze_model.check(model, ck_r, ck_t, appearances=ck_a, eye_rows=ck_e)
+        self.assertLess(marks["median"], 0.06)
+
+    def test_uniform_scale_raw_rbf_matches_gazefollower_and_ignores_dead_neurons(self):
+        (tr_r, tr_a, tr_t, tr_e), (ck_r, ck_a, ck_t, ck_e) = self._synth_mgazenet_like()
+        app_dim = len(tr_a[0])
+        # Compute max std matching _appearance_scales(uniform_scale=True)
+        cols = list(zip(*tr_a))
+        max_std = max(gaze_model._spread(c) for c in cols)
+        uni_s = max(1.0, max_std)
+        model = gaze_model.fit_appearance(
+            tr_a, tr_t, mode="rbf", alpha=0.02, gamma=0.005 * (uni_s * uni_s), uniform_scale=True,
+        )
+        gaze_model.validate(model)
+        # All appearance dimensions share identical uniform scale
+        self.assertEqual(len(set(model["scale"][:app_dim])), 1)
+        self.assertAlmostEqual(model["scale"][0], uni_s, places=6)
+        marks = gaze_model.check(model, ck_r, ck_t, appearances=ck_a, eye_rows=ck_e)
+        self.assertLess(marks["median"], 0.05)
+
+        # Even if 140 dead LeakyReLU neurons suddenly wake up to 0.5 (huge OOD shift), prediction stays bounded
+        base_u, base_v = gaze_model.predict(model, ck_r[0], ck_a[0], ck_e[0])
+        shifted = list(ck_a[0])
+        for j in range(2, 142):
+            shifted[j] = 0.5
+        shift_u, shift_v = gaze_model.predict(model, ck_r[0], shifted, ck_e[0])
+        self.assertLess(abs(shift_u - base_u), 0.08)
+        self.assertLess(abs(shift_v - base_v), 0.08)
+        # Under a realistic 0.05 drift on dead neurons, prediction barely moves at all
+        mild = list(ck_a[0])
+        for j in range(2, 142):
+            mild[j] = 0.05
+        mild_u, mild_v = gaze_model.predict(model, ck_r[0], mild, ck_e[0])
+        self.assertLess(abs(mild_u - base_u), 0.01)
+        self.assertLess(abs(mild_v - base_v), 0.01)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -225,6 +225,18 @@ internal static class GazeVoiceGaze
         }
     }
 
+    static SceneView ActiveSceneView()
+    {
+        if (SceneView.lastActiveSceneView != null) return SceneView.lastActiveSceneView;
+        var views = SceneView.sceneViews;
+        if (views != null)
+        {
+            for (int i = 0; i < views.Count; i++)
+                if (views[i] is SceneView sv && sv != null) return sv;
+        }
+        return null;
+    }
+
     internal static void Request(JObject request, Action<object> reply)
     {
         string cmd = request.Value<string>("cmd");
@@ -251,13 +263,13 @@ internal static class GazeVoiceGaze
                 else reply(new { ok = false, error = "no_scene_view" });
                 return;
             }
-            if (view != null && view == SceneView.lastActiveSceneView && content.width > 0 && content.height > 0)
+            if (view != null && content.width > 0 && content.height > 0)
             {
                 reply(ViewReply());
                 return;
             }
             // SceneView exists but hasn't painted once yet: queue and trigger repaint instead of failing immediately.
-            var active = SceneView.lastActiveSceneView;
+            var active = ActiveSceneView();
             if (active == null) { reply(new { ok = false, error = "no_scene_view" }); return; }
             if (Jobs.Count >= 16) { reply(new { ok = false, error = "gaze_busy" }); return; }
             Jobs.Enqueue(new Job { Request = request, Reply = reply, Deadline = Now + 1.5 });
@@ -268,7 +280,7 @@ internal static class GazeVoiceGaze
         Jobs.Enqueue(new Job { Request = request, Reply = reply, Deadline = Now + 1.5 });
         if (!desktopPlay)
         {
-            var current = SceneView.lastActiveSceneView;
+            var current = ActiveSceneView();
             if (current != null) current.Repaint();
         }
     }
@@ -571,7 +583,9 @@ internal static class GazeVoiceGaze
     {
         string cmd = request.Value<string>("cmd");
         string expected = request.Value<string>("viewport_id");
-        if (expected != null && expected != Token) return new { ok = false, error = "stale_viewport" };
+        bool allowDrift = request.Value<bool?>("allow_revision_drift") ?? false;
+        bool tokenOk = expected == null || expected == Token || (allowDrift && expected.StartsWith(Session + ":", StringComparison.Ordinal));
+        if (!tokenOk) return new { ok = false, error = "stale_viewport" };
         if (cmd == "gaze_view") return playCam != null ? PlayViewReply() : ViewReply();
         if (cmd == "gaze_status") return new { ok = true, viewport_id = Token, mode, source, live,
             indicator = source == "mouse" ? (pointer.HasValue ? new[] { pointer.Value.x, pointer.Value.y } : null)
