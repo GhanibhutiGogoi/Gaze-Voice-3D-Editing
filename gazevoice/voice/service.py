@@ -98,6 +98,10 @@ POLL_SECONDS = 0.05
 MARKER_PLACE_SECONDS = 1.0  # how often the live marker asks where Blender's viewport is, while someone is looking
 MARKER_ASK_SECONDS = 0.25  # the longest it waits for Blender to answer that, so a busy Blender can't hold up the poll
 MARKER_STOP_SECONDS = 0.5  # and for the last poll, the one that takes the marker away
+OVERLAY_WINDOW = 0.35
+OVERLAY_MIN_SAMPLES = 2
+OVERLAY_HOLD_SECONDS = 0.85
+OVERLAY_TICK_SECONDS = 0.033
 IDLE_AFTER = 5.0  # seconds a result stays on the status line
 JOIN_SECONDS = 10.0  # how long stop() waits for each loop (and for an interrupted start) to finish
 BUSY_WAIT = 10.0  # how long an undo operation waits for the host to finish an edit
@@ -308,6 +312,9 @@ class VoiceService:
         self._conversation_since = 0.0
         self._bridge = self._mic = self._stt = self._refiner = self._editor = self._gaze = None
         self._desktop_overlay = None
+        self._overlay_lock = threading.Lock()
+        self._overlay_last_good_at = 0.0
+        self._overlay_shown = False
         self._pictures = None  # describes big unnamed targets from a picture, when pictures are on
         # The pictures that went to the describer, in memory only, for the dashboard to show. A command's pictures go when
         # the command falls off the list of recent commands (see _new_record), or when twenty newer pictures have been
@@ -435,6 +442,9 @@ class VoiceService:
                 return False
         if mode == "off":
             self._hide_gaze()
+            with self._overlay_lock:
+                self._overlay_last_good_at = 0.0
+                self._overlay_shown = False
             if self._desktop_overlay is not None:
                 try:
                     self._desktop_overlay.hide()
@@ -596,6 +606,13 @@ class VoiceService:
                     with self._lock:
                         if self._desktop_overlay is overlay:
                             self._desktop_overlay = None
+                else:
+                    threading.Thread(
+                        target=self._overlay_loop,
+                        args=(run,),
+                        daemon=True,
+                        name="voice-desktop-overlay",
+                    ).start()
             except Exception:  # noqa: BLE001 - overlay never interrupts voice
                 with self._lock:
                     self._desktop_overlay = None
@@ -696,6 +713,9 @@ class VoiceService:
                 if p is not None
             ]
             self._mic = self._stt = self._refiner = self._editor = self._gaze = self._desktop_overlay = self._pictures = None
+        with self._overlay_lock:
+            self._overlay_last_good_at = 0.0
+            self._overlay_shown = False
         for part in parts:
             _end(part)
 
@@ -1197,28 +1217,44 @@ class VoiceService:
         return ack, boot
 
     # --- the live gaze marker ---------------------------------------------------------------------
+    def _overlay_loop(self, run: _Run) -> None:
+        """Drive the whole-screen desktop overlay independently of Unity bridge polling."""
+        while not run.stop.is_set():
+            overlay = self._desktop_overlay
+            if overlay is None or not overlay.alive:
+                return
+            self._update_desktop_overlay()
+            run.stop.wait(OVERLAY_TICK_SECONDS)
+
     def _update_desktop_overlay(self) -> None:
         """Keep the whole-screen click-through liquid-glass reticle aligned with live camera gaze."""
         overlay = self._desktop_overlay
         if overlay is None or not overlay.alive:
             return
         try:
-            gaze = self._marker_gaze()
-            if gaze is None or self.gaze_mode == "off":
-                overlay.hide()
-                return
-            screen = gaze.screen
-            now = self.clock()
-            good = [s for s in gaze.track.between(now - MARKER_WINDOW, now) if s.confidence >= 0.5]
-            if len(good) < 3:
-                overlay.hide()
-                return
-            mu = sorted(s.u for s in good)[len(good) // 2]
-            mv = sorted(s.v for s in good)[len(good) // 2]
-            sx = screen.left + min(1.0, max(0.0, mu)) * screen.width
-            sy = screen.top + min(1.0, max(0.0, mv)) * screen.height
-            rad = max(24.0, min(72.0, min(screen.width, screen.height) * min(getattr(gaze, "radius", (0.1, 0.1))) * 0.45))
-            overlay.update(sx, sy, radius=rad, listening=bool(self._listening))
+            with self._overlay_lock:
+                gaze = self._marker_gaze()
+                if gaze is None or self.gaze_mode == "off":
+                    if self._overlay_shown:
+                        overlay.hide()
+                        self._overlay_shown = False
+                    return
+                screen = gaze.screen
+                now = self.clock()
+                good = [s for s in gaze.track.between(now - OVERLAY_WINDOW, now) if s.confidence >= 0.5]
+                min_needed = 1 if self._overlay_shown else OVERLAY_MIN_SAMPLES
+                if len(good) >= min_needed:
+                    mu = sorted(s.u for s in good)[len(good) // 2]
+                    mv = sorted(s.v for s in good)[len(good) // 2]
+                    sx = screen.left + min(1.0, max(0.0, mu)) * screen.width
+                    sy = screen.top + min(1.0, max(0.0, mv)) * screen.height
+                    rad = max(24.0, min(72.0, min(screen.width, screen.height) * min(getattr(gaze, "radius", (0.1, 0.1))) * 0.45))
+                    self._overlay_last_good_at = now
+                    self._overlay_shown = True
+                    overlay.update(sx, sy, radius=rad, listening=bool(self._listening))
+                elif self._overlay_shown and (now - self._overlay_last_good_at) >= OVERLAY_HOLD_SECONDS:
+                    overlay.hide()
+                    self._overlay_shown = False
         except Exception:  # noqa: BLE001 - overlay never breaks polling
             pass
 
@@ -1624,15 +1660,30 @@ class VoiceService:
             return area_from(reply.get("screen_area")) if reply and reply.get("ok") else None
         return viewport_area(reply, self.factories.window_frame)
 
+    def _refresh_ground_view(self) -> str | None:
+        fresh = self._bridge_call({"cmd": "gaze_view"})
+        if fresh and fresh.get("ok") and fresh.get("viewport_id"):
+            self._ground_view = fresh["viewport_id"]
+            return self._ground_view
+        return None
+
     def _pick(self, points: list[list[float]]) -> list | None:
         """What is under each point of the viewport, or None when Blender couldn't say."""
         reply = self._gaze_call({"cmd": "gaze_pick", "points": points})
+        if (self.host == "unity" and getattr(self._gaze, "screen", None) is not None
+                and reply and reply.get("error") == "stale_viewport"):
+            if self._refresh_ground_view():
+                reply = self._gaze_call({"cmd": "gaze_pick", "points": points})
         hits = reply.get("hits") if reply and reply.get("ok") else None
         return hits if isinstance(hits, list) else None
 
     def _place(self, u: float, v: float) -> dict | None:
         """Ask the active editor for the forward work-plane intersection at a fixation."""
         reply = self._gaze_call({"cmd": "gaze_ground", "point": [u, v]})
+        if (self.host == "unity" and getattr(self._gaze, "screen", None) is not None
+                and reply and reply.get("error") == "stale_viewport"):
+            if self._refresh_ground_view():
+                reply = self._gaze_call({"cmd": "gaze_ground", "point": [u, v]})
         return reply if reply and reply.get("ok") else None
 
     def _piece(self, candidate) -> dict | None:
@@ -1758,7 +1809,12 @@ class VoiceService:
         screen = getattr(gaze, "screen", None)
         if screen is None:
             return look, gaze.radius
-        view = self._view_area(self._gaze_call({"cmd": "gaze_view"}))
+        reply = self._bridge_call({"cmd": "gaze_view"}) if (self.host == "unity" and screen is not None) else self._gaze_call({"cmd": "gaze_view"})
+        if self.host == "unity" and reply and reply.get("ok") and reply.get("viewport_id"):
+            self._ground_view = reply["viewport_id"]
+        view = self._view_area(reply)
+        if self.host == "unity" and view is None:
+            self._ground_view = None
         if view is None or not screen.holds(view):
             return None
         return track_on_viewport(look, screen, view), reach_on_viewport(gaze.radius, screen, view)
@@ -1885,11 +1941,15 @@ class VoiceService:
         if not pointing_words(words, clip_start):
             return True
         self._ground_view = record.get("_gaze_view")
-        if self.host == "unity" and not self._ground_view:
+        if self.host == "unity" and isinstance(gaze, PointerTracker) and not self._ground_view:
             record["gaze"] = {"status": "none", "targets": [], "reason": "no_viewport"}
             record["_gaze_note"] = "No valid Scene view, using your selection"
             return True
         placed = self._placed(gaze, record["_look"] or GazeTrack())
+        if self.host == "unity" and getattr(gaze, "screen", None) is not None and not self._ground_view:
+            record["gaze"] = {"status": "none", "targets": [], "reason": "no_viewport"}
+            record["_gaze_note"] = "No valid Scene view, using your selection"
+            return True
         if placed is None:
             record["gaze"] = {"status": "none", "targets": [], "radius": [], "matched_selection": None, "asked": False,
                               "not_on_screen": True}

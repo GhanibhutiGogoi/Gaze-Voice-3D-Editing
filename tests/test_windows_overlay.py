@@ -242,6 +242,79 @@ class WindowsOverlayTest(unittest.TestCase):
             ov.stop()
         self.assertFalse(ov.alive)
 
+    def test_service_overlay_holds_across_brief_tracking_gaps_and_hides_after_hold(self):
+        import tempfile
+        from gazevoice.events import EventBus
+        from gazevoice.voice.gaze import Area, GazeSample, GazeTrack
+        from gazevoice.voice.service import Factories, OVERLAY_HOLD_SECONDS, VoiceService
+
+        events = []
+
+        class FakeOverlay:
+            alive = True
+
+            def update(self, x, y, **kw):
+                events.append(("update", round(x, 1), round(y, 1)))
+
+            def hide(self):
+                events.append(("hide",))
+
+        class FakeGaze:
+            screen = Area(0, 0, 1000, 800)
+            radius = (0.08, 0.08)
+            alive = True
+
+            def __init__(self):
+                self.track = GazeTrack()
+
+        now = [100.0]
+        with tempfile.TemporaryDirectory() as tmp:
+            svc = VoiceService(
+                Path(tmp),
+                EventBus(),
+                Factories(
+                    bridge=lambda: None,
+                    mic=lambda: None,
+                    stt=lambda: None,
+                    refiner=lambda: None,
+                    editor=lambda: None,
+                ),
+                host="unity",
+                gaze_mode="on",
+                gaze_source="camera",
+                clock=lambda: now[0],
+            )
+            fake_gaze = FakeGaze()
+            fake_overlay = FakeOverlay()
+            svc._gaze = fake_gaze
+            svc._desktop_overlay = fake_overlay
+
+            # Seed two good samples -> overlay shows
+            fake_gaze.track.add(GazeSample(99.90, 0.5, 0.5, 0.95))
+            fake_gaze.track.add(GazeSample(99.95, 0.5, 0.5, 0.95))
+            svc._update_desktop_overlay()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0], ("update", 500.0, 400.0))
+
+            # Advance past OVERLAY_WINDOW but below OVERLAY_HOLD_SECONDS -> must NOT hide (no blink!)
+            now[0] = 100.60
+            svc._update_desktop_overlay()
+            self.assertEqual(len([e for e in events if e[0] == "hide"]), 0)
+
+            # Advance past OVERLAY_HOLD_SECONDS -> hides cleanly
+            now[0] = 100.0 + OVERLAY_HOLD_SECONDS + 0.05
+            svc._update_desktop_overlay()
+            self.assertEqual(events[-1], ("hide",))
+
+            # Re-show, then turn gaze_mode off -> hides immediately
+            fake_gaze.track.add(GazeSample(now[0] - 0.05, 0.25, 0.25, 0.95))
+            fake_gaze.track.add(GazeSample(now[0], 0.25, 0.25, 0.95))
+            svc._update_desktop_overlay()
+            self.assertEqual(events[-1], ("update", 250.0, 200.0))
+            svc.gaze_mode = "off"
+            svc._update_desktop_overlay()
+            self.assertEqual(events[-1], ("hide",))
+
 
 if __name__ == "__main__":
     unittest.main()

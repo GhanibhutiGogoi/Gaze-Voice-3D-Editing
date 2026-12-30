@@ -118,11 +118,12 @@ internal static class GazeVoiceGaze
 
     static void Invalidate(bool viewportChanged = true)
     {
-        if (viewportChanged) revision++;
-        pointer = marker = smoothUV = null;
-        marks.Clear();
-        ClearHover();
-        lockBlend = 0f;
+        if (viewportChanged)
+        {
+            revision++;
+            pointer = null;
+            marks.Clear();
+        }
         Repaint();
     }
 
@@ -131,6 +132,10 @@ internal static class GazeVoiceGaze
         mode = "off";
         live = false;
         desktopOverlay = false;
+        pointer = marker = smoothUV = null;
+        marks.Clear();
+        ClearHover();
+        lockBlend = 0f;
         Invalidate();
         DestroyResources();
         while (Jobs.Count > 0) Jobs.Dequeue().Reply(new { ok = false, error = "gaze_stopped" });
@@ -204,7 +209,13 @@ internal static class GazeVoiceGaze
         desktopOverlay = request.Value<bool?>("desktop_overlay") ?? false;
         if (nextMode != mode || nextSource != source || nextLive != live) Invalidate();
         mode = nextMode; source = nextSource; live = nextLive;
-        if (mode == "off" || !live) HidePlayOverlay(false);
+        if (mode == "off" || !live)
+        {
+            marker = smoothUV = null;
+            ClearHover();
+            lockBlend = 0f;
+            HidePlayOverlay(false);
+        }
         if (!request.ContainsKey("marker") && marker.HasValue && nextLive && nextSource == "camera") markerAt = Now;
         if (request.ContainsKey("marker"))
         {
@@ -306,7 +317,7 @@ internal static class GazeVoiceGaze
 
     static bool Near(Matrix4x4 a, Matrix4x4 b)
     {
-        for (int i = 0; i < 16; i++) if (Mathf.Abs(a[i] - b[i]) > 0.0001f) return false;
+        for (int i = 0; i < 16; i++) if (Mathf.Abs(a[i] - b[i]) > 0.001f) return false;
         return true;
     }
 
@@ -598,8 +609,33 @@ internal static class GazeVoiceGaze
         {
             var id = request.Value<long?>("uid");
             var go = id.HasValue ? GazeVoiceBridge.ObjectWithId(id.Value) as GameObject : null;
-            return go == null ? (object)new { ok = false, error = "object_gone" }
-                : new { ok = true, part = (string)null, object_id = id.Value, scope = "object" };
+            if (go == null) return new { ok = false, error = "object_gone" };
+            var info = new Dictionary<string, object>
+            {
+                ["ok"] = true,
+                ["part"] = null,
+                ["object_id"] = id.Value,
+                ["scope"] = "object",
+                ["path"] = HierarchyPath(go),
+            };
+            var parent = SemanticParent(go);
+            if (parent != null)
+            {
+                info["object"] = parent.name;
+                info["object_uid"] = GazeVoiceBridge.IdOf(parent);
+            }
+            var renderer = go.GetComponent<Renderer>();
+            var materials = renderer != null ? renderer.sharedMaterials : null;
+            if (materials != null && materials.Length > 0 && materials[0] != null)
+            {
+                info["material"] = materials[0].name;
+                if (materials.Length > 1)
+                {
+                    info["submeshes"] = materials.Length;
+                    info["submesh"] = 0;
+                }
+            }
+            return info;
         }
         if (cmd == "gaze_show")
         {
@@ -695,11 +731,73 @@ internal static class GazeVoiceGaze
         return best != null;
     }
 
+    static readonly HashSet<string> ContainerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Rooms", "Environment", "Architecture", "Signage", "Lighting", "ExteriorFlora",
+        "PerimeterTrees", "Floors", "Walls", "Ceilings", "Windows", "AtmosphereFX",
+        "TrimAndAccents", "W0_WarmUp",
+    };
+
+    static bool IsGenericMeshName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return true;
+        var n = name.Trim();
+        return string.Equals(n, "default", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, "mesh", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, "model", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, "object", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, "group", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsContainerName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return ContainerNames.Contains(name)
+            || name.StartsWith("T1_", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("T2_", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("T3_", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("T4_", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static GameObject SemanticParent(GameObject go)
+    {
+        if (go == null) return null;
+        for (var p = go.transform.parent; p != null; p = p.parent)
+        {
+            if (IsContainerName(p.name)) return null;
+            if (IsGenericMeshName(p.name)) continue;
+            return p.gameObject;
+        }
+        return null;
+    }
+
+    static string DisplayNameOf(GameObject go)
+    {
+        if (go == null) return "";
+        if (IsGenericMeshName(go.name))
+        {
+            var parent = SemanticParent(go);
+            if (parent != null) return parent.name;
+        }
+        return go.name;
+    }
+
+    static string HierarchyPath(GameObject go)
+    {
+        if (go == null) return "";
+        var names = new List<string>();
+        var root = go.transform.root;
+        for (var at = go.transform; at != null && names.Count < 6; at = at.parent) names.Add(at.name);
+        if (names.Count == 6 && root != go.transform) names[names.Count - 1] = "\u2026";
+        names.Reverse();
+        return string.Join("/", names);
+    }
+
     static object PickRay(Ray ray, Camera cam)
     {
         if (PickDetailed(ray, cam, out var best, out var point, out _, out var occluded))
         {
-            return new { uid = GazeVoiceBridge.IdOf(best.Object), name = best.Object.name,
+            return new { uid = GazeVoiceBridge.IdOf(best.Object), name = DisplayNameOf(best.Object),
                 faces = best.Triangles.Length / 3, point = new[] { point.x, point.y, point.z }, exact_surface = true };
         }
         if (occluded) return new { occluded = true, name = "Unpickable surface" };
@@ -711,7 +809,7 @@ internal static class GazeVoiceGaze
         if (PickDetailed(ray, cam, out var best, out var pt, out var nrm, out _))
         {
             hoverObject = best.Object;
-            hoverName = best.Object.name;
+            hoverName = DisplayNameOf(best.Object);
             hoverPoint = pt;
             hoverNormal = nrm;
             hoverHasPoint = true;

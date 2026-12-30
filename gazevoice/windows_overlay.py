@@ -401,9 +401,14 @@ def _run_windows() -> int:
                     break
                 visible = state["visible"] and state["has_pos"]
                 if state["has_pos"]:
-                    alpha_step = 1.0 - math.exp(-dt * 14.0)
-                    state["sx"] += (state["tx"] - state["sx"]) * alpha_step
-                    state["sy"] += (state["ty"] - state["sy"]) * alpha_step
+                    dx = state["tx"] - state["sx"]
+                    dy = state["ty"] - state["sy"]
+                    dist = math.hypot(dx, dy)
+                    if dist >= 1.5:
+                        rate = 7.0 + 11.0 * min(1.0, max(0.0, (dist - 12.0) / 60.0))
+                        alpha_step = 1.0 - math.exp(-dt * rate)
+                        state["sx"] += dx * alpha_step
+                        state["sy"] += dy * alpha_step
                 sx, sy = state["sx"], state["sy"]
                 radius = state["radius"]
                 listening = state["listening"]
@@ -433,20 +438,25 @@ def _run_windows() -> int:
             sz = wintypes.SIZE(cur_size, cur_size)
             pt_dst = wintypes.POINT(int(round(sx - cur_size * 0.5)), int(round(sy - cur_size * 0.5)))
 
-            if not shown or (now - last_topmost > 0.5):
-                if not shown:
-                    user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
-                user32.SetWindowPos(
-                    hwnd, hwnd_topmost, pt_dst.x, pt_dst.y, cur_size, cur_size,
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                )
-                shown = True
-                last_topmost = now
-
             user32.UpdateLayeredWindow(
                 hwnd, screen_dc, ctypes.byref(pt_dst), ctypes.byref(sz),
                 mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), ULW_ALPHA,
             )
+
+            if not shown:
+                user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+                user32.SetWindowPos(
+                    hwnd, hwnd_topmost, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+                shown = True
+                last_topmost = now
+            elif now - last_topmost > 1.5:
+                user32.SetWindowPos(
+                    hwnd, hwnd_topmost, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+                last_topmost = now
             time.sleep(0.016)
     finally:
         user32.ShowWindow(hwnd, SW_HIDE)

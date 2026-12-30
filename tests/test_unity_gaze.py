@@ -295,3 +295,126 @@ class UnityGazeTest(VoiceTestBase):
         record = self.speak()
         self.assertEqual(record["stage"], "done")
         self.assertTrue(self.editor.sent)
+
+
+class _FakeCameraGaze:
+    def __init__(self, screen=Area(0, 0, 1000, 800), radius=(0.05, 0.08)):
+        from gazevoice.voice.gaze import GazeTrack
+        self.screen = screen
+        self.radius = radius
+        self.track = GazeTrack()
+        self.alive = True
+
+    def start(self):
+        self.alive = True
+
+    def stop(self):
+        self.alive = False
+
+
+class UnityCamera2DGazeTest(VoiceTestBase):
+    def setUp(self):
+        super().setUp()
+        self.bridge = UnityBridge()
+        self.gaze = _FakeCameraGaze()
+        self.stt = FakeStt(["make this red"], words=[{"text": "this", "start": 1.0, "end": 1.2}])
+        self.refiner = FakeSession([TurnResult('{"kind":"command","title":"Change Eagle to red","text":"Change this object (Eagle, Unity target instance ID 116) to red."}', False)])
+        self.editor = FakeSession([TurnResult("Made Eagle red.", False, ["execute_csharp"])])
+
+    def feed_camera(self, u=0.5, v=0.475, count=10, start_t=1002.0):
+        from gazevoice.voice.gaze import GazeSample
+        for i in range(count):
+            self.gaze.track.add(GazeSample(start_t + i * 0.05, u, v, 0.95))
+
+    def test_camera_gaze_this_survives_viewport_revision_change_during_stt(self):
+        self.bridge.selected = []
+        self.bridge.view = "scene-session:1"
+        self.build(host="unity", gaze_mode="on", gaze_source="camera").start()
+        self.feed_camera()
+        orig_transcribe = self.stt.transcribe
+
+        def bump_view(*args, **kwargs):
+            # Simulate SceneView repaint/revision bump while STT runs (the real 20261230-140055-1 bug)
+            self.bridge.view = "scene-session:2"
+            return orig_transcribe(*args, **kwargs)
+
+        self.stt.transcribe = bump_view
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        self.assertEqual(record["gaze"]["status"], "resolved")
+        self.assertEqual(record["gaze"]["viewport_id"], "scene-session:2")
+        self.assertEqual(record["gaze"]["targets"][0]["candidates"][0]["uid"], 116)
+        self.assertIn("Unity target instance ID: 116", self.editor.sent[0])
+
+    def test_camera_gaze_retries_pick_once_on_stale_viewport(self):
+        self.bridge.selected = []
+        self.bridge.view = "scene-session:10"
+        self.build(host="unity", gaze_mode="on", gaze_source="camera").start()
+        self.feed_camera()
+        orig_request = self.bridge.request
+        first_pick = {"done": False}
+
+        def flaky_pick(req, timeout=None):
+            if req["cmd"] == "gaze_pick" and not first_pick["done"]:
+                first_pick["done"] = True
+                self.bridge.view = "scene-session:11"
+                return {"ok": False, "error": "stale_viewport"}
+            return orig_request(req, timeout)
+
+        self.bridge.request = flaky_pick
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        self.assertTrue(first_pick["done"])
+        self.assertEqual(record["gaze"]["viewport_id"], "scene-session:11")
+        self.assertEqual(record["gaze"]["targets"][0]["candidates"][0]["uid"], 116)
+
+    def test_camera_gaze_two_pointing_words_resolve_both_targets(self):
+        self.bridge.selected = []
+        self.bridge.view = "scene-session:5"
+        self.stt = FakeStt(
+            ["move this to that"],
+            words=[{"text": "this", "start": 0.4, "end": 0.6}, {"text": "that", "start": 1.8, "end": 2.0}],
+        )
+        self.refiner = FakeSession([TurnResult(
+            '{"kind":"command","title":"Move Eagle to Perch","text":"Move this (Eagle) to that (Perch)."}', False
+        )])
+        self.build(host="unity", gaze_mode="on", gaze_source="camera").start()
+        # clip_start = 1002.0 - 0.35 = 1001.65 -> "this" window [1001.45, 1002.45], "that" window [1002.85, 1003.85]
+        self.feed_camera(u=0.3, v=0.475, count=12, start_t=1001.55)
+        self.feed_camera(u=0.7, v=0.475, count=12, start_t=1002.95)
+        self.bridge.pick_reply = lambda pts: ([EAGLE] if pts[0][0] < 0.5 else [PERCH]) * len(pts)
+        record = self.speak(down=1002.0, up=1004.0)
+        self.assertEqual(record["stage"], "done", record["error"])
+        names = [t["candidates"][0]["name"] for t in record["gaze"]["targets"]]
+        self.assertEqual(names, ["Eagle", "Perch"])
+
+    def test_enriched_gaze_piece_flows_to_both_refiner_and_editor(self):
+        self.bridge.selected = []
+        self.bridge.view = "scene-session:7"
+        orig_request = self.bridge.request
+
+        def rich_piece(req, timeout=None):
+            if req["cmd"] == "gaze_piece":
+                return {
+                    "ok": True,
+                    "part": None,
+                    "object_id": 116,
+                    "scope": "object",
+                    "object": "Practice_Bowl",
+                    "object_uid": 100,
+                    "path": "W0_WarmUp/Practice_Bowl/default",
+                    "material": "Ceramic_Glaze",
+                }
+            return orig_request(req, timeout)
+
+        self.bridge.request = rich_piece
+        self.build(host="unity", gaze_mode="on", gaze_source="camera").start()
+        self.feed_camera()
+        record = self.speak()
+        self.assertEqual(record["stage"], "done", record["error"])
+        refiner_gaze = json.loads(self.refiner.sent[0])["gaze"]
+        for text in (refiner_gaze, self.editor.sent[0]):
+            self.assertIn("Practice_Bowl", text)
+            self.assertIn("object's instance ID 100", text)
+            self.assertIn("W0_WarmUp/Practice_Bowl/default", text)
+            self.assertIn("material Ceramic_Glaze", text)

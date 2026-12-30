@@ -846,16 +846,22 @@ class Gaze(Component):
         unity_view: Area | None,
     ) -> float:
         radius_px = max(24.0, min(72.0, min(screen.width, screen.height) * min(tracker.radius) * 0.45))
+        window_s = max(TEST_WINDOW, 0.35)
+        hold_s = 0.85
+        last_good_at = 0.0
+        overlay_shown = False
         end = self.clock() + TEST_SECONDS
         drawn = found = 0
         while self.clock() < end:
             now = self.clock()
-            good = [s for s in tracker.track.between(now - TEST_WINDOW, now) if s.confidence >= MIN_CONFIDENCE]
-            if len(good) >= TEST_MIN_SAMPLES:
+            good = [s for s in tracker.track.between(now - window_s, now) if s.confidence >= MIN_CONFIDENCE]
+            if len(good) >= (1 if overlay_shown else TEST_MIN_SAMPLES):
                 mu = statistics.median(s.u for s in good)
                 mv = statistics.median(s.v for s in good)
                 sx = screen.left + min(1.0, max(0.0, mu)) * screen.width
                 sy = screen.top + min(1.0, max(0.0, mv)) * screen.height
+                last_good_at = now
+                overlay_shown = True
                 if overlay is not None:
                     overlay.update(sx, sy, radius=radius_px, listening=False, label="Gaze test")
                 if unity_client is not None and unity_view is not None and screen.holds(unity_view):
@@ -869,7 +875,8 @@ class Gaze(Component):
                     except (OSError, ValueError):
                         pass
                 found += 1
-            else:
+            elif overlay_shown and (now - last_good_at) >= hold_s:
+                overlay_shown = False
                 if overlay is not None:
                     overlay.hide()
             drawn += 1
