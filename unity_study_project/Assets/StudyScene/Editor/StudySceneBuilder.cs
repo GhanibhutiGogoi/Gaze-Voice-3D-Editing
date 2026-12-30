@@ -2841,7 +2841,22 @@ public static class StudySceneBuilder
             Type tpdType = FindType("UnityEngine.InputSystem.XR.TrackedPoseDriver")
                            ?? FindType("UnityEngine.SpatialTracking.TrackedPoseDriver");
             if (tpdType != null)
-                mainCamGo.AddComponent(tpdType);
+            {
+                Component tpd = mainCamGo.AddComponent(tpdType);
+#if ENABLE_INPUT_SYSTEM
+                if (tpd is UnityEngine.InputSystem.XR.TrackedPoseDriver isTpd)
+                {
+                    isTpd.trackingType = UnityEngine.InputSystem.XR.TrackedPoseDriver.TrackingType.RotationAndPosition;
+                    isTpd.updateType = UnityEngine.InputSystem.XR.TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
+                    isTpd.positionInput = new UnityEngine.InputSystem.InputActionProperty(
+                        new UnityEngine.InputSystem.InputAction("Position", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/centerEyePosition", expectedControlType: "Vector3"));
+                    isTpd.rotationInput = new UnityEngine.InputSystem.InputActionProperty(
+                        new UnityEngine.InputSystem.InputAction("Rotation", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/centerEyeRotation", expectedControlType: "Quaternion"));
+                    isTpd.trackingStateInput = new UnityEngine.InputSystem.InputActionProperty(
+                        new UnityEngine.InputSystem.InputAction("Tracking State", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer"));
+                }
+#endif
+            }
 
             Type xrOriginType = FindType("Unity.XR.CoreUtils.XROrigin");
             if (xrOriginType != null)

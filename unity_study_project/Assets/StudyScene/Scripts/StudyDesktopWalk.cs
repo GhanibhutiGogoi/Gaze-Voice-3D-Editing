@@ -71,9 +71,53 @@ public class StudyDesktopWalk : MonoBehaviour
     void Start()
     {
         if (XRSettings.isDeviceActive)
+        {
+            EnsureTrackedPoseDriverBindings();
             return;
+        }
 
         InitializeDesktopRig();
+    }
+
+    private void EnsureTrackedPoseDriverBindings()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Camera childCam = GetComponentInChildren<Camera>(true);
+        if (childCam == null)
+            return;
+
+        UnityEngine.InputSystem.XR.TrackedPoseDriver tpd = childCam.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
+        if (tpd == null)
+            return;
+
+        bool changed = false;
+        if (tpd.positionInput.action == null || tpd.positionInput.action.bindings.Count == 0)
+        {
+            var posAction = new UnityEngine.InputSystem.InputAction("Position", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/centerEyePosition", expectedControlType: "Vector3");
+            tpd.positionInput = new UnityEngine.InputSystem.InputActionProperty(posAction);
+            changed = true;
+        }
+        if (tpd.rotationInput.action == null || tpd.rotationInput.action.bindings.Count == 0)
+        {
+            var rotAction = new UnityEngine.InputSystem.InputAction("Rotation", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/centerEyeRotation", expectedControlType: "Quaternion");
+            tpd.rotationInput = new UnityEngine.InputSystem.InputActionProperty(rotAction);
+            changed = true;
+        }
+        if (tpd.trackingStateInput.action == null || tpd.trackingStateInput.action.bindings.Count == 0)
+        {
+            var stateAction = new UnityEngine.InputSystem.InputAction("Tracking State", UnityEngine.InputSystem.InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer");
+            tpd.trackingStateInput = new UnityEngine.InputSystem.InputActionProperty(stateAction);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            tpd.trackingType = UnityEngine.InputSystem.XR.TrackedPoseDriver.TrackingType.RotationAndPosition;
+            tpd.updateType = UnityEngine.InputSystem.XR.TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
+            tpd.enabled = false;
+            tpd.enabled = true;
+        }
+#endif
     }
 
     void Update()
