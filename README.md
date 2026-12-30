@@ -381,7 +381,8 @@ The default data root is `~/Library/Application Support/GazeVoice` on macOS and 
 | Settings, downloads, the MCP server, the speech environment | The default data root for your system, described above (override with `GAZEVOICE_HOME`) |
 | The last good microphone test | `…/GazeVoice/state/microphone.json` (delete it to make the mic show "Installed" again) |
 | Speech models | `~/.cache/huggingface/` (or `$HF_HOME` if you set it) |
-| Spoken commands (audio.wav + record.json each) | `…/GazeVoice/logs/commands/<time>-<n>/` |
+| Spoken commands (audio.wav + record.json each) | `…/GazeVoice/logs/commands/<time>-<n>/` (product mode) or `<repo>/study_data/commands/` (`test-2d` / `test-3d`) |
+| Study sessions, CSVs, recordings & command logs (`test-2d` / `test-3d`) | `<repo>/study_data/` (override with `GAZEVOICE_STUDIES_DIR`) |
 | The last 20 pictures sent to the AI | Nowhere on disk. The dashboard holds them in memory, and they're gone when it stops |
 | Blender add-ons | Blender's `extensions/user_default/` (`mcp`, `gazevoice_bridge`) |
 | Gaze's Python environment | `…/GazeVoice/venvs/gaze/` |
@@ -428,11 +429,11 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 
 Each testing dashboard adds a **Study bench** panel above Voice with:
 
-- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, and optional screen/audio recording toggles.
+- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, and optional screen/audio recording toggles. Clicking **Start session & voice** automatically starts voice (no separate **Start voice** click needed), and **End & save** automatically stops voice.
 - Live trial metrics: elapsed time (no limit), `active_user_time_s` vs `ai_wait_time_s`, mean command latency, automatic command/undo/spoken-stop/model-retry/gaze-fallback attribution, and per-task ground-truth **sub-goal checklists** (`W0` + `T1`–`T4`).
 - Scoring & session control: `Mark pass` / `Partial` / `Mark fail` / `Reset`, error/retry/repair steppers (`wrong_object_edit_count`, `unintended_change_count`, `wrong_attribute_or_value`), `Rescue` / `Tech failure` flags, notes, and a collapsible **Session control & withdrawal** drawer.
 - Cross-platform Unity screen recording: Windows (`gdigrab`) and macOS (`avfoundation` with dynamic screen discovery), compressed in the background with `ffmpeg` (`h264` / `libx264`, CRF `28`, `medium`, `1280×720`, `30 fps`, `yuv420p`, audio `none` or optional `aac 64k`, `+faststart`).
-- Exports under `<app_data>/logs/studies/`: session `.json`, per-session `_trials.csv` and `_goals.csv`, master `study_trials_master.csv` and `study_goals_master.csv`, plus HTTP downloads at `GET /api/study/export.csv` and `GET /api/study/export_goals.csv`.
+- Exports directly in the repository under `study_data/` (override with `GAZEVOICE_STUDIES_DIR`): session `.json`, per-session `_trials.csv` and `_goals.csv`, master `study_trials_master.csv` and `study_goals_master.csv`, screen recordings in `study_data/recordings/`, spoken command logs/audio in `study_data/commands/`, plus HTTP downloads at `GET /api/study/export.csv` and `GET /api/study/export_goals.csv`.
 
 ## Develop
 

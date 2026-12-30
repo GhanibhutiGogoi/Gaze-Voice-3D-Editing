@@ -396,12 +396,28 @@ def normalize_cli_mode(raw: str | None) -> str:
     return mapping[raw]
 
 
+STUDIES_DIR_ENV = "GAZEVOICE_STUDIES_DIR"
+
+
 def bundled_study_project(repo_root: Path | None = None) -> Path | None:
     """Return the pre-built study Unity project path if present in this checkout."""
     candidate = (repo_root or Path(__file__).resolve().parents[1]) / "unity_study_project"
     if (candidate / "Assets").is_dir() and (candidate / "ProjectSettings" / "ProjectVersion.txt").is_file():
         return candidate.resolve()
     return None
+
+
+def default_studies_dir(fallback: Path | None = None, *, repo_root: Path | None = None) -> Path:
+    """Return `<repo>/study_data` when running from a checkout so all study files live in the repo."""
+    override = os.environ.get(STUDIES_DIR_ENV)
+    if override:
+        return Path(override).expanduser().resolve()
+    root = (repo_root or Path(__file__).resolve().parents[1]).resolve()
+    if (root / "pyproject.toml").is_file() or (root / ".git").exists():
+        return (root / "study_data").resolve()
+    if fallback is not None:
+        return Path(fallback).resolve()
+    return (Path.cwd() / "study_data").resolve()
 
 
 def _is_valid_unity_project(path: Path) -> bool:
@@ -785,6 +801,7 @@ class StudyTracker:
             return {
                 "mode": dict(MODE_SPECS[self.app_mode]),
                 "study_project": str(proj) if proj is not None else None,
+                "studies_dir": str(self.studies_dir),
                 "tasks": [_public_task(t) for t in STUDY_TASKS],
                 "orders": [list(o) for o in LATIN_SQUARE_ORDERS],
                 "withdraw_stages": list(WITHDRAW_STAGES),

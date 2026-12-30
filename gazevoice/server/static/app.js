@@ -473,8 +473,19 @@ async function studyPost(path, body) {
   }
   S.study = response.data;
   if (S.state) S.state.study = response.data;
+  const voiceAuto = response.data && response.data.voice_auto;
+  if (voiceAuto) {
+    if (voiceAuto.error) S.voiceError = voiceAuto.error;
+    else if (voiceAuto.status === "starting" || voiceAuto.status === "already_on") S.voiceError = null;
+  }
   renderStudy();
+  renderVoice();
   return response.data;
+}
+
+function studySessionActive() {
+  const sess = studyState()?.session;
+  return Boolean(sess && !sess.ended_at);
 }
 
 function renderStudy() {
@@ -609,7 +620,12 @@ function renderStudy() {
         h("label", { class: "study-field" }, h("span", { text: "Participant ID" }), pidInput),
         h("label", { class: "study-field" }, h("span", { text: "3D Experience" }), expSelect),
         h("label", { class: "study-field" }, h("span", { text: "Task Order" }), orderSelect),
-        h("button", { class: "key key-primary", type: "submit", "data-focus-key": "study-start" }, "Start session")),
+        h("button", {
+          class: "key key-primary",
+          type: "submit",
+          "data-focus-key": "study-start",
+          title: "Start participant session and turn voice on automatically",
+        }, "Start session & voice")),
       h("div", { class: "study-form-row" },
         h("label", { class: "study-field" }, h("span", { text: "Experimenter" }), experimenterInput),
         h("label", { class: "study-field" }, h("span", { text: "Observer" }), observerInput),
@@ -647,7 +663,14 @@ function renderStudy() {
         );
       }
       panel.append(h("div", { class: "study-bar" }, form, actions));
-      if (session && session.ended_at) {
+      if (st.studies_dir) {
+        panel.append(h("p", {
+          class: "route-note",
+          text: session && session.ended_at
+            ? `Saved ${session.participant_id} (${session.condition}) → ${session.csv_path} · ${session.goals_csv_path}`
+            : `Study data folder: ${st.studies_dir}`,
+        }));
+      } else if (session && session.ended_at) {
         panel.append(h("p", {
           class: "route-note",
           text: `Saved ${session.participant_id} (${session.condition}) → ${session.csv_path} · ${session.goals_csv_path}`,
@@ -688,6 +711,14 @@ function renderStudy() {
             "data-focus-key": "study-end",
             onclick: () => studyPost("/api/study/session", { action: "end" }),
           }, "End & save"))));
+      if (session.csv_path || st.studies_dir) {
+        panel.append(h("p", {
+          class: "route-note",
+          text: session.csv_path
+            ? `Saving live to: ${session.csv_path}`
+            : `Study data folder: ${st.studies_dir}`,
+        }));
+      }
     }
 
     if (S.studyError) panel.append(h("p", { class: "study-error", text: S.studyError }));
@@ -1527,21 +1558,30 @@ function renderVoice() {
         ? (muted ? "Listening is paused. Click Resume listening when ready." : `Hands-free is active in ${hostName} — just speak naturally.`)
         : `Hold ${key} in ${hostName}, speak, and let go.`;
     }
-    if (!reason && v.state === "off") reason = `Turn voice on to start talking to ${hostName}.`;
+    const testing = isTesting();
+    const sessionLive = studySessionActive();
+    if (!reason && v.state === "off") {
+      reason = testing && !sessionLive
+        ? "Voice starts automatically when you click Start session & voice above."
+        : `Turn voice on to start talking to ${hostName}.`;
+    }
     if (v.state === "ready" && (v.host_connected ?? v.blender_connected) === false) reason = `${hostName} isn't connected. Voice picks up again when it's back.`;
 
     const keys = h("div", { class: "voice-keys" });
     if (!on) {
       const missing = v.missing || [];
       const starting = startingJob || v.state === "starting";
-      keys.append(h("button", {
-        class: "key key-primary",
-        type: "button",
-        "data-focus-key": "voice-start",
-        disabled: starting || missing.length > 0 || null,
-        title: missing.length ? "Fix the items listed below first" : "Uses a little of your plan to warm up the brain",
-        onclick: () => voicePost("start"),
-      }, starting ? "Starting…" : "Start voice", h("span", { class: "plan-ring", "aria-hidden": "true" })));
+      if (!testing || sessionLive || starting) {
+        const startLabel = starting ? "Starting…" : testing ? "Restart voice" : "Start voice";
+        keys.append(h("button", {
+          class: "key key-primary",
+          type: "button",
+          "data-focus-key": "voice-start",
+          disabled: starting || missing.length > 0 || null,
+          title: missing.length ? "Fix the items listed below first" : "Uses a little of your plan to warm up the brain",
+          onclick: () => voicePost("start"),
+        }, startLabel, h("span", { class: "plan-ring", "aria-hidden": "true" })));
+      }
       if (v.state === "starting") {
         keys.append(h("button", {
           class: "key", type: "button", "data-focus-key": "voice-cancel", onclick: () => voicePost("stop"),
@@ -2600,6 +2640,7 @@ function connectEvents() {
     S.study = JSON.parse(event.data);
     if (S.state) S.state.study = S.study;
     renderStudy();
+    renderVoice();
   });
   source.addEventListener("component.updated", (event) => {
     onComponentUpdated(JSON.parse(event.data));

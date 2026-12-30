@@ -7,10 +7,12 @@ import csv
 import http.client
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,16 +20,18 @@ from unittest import mock
 from gazevoice import __main__ as entry
 from gazevoice.components.base import Component, Health
 from gazevoice.events import EventBus
-from gazevoice.paths import AppPaths
+from gazevoice.paths import AppPaths, default_paths
 from gazevoice.server.app import ControlCenter, make_server
 from gazevoice.settings import Settings, load_settings, save_settings
 from gazevoice.study import (
     CSV_COLUMNS,
     GOAL_CSV_COLUMNS,
     LATIN_SQUARE_ORDERS,
+    STUDIES_DIR_ENV,
     StudyTracker,
     apply_mode_settings,
     bundled_study_project,
+    default_studies_dir,
     normalize_cli_mode,
 )
 
@@ -390,12 +394,52 @@ class StudyTrackerTest(unittest.TestCase):
             t.cleanup()
 
 
+class _FakeVoice:
+    def __init__(self, *, vr: bool = False, host: str = "unity"):
+        self.state = "off"
+        self.vr = vr
+        self.host = host
+        self.hands_free = True
+        self.key = "Option+Space"
+        self.started_count = 0
+        self.stopped_count = 0
+        self.started_event = threading.Event()
+
+    def start(self):
+        self.started_count += 1
+        self.state = "ready"
+        self.started_event.set()
+
+    def stop(self):
+        self.stopped_count += 1
+        self.state = "off"
+
+    def snapshot(self):
+        return {
+            "state": self.state,
+            "reason": "",
+            "recent": [],
+            "host": self.host,
+            "vr": self.vr,
+            "hands_free": self.hands_free,
+        }
+
+
 class StudyHttpApiTest(unittest.TestCase):
-    def _serve(self, ctx, app_mode: str, persisted: Settings):
+    def _serve(self, ctx, app_mode: str, persisted: Settings, *, voice_factory=None, units=None):
         effective = apply_mode_settings(persisted, app_mode)
         ctx.settings = effective
-        units = [_ReadyUnit(ctx, cid) for cid in ("microphone", "speech", "claude", "unity_vr")]
-        center = ControlCenter(ctx, units, app_mode=app_mode, persisted_settings=persisted)
+        if units is None:
+            units = [_ReadyUnit(ctx, cid) for cid in ("microphone", "speech", "claude", "unity_vr")]
+        if voice_factory is None:
+            voice_factory = lambda _sources: _FakeVoice(vr=(app_mode == "test_3d"), host="unity")
+        center = ControlCenter(
+            ctx,
+            units,
+            app_mode=app_mode,
+            persisted_settings=persisted,
+            voice_factory=voice_factory,
+        )
         server = make_server(center, port=0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -494,6 +538,115 @@ class StudyHttpApiTest(unittest.TestCase):
                 server.shutdown()
                 center.shutdown()
                 server.server_close()
+        finally:
+            t.cleanup()
+
+    def test_session_start_auto_starts_voice_and_end_stops_voice(self):
+        t = TempCtx()
+        try:
+            persisted = Settings(voice_host="blender", gaze_mode="off")
+            save_settings(t.paths.settings_file, persisted)
+            created: list[_FakeVoice] = []
+
+            def make_voice(_sources):
+                v = _FakeVoice(vr=True, host="unity")
+                created.append(v)
+                return v
+
+            center, server, thread, port = self._serve(t.ctx, "test_3d", persisted, voice_factory=make_voice)
+            try:
+                # Starting a session in test_3d automatically starts voice.
+                status, raw, _ = self._req(port, "POST", "/api/study/session", {
+                    "participant_id": "P21", "experience": "novice", "order_index": 0,
+                })
+                self.assertEqual(status, 200)
+                data = json.loads(raw)
+                self.assertEqual(data["voice_auto"]["status"], "starting")
+                self.assertTrue(data["voice_auto"].get("job_id"))
+                # Wait briefly for background voice start job to finish.
+                deadline = time.monotonic() + 3.0
+                while not created and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(len(created), 1)
+                self.assertTrue(created[0].started_event.wait(timeout=3.0))
+                self.assertEqual(created[0].state, "ready")
+
+                # Ending the session automatically stops voice.
+                status, raw, _ = self._req(port, "POST", "/api/study/session", {"action": "end"})
+                self.assertEqual(status, 200)
+                self.assertGreaterEqual(created[0].stopped_count, 1)
+                self.assertEqual(created[0].state, "off")
+            finally:
+                server.shutdown()
+                center.shutdown()
+                server.server_close()
+        finally:
+            t.cleanup()
+
+    def test_session_start_reports_voice_not_ready_without_failing_session(self):
+        t = TempCtx()
+        try:
+            persisted = Settings(voice_host="blender", gaze_mode="off")
+            save_settings(t.paths.settings_file, persisted)
+            # Omit microphone & unity_vr so voice_readiness reports missing items.
+            center, server, thread, port = self._serve(
+                t.ctx,
+                "test_3d",
+                persisted,
+                units=[_ReadyUnit(t.ctx, "claude")],
+            )
+            try:
+                status, raw, _ = self._req(port, "POST", "/api/study/session", {
+                    "participant_id": "P22", "experience": "novice", "order_index": 1,
+                })
+                self.assertEqual(status, 200)
+                data = json.loads(raw)
+                self.assertEqual(data["session"]["participant_id"], "P22")
+                self.assertEqual(data["voice_auto"]["status"], "not_ready")
+                self.assertTrue(data["voice_auto"]["missing"])
+                self.assertIn("couldn't auto-start", data["voice_auto"]["error"])
+            finally:
+                server.shutdown()
+                center.shutdown()
+                server.server_close()
+        finally:
+            t.cleanup()
+
+    def test_repo_studies_dir_default_and_voice_logs_routing(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(STUDIES_DIR_ENV, None)
+            resolved = default_studies_dir()
+            self.assertEqual(resolved, (repo_root / "study_data").resolve())
+
+        t = TempCtx()
+        try:
+            custom_dir = t.root / "custom_study_data"
+            with mock.patch.dict(os.environ, {STUDIES_DIR_ENV: str(custom_dir)}):
+                self.assertEqual(default_studies_dir(), custom_dir.resolve())
+
+            # Real default_paths() resolves study storage to <repo>/study_data.
+            with mock.patch("gazevoice.server.app.default_paths", return_value=t.paths), \
+                 mock.patch.dict(os.environ, {STUDIES_DIR_ENV: str(custom_dir)}):
+                center_real = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, "claude")], app_mode="test_2d")
+                try:
+                    self.assertEqual(center_real.study.studies_dir, custom_dir.resolve())
+                    self.assertEqual(center_real.study.snapshot()["studies_dir"], str(custom_dir.resolve()))
+                    # Voice command logs in test_2d/test_3d route into the same study_data folder.
+                    with mock.patch("gazevoice.server.app.build_voice") as mock_bv:
+                        center_real._voice_factory({"editor": "claude", "refiner": "claude"})
+                        self.assertEqual(mock_bv.call_args.kwargs["logs_dir"], custom_dir.resolve())
+                finally:
+                    center_real.shutdown()
+
+            # Product mode keeps voice command logs under ctx.paths.logs.
+            center_prod = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, "claude")], app_mode="product")
+            try:
+                with mock.patch("gazevoice.server.app.build_voice") as mock_bv:
+                    center_prod._voice_factory({"editor": "claude", "refiner": "claude"})
+                    self.assertEqual(mock_bv.call_args.kwargs["logs_dir"], t.ctx.paths.logs)
+            finally:
+                center_prod.shutdown()
         finally:
             t.cleanup()
 
@@ -625,23 +778,37 @@ class StudyDashboardTest(unittest.TestCase):
 
     def test_js_helpers_format_elapsed_and_detect_testing_modes(self):
         source = APP_JS.read_text(encoding="utf-8")
+        # Full syntax check on app.js
+        chk = subprocess.run([NODE, "--check", str(APP_JS)], capture_output=True, text=True, encoding="utf-8", timeout=15)
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+        self.assertIn("Start session & voice", source)
+        self.assertIn("Voice starts automatically when you click Start session & voice above.", source)
+        self.assertIn("Study data folder:", source)
+
         snippets = []
-        for fn in ("fmtElapsed", "taskLed", "appMode", "isTesting"):
+        for fn in ("fmtElapsed", "taskLed", "appMode", "isTesting", "studyState", "studySessionActive"):
             m = re.search(rf"^function {fn}\(.*?^\}}\n", source, re.DOTALL | re.MULTILINE)
             self.assertIsNotNone(m, fn)
             snippets.append(m.group(0))
         program = (
-            "let S = { state: { app_mode: 'test_2d' } };\n"
+            "let S = { state: { app_mode: 'test_2d', study: { session: null } }, study: null };\n"
             + "\n".join(snippets)
-            + "\nconsole.log(JSON.stringify({"
+            + "\nconst activeNone = studySessionActive();\n"
+              "S.study = { session: { participant_id: 'P01', ended_at: null } };\n"
+              "const activeLive = studySessionActive();\n"
+              "S.study = { session: { participant_id: 'P01', ended_at: 123 } };\n"
+              "const activeEnded = studySessionActive();\n"
+              "console.log(JSON.stringify({"
               "t: fmtElapsed(75.34), ledRun: taskLed('running'), ledPass: taskLed('passed'), "
-              "ledFail: taskLed('failed'), m1: isTesting(), m2: (S.state.app_mode='product', isTesting())"
+              "ledFail: taskLed('failed'), m1: isTesting(), m2: (S.state.app_mode='product', isTesting()), "
+              "activeNone, activeLive, activeEnded"
               "}));\n"
         )
         done = subprocess.run([NODE, "-e", program], capture_output=True, text=True, encoding="utf-8", timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {
             "t": "01:15.3", "ledRun": "rec", "ledPass": "live", "ledFail": "fault", "m1": True, "m2": False,
+            "activeNone": False, "activeLive": True, "activeEnded": False,
         })
 
 
