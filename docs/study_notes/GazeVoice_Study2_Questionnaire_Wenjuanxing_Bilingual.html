@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GazeVoice 用户研究问卷（双语 · 问卷星版）GazeVoice Study Questionnaires (Bilingual)</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font-family: "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 10.5pt; line-height: 1.45; color: #111; }
+  .form { page-break-before: always; }
+  .form.first { page-break-before: avoid; }
+  h1 { font-size: 16pt; text-align: center; margin: 0 0 2mm; }
+  .subtitle { text-align: center; font-size: 10pt; color: #444; margin-bottom: 6mm; }
+  h2 { font-size: 12.5pt; border-bottom: 1.5px solid #333; padding-bottom: 1mm; margin: 7mm 0 3mm; }
+  .instruction { background: #f2f6fc; border: 1px solid #b9cbe0; border-radius: 6px; padding: 3mm 4mm; margin: 0 0 5mm; }
+  .instruction p { margin: 1mm 0; }
+  .zh { font-weight: 600; }
+  .en { color: #555; font-size: 9.5pt; font-weight: 400; }
+  .q { margin: 3mm 0; page-break-inside: avoid; }
+  .q .id { font-weight: 700; }
+  .opts { margin: 1mm 0 0 6mm; }
+  .scale { color: #333; margin: 1mm 0 0 6mm; }
+  .meta { margin: 2mm 0; }
+  .note { font-style: italic; color: #444; margin: 2mm 0 0 6mm; }
+  .blank { display: inline-block; min-width: 40mm; border-bottom: 1px solid #666; }
+  .writein { border-bottom: 1px solid #999; height: 7mm; margin: 2mm 0 0 6mm; }
+  .page-note { text-align:center; color:#777; font-size:9pt; margin-top:4mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ Form 1: Before you begin ============ -->
+<section class="form first">
+  <h1>问卷 1：开始前的基本信息问卷</h1>
+  <p class="subtitle">Form 1: Before You Begin (fill in once / 只需填写一次)</p>
+
+  <div class="instruction">
+    <p class="zh">开始之前，请填写这份问卷，让我们了解您的个人基本信息。</p>
+    <p class="en">Before starting, please fill in this form to let us know something about your personal information.</p>
+    <p class="zh">您的信息将被严格保密，仅用于本研究的分析。</p>
+    <p class="en">Your information will be kept confidential and will be used only for the analysis of this study.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:25mm"></span>　　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
+  <p class="meta">实验条件（由研究人员填写）Condition (researcher): ☐ 2D　☐ 3D</p>
+
+  <div class="q"><span class="id">B1.</span> <span class="zh">年龄 Age：</span>____</div>
+  <div class="q"><span class="id">B2.</span> <span class="zh">第一语言（母语）First language：</span>__________</div>
+  <div class="q"><span class="id">B3.</span> <span class="zh">您是否佩戴眼镜或隐形眼镜？</span><br><span class="en">Do you wear glasses or contact lenses?</span>
+    <div class="opts">☐ 不佩戴 no　☐ 眼镜 glasses　☐ 隐形眼镜 contact lenses</div></div>
+  <div class="q"><span class="id">B4.</span> <span class="zh">您之前使用过多少次 VR 头显？</span><br><span class="en">How many times have you used a VR headset before?</span>
+    <div class="opts">☐ 0 次　☐ 1–5 次　☐ 6 次及以上</div></div>
+  <div class="q"><span class="id">B5.</span> <span class="zh">您对 VR 头显的熟悉程度是？</span><br><span class="en">How familiar are you with VR headsets?</span>
+    <div class="scale">0 完全不熟悉 — 1 — 2 — 3 — 4 — 5 非常熟悉 (0 not at all — 5 very familiar)</div></div>
+  <div class="q"><span class="id">B6.</span> <span class="zh">您使用 Unity（或其他 3D 引擎）的总时长：</span><br><span class="en">Total hours using Unity (or another 3D engine):</span>
+    <div class="opts">☐ 0　☐ &lt;2 小时　☐ 2–20 小时　☐ 20 小时以上　精确 exact：____ 小时</div></div>
+  <div class="q"><span class="id">B7.</span> <span class="zh">其中，最近 6 个月内的时长为多少小时？</span><br><span class="en">How many of those hours were in the last 6 months? ____ hours</span></div>
+  <div class="q"><span class="id">B8.</span> <span class="zh">最近 6 个月内，您是否独立完成过一个 3D 项目或场景？</span><br><span class="en">Have you completed an independent 3D project or scene in the last 6 months?</span>
+    <div class="opts">☐ 是 yes　☐ 否 no</div></div>
+  <div class="q"><span class="id">B9.</span> <span class="zh">您是否做过 2D 图像编辑或设计工作（例如 Photoshop、Figma、Canva、PowerPoint）？</span><br><span class="en">Have you done 2D image editing or design work (for example Photoshop, Figma, Canva, PowerPoint)?</span>
+    <div class="opts">☐ 没有　☐ 偶尔　☐ 经常　— 年数 years：____</div></div>
+  <div class="q"><span class="id">B10.</span> <span class="zh">您使用生成式 AI 工具（例如 ChatGPT、Claude、Copilot）的频率是？</span><br><span class="en">How often do you use generative-AI tools (for example ChatGPT, Claude, Copilot)?</span>
+    <div class="opts">☐ 0 从不　☐ 1 每周 1–2 天　☐ 2 每周 3–4 天　☐ 3 每周 5–7 天</div></div>
+  <div class="q"><span class="id">B11.</span> <span class="zh">您使用语音助手或语音命令的频率是？</span><br><span class="en">How often do you use voice assistants or voice commands?</span>
+    <div class="opts">☐ 从不 never　☐ 很少 rarely　☐ 每月 monthly　☐ 每周 weekly　☐ 每天 daily</div></div>
+  <div class="q"><span class="id">B12.</span> <span class="zh">您之前使用 VR 时感到多少不适？（若无 VR 使用经验，请选 N/A）</span><br><span class="en">When you have used VR before, how much discomfort did you feel? (mark NA if no prior VR)</span>
+    <div class="scale">0 无不适 — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 极度不适 (0 none — 10 extreme)</div></div>
+</section>
+
+<!-- ============ Form 2: After each room ============ -->
+<section class="form">
+  <h1>问卷 2：每个房间结束后填写</h1>
+  <p class="subtitle">Form 2: After Each Room (fill in once per room / 每完成一个房间填写一次)</p>
+
+  <div class="instruction">
+    <p class="zh">本问卷针对您刚刚完成的那个房间。这里的"本系统"指分配给您的 2D 或 3D 编辑环境。</p>
+    <p class="en">These questions are about the room you just finished. For this form, "this system" means the 2D or 3D editing setup you were assigned.</p>
+    <p class="zh">答案没有对错之分，请只根据这个房间的体验作答。您可以跳过任何不想回答的问题。</p>
+    <p class="en">There are no right or wrong answers; answer about this room only. You can skip any question.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:25mm"></span>　　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
+  <p class="meta">本问卷针对的房间 Room for this form：☐ 房间 1 Room 1　☐ 房间 2 Room 2　☐ 房间 3 Room 3</p>
+  <p class="meta">实验条件（由研究人员填写）Condition (researcher): ☐ 2D　☐ 3D</p>
+
+  <h2>一、易用性 — SUS 量表 <span class="en">/ Ease of use — SUS</span></h2>
+  <p class="note">1 = 非常不同意 · 2 = 不同意 · 3 = 中立 · 4 = 同意 · 5 = 非常同意 (1 = strongly disagree · 2 = disagree · 3 = neutral · 4 = agree · 5 = strongly agree)</p>
+
+  <div class="q"><span class="id">S1.</span> <span class="zh">我想我会愿意经常使用这个系统。</span><br><span class="en">I think that I would like to use this system frequently.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S2.</span> <span class="zh">我觉得这个系统过于复杂。</span><br><span class="en">I found the system unnecessarily complex.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S3.</span> <span class="zh">我认为这个系统易于使用。</span><br><span class="en">I thought the system was easy to use.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S4.</span> <span class="zh">我认为需要有技术人员的支持才能使用这个系统。</span><br><span class="en">I think that I would need the support of a technical person to be able to use this system.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S5.</span> <span class="zh">我发现这个系统的各项功能很好地整合在一起。</span><br><span class="en">I found the various functions in this system were well integrated.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S6.</span> <span class="zh">我认为这个系统存在太多的不一致性。</span><br><span class="en">I thought there was too much inconsistency in this system.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S7.</span> <span class="zh">我设想大多数人都能很快学会使用这个系统。</span><br><span class="en">I would imagine that most people would learn to use this system very quickly.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S8.</span> <span class="zh">我发现这个系统使用起来非常繁琐。</span><br><span class="en">I found the system very cumbersome to use.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S9.</span> <span class="zh">我在使用这个系统时感到很有信心。</span><br><span class="en">I felt very confident using the system.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S10.</span> <span class="zh">在我能开始使用这个系统之前，我需要先学习很多东西。</span><br><span class="en">I needed to learn a lot of things before I could get going with this system.</span>
+    <div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+
+  <h2>二、心理努力与负荷 — NASA-TLX <span class="en">/ Mental effort and workload — NASA-TLX</span></h2>
+  <p class="note">请针对本房间，为以下每个维度填写一个 0–100 的数字。六个维度的数值越高都表示越差（其中"表现"维度：0 = 完美，100 = 失败）。<br>Please rate this room on each dimension with a number from 0 to 100. Higher is worse on all six (for Performance: 0 = perfect, 100 = failure).</p>
+
+  <div class="q"><span class="id">T1. 心理需求 Mental demand.</span> <span class="zh">这项任务对心智的要求有多高？需要进行多少心智与知觉活动（思考、决策、计算、记忆、观察、搜索等）？</span><br><span class="en">How mentally demanding was the task? How much mental and perceptual activity was required (thinking, deciding, calculating, remembering, looking, searching, etc.)?</span>
+    <div class="scale">____ / 100</div></div>
+  <div class="q"><span class="id">T2. 体力需求 Physical demand.</span> <span class="zh">这项任务对身体的负担有多大？需要进行多少体力活动（推、拉、转动、控制、操作等）？</span><br><span class="en">How physically demanding was the task? How much physical activity was required (pushing, pulling, turning, controlling, activating, etc.)?</span>
+    <div class="scale">____ / 100</div></div>
+  <div class="q"><span class="id">T3. 时间需求 Temporal demand.</span> <span class="zh">任务节奏有多匆忙？您感受到多大的时间压力？</span><br><span class="en">How hurried or rushed was the pace of the task? How much time pressure did you feel?</span>
+    <div class="scale">____ / 100</div></div>
+  <div class="q"><span class="id">T4. 表现 Performance.</span> <span class="zh">您在完成被要求的工作方面有多成功？（0 = 完美，100 = 失败）</span><br><span class="en">How successful were you in accomplishing what you were asked to do? (0 = perfect, 100 = failure)</span>
+    <div class="scale">____ / 100</div></div>
+  <div class="q"><span class="id">T5. 努力程度 Effort.</span> <span class="zh">为了达到您的表现水平，您需要在心智和体力上付出多大努力？</span><br><span class="en">How hard did you have to work (mentally and physically) to accomplish your level of performance?</span>
+    <div class="scale">____ / 100</div></div>
+  <div class="q"><span class="id">T6. 挫败感 Frustration.</span> <span class="zh">您感到多少不安、气馁、烦躁、压力和恼怒？</span><br><span class="en">How insecure, discouraged, irritated, stressed and annoyed were you?</span>
+    <div class="scale">____ / 100</div></div>
+
+  <h2>三、整体体验 — UEQ-S <span class="en">/ Overall experience — UEQ-S</span></h2>
+  <p class="note">请在每对词语中，选出最能描述本房间体验的分值（1–7）。左侧词语为 1 分；右侧词语为 7 分。<br>For each pair, mark the point (1–7) that best describes this room. The left word is 1; the right word is 7.</p>
+
+  <div class="q"><span class="id">U1.</span> 阻碍的 obstructive — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 支持的 supportive</div>
+  <div class="q"><span class="id">U2.</span> 复杂的 complicated — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 容易的 easy</div>
+  <div class="q"><span class="id">U3.</span> 低效的 inefficient — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 高效的 efficient</div>
+  <div class="q"><span class="id">U4.</span> 令人困惑的 confusing — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 清晰的 clear</div>
+  <div class="q"><span class="id">U5.</span> 枯燥的 boring — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 令人兴奋的 exciting</div>
+  <div class="q"><span class="id">U6.</span> 无趣的 not interesting — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 有趣的 interesting</div>
+  <div class="q"><span class="id">U7.</span> 常规的 conventional — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 创新的 inventive</div>
+  <div class="q"><span class="id">U8.</span> 普通的 usual — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 领先的 leading edge</div>
+
+  <h2>四、本房间的最后两项评分 <span class="en">/ Two final ratings for this room</span></h2>
+  <div class="q"><span class="id">C1.</span> <span class="zh">总体而言，您在这个房间里使用本系统时感觉有多舒适？</span><br><span class="en">All things considered, how comfortable did you feel using this system in this room?</span>
+    <div class="scale">1 非常不舒适 — 2 — 3 — 4 — 5 — 6 — 7 非常舒适 (1 very uncomfortable — 7 very comfortable)</div></div>
+  <div class="q"><span class="id">C2.</span> <span class="zh">总体而言，您在这个房间里使用本系统的整体体验如何？</span><br><span class="en">All things considered, how was your overall experience with this system in this room?</span>
+    <div class="scale">1 非常差 — 2 — 3 — 4 — 5 — 6 — 7 非常好 (1 very bad — 7 very good)</div></div>
+  <div class="q"><span class="id">O1.</span> <span class="zh">在这个房间里，如果有的话，最令您困惑或不确定的时刻是什么？您当时是怎么做的？</span><br><span class="en">What was the most confusing or uncertain moment in this room, if any? What did you do?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+</section>
+
+<!-- ============ Form 3: After each task ============ -->
+<section class="form">
+  <h1>问卷 3：每个任务结束后填写</h1>
+  <p class="subtitle">Form 3: After Each Task — 简短快速问卷 (fill in once per task / 每完成一个任务填写一次)</p>
+
+  <div class="instruction">
+    <p class="zh">请在完成每个任务后立即回答以下两个简短问题。</p>
+    <p class="en">Please answer these two quick questions right after you finish each task.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:25mm"></span>　　房间 Room：☐ 房间 1　☐ 房间 2　☐ 房间 3</p>
+  <p class="meta">任务 Task：☐ 1 调整大小 Resize　☐ 2 重新上色 Recolour　☐ 3 移动 Move　☐ 4 添加道具 Add a prop</p>
+
+  <div class="q"><span class="id">TQ1.</span> <span class="zh">这个任务有多难？</span><br><span class="en">How hard was this task?</span>
+    <div class="scale">1 一点都不难 — 2 — 3 — 4 — 5 — 6 — 7 极其难 (1 not at all hard — 7 extremely hard)</div></div>
+  <div class="q"><span class="id">TQ2.</span> <span class="zh">您对自己正确完成了这个任务有多大信心？</span><br><span class="en">How confident are you that you completed this task correctly?</span>
+    <div class="scale">1 完全没有信心 — 2 — 3 — 4 — 5 — 6 — 7 极其有信心 (1 not at all confident — 7 extremely confident)</div></div>
+</section>
+
+<!-- ============ Form 4: After all rooms ============ -->
+<section class="form">
+  <h1>问卷 4：完成所有房间后填写</h1>
+  <p class="subtitle">Form 4: After All Rooms (fill in once / 只需填写一次)</p>
+
+  <div class="instruction">
+    <p class="zh">您已完成所有房间。请填写这份最终问卷，告诉我们您的整体体验。</p>
+    <p class="en">You have finished all the rooms. Please fill in this final form about your overall experience.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:25mm"></span>　　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
+
+  <div class="q"><span class="id">E1.</span> <span class="zh">总体而言，本系统对完成这四类编辑操作有多大帮助？</span><br><span class="en">Overall, how helpful was this system for completing the four kinds of edits?</span>
+    <div class="scale">1 完全没有帮助 — 2 — 3 — 4 — 5 — 6 — 7 非常有帮助 (1 not at all helpful — 7 extremely helpful)</div></div>
+  <div class="q"><span class="id">E2.</span> <span class="zh">如果有机会使用，您有多大可能再次使用本系统？</span><br><span class="en">If this system were available to you, how likely would you be to use it again?</span>
+    <div class="scale">1 非常不可能 — 2 — 3 — 4 — 5 — 6 — 7 非常可能 (1 very unlikely — 7 very likely)</div></div>
+  <div class="q"><span class="id">E3.</span> <span class="zh">使用本系统时，您在多大程度上感觉掌控着这些编辑操作？</span><br><span class="en">How much did you feel in control of the edits while using this system?</span>
+    <div class="scale">1 完全没有掌控感 — 2 — 3 — 4 — 5 — 6 — 7 完全掌控 (1 not at all — 7 completely)</div></div>
+  <div class="q"><span class="id">E4.</span> <span class="zh">您更喜欢哪个房间？</span><br><span class="en">Which room did you prefer?</span>
+    <div class="opts">☐ 房间 1 Room 1　☐ 房间 2 Room 2　☐ 房间 3 Room 3　— 为什么 Why：<span class="blank" style="min-width:50mm"></span></div></div>
+  <div class="q"><span class="id">E5.</span> <span class="zh">哪一类任务对您来说最难？</span><br><span class="en">Which kind of task was hardest for you?</span>
+    <div class="opts">☐ 任务 1 调整大小 Resize　☐ 任务 2 重新上色 Recolour　☐ 任务 3 移动 Move　☐ 任务 4 添加道具 Add a prop<br>— 为什么 Why：<span class="blank" style="min-width:50mm"></span></div></div>
+  <div class="q"><span class="id">E6.</span> <span class="zh">您认为最应该优先改进的一点是什么？为什么？</span><br><span class="en">What one thing should be improved first, and why?</span>
+    <div class="writein"></div></div>
+  <div class="q"><span class="id">E7.</span> <span class="zh">请为您使用过的三个房间排序：1 = 最喜欢，3 = 最不喜欢。</span><br><span class="en">Rank the three rooms you used: 1 = most preferred, 3 = least preferred.</span>
+    <div class="opts">房间 1 Room 1：____　房间 2 Room 2：____　房间 3 Room 3：____</div>
+    <div class="opts">为什么 Why？<span class="blank" style="min-width:80mm"></span></div></div>
+</section>
+
+<!-- ============ Form 5: Interview ============ -->
+<section class="form">
+  <h1>问卷 5：访谈</h1>
+  <p class="subtitle">Form 5: Interview (once, with the researcher / 由研究人员提问一次)</p>
+
+  <div class="instruction">
+    <p class="zh">这是一个简短访谈。研究人员会依次向您提出以下问题，请尽量完整地表达您的想法。</p>
+    <p class="en">This is a short interview. The researcher will ask you the following questions one by one; please answer as fully as you can.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:25mm"></span></p>
+
+  <div class="q"><span class="id">I1.</span> <span class="zh">在这些房间中，有没有哪个时刻您最不确定接下来该做什么？当时您是怎么做的？</span><br><span class="en">Tell me about a moment in these rooms when you were most unsure what to do next. What did you do?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I2.</span> <span class="zh">您如何判断系统是否在聆听、正在处理、已经完成还是出错了？哪些地方不够清楚？</span><br><span class="en">How could you tell whether the system was listening, working, done or had failed? What was unclear?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I3.</span> <span class="zh">您会把这个系统用在什么地方？您认为最应该优先改进的一点是什么，为什么？</span><br><span class="en">What would you use this for? What one thing should be improved first, and why?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I4.</span> <span class="zh">有没有哪个房间感觉比其他房间更容易或更难？是什么造成的？</span><br><span class="en">Did any room feel easier or harder than the others? What made it so?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I5.</span> <span class="zh">与您平时完成这类 3D 编辑的方式相比，这次体验如何？（如不适用，也可以说明。）</span><br><span class="en">How did this compare with how you would normally do a 3D edit like this? (Not applicable is fine.)</span>
+    <div class="writein"></div><div class="writein"></div></div>
+</section>
+
+</body>
+</html>

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GazeVoice 四场景用户研究问卷（精简双语版）</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm; }
+  body { font-family: "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 10.5pt; line-height: 1.42; color: #111; }
+  .form { page-break-before: always; }
+  .form.first { page-break-before: avoid; }
+  h1 { font-size: 16pt; text-align: center; margin: 0 0 2mm; }
+  .subtitle { text-align: center; font-size: 10pt; color: #444; margin-bottom: 5mm; }
+  h2 { font-size: 12.5pt; border-bottom: 1.5px solid #333; padding-bottom: 1mm; margin: 6mm 0 3mm; }
+  .instruction { background: #f2f6fc; border: 1px solid #b9cbe0; border-radius: 6px; padding: 3mm 4mm; margin: 0 0 4mm; }
+  .instruction p { margin: 1mm 0; }
+  .zh, .en { color: #111; font-size: inherit; font-weight: 400; }
+  h1 .en, h2 .en { font-weight: 700; }
+  .q { margin: 2.7mm 0; page-break-inside: avoid; }
+  .q .id { font-weight: 700; }
+  .opts { margin: 1mm 0 0 6mm; }
+  .scale { color: #333; margin: 1mm 0 0 6mm; }
+  .meta { margin: 2mm 0; }
+  .note { color: #444; margin: 2mm 0; }
+  .small { font-size: 9pt; color: #555; }
+  .blank { display: inline-block; min-width: 35mm; border-bottom: 1px solid #666; }
+  .writein { border-bottom: 1px solid #999; height: 7mm; margin: 2mm 0 0 6mm; }
+  .source-note { background: #f6f6f6; border: 1px solid #ccc; padding: 3mm 4mm; margin: 3mm 0; }
+  .compact { font-size: 9pt; line-height: 1.28; }
+  .compact h1 { font-size: 15pt; }
+  .compact h2 { margin: 3mm 0 2mm; }
+  .compact .subtitle { margin-bottom: 3mm; }
+  .compact .instruction { padding: 2mm 3mm; margin-bottom: 2mm; }
+  .compact .q { margin: 1.5mm 0; }
+  .compact .meta, .compact .note { margin: 1.2mm 0; }
+  .compact .en { font-size: inherit; }
+  .notes { font-size: 9pt; line-height: 1.32; }
+  .notes h2 { margin: 4mm 0 2mm; }
+  .notes li { margin-bottom: 1.2mm; }
+  a { color: #174f85; }
+  ul { margin-top: 2mm; }
+  li { margin-bottom: 2mm; }
+</style>
+</head>
+<body>
+
+<section class="form first">
+  <h1>问卷 1：开始前的基本信息<br><span class="en">Form 1: Background Information</span></h1>
+  <p class="subtitle">只需填写一次 / Complete once</p>
+
+  <div class="instruction">
+    <p class="zh">开始之前，请填写这份简短问卷，让我们了解您的基本信息和既往经验。</p>
+    <p class="en">Before starting, please complete this short form about your background and previous experience.</p>
+    <p class="zh">您的信息将被保密，仅用于本研究的分析。</p>
+    <p class="en">Your information will be kept confidential and used only for the analysis of this study.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span>　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
+
+  <div class="q"><span class="id">B1.</span> <span class="zh">年龄：</span><span class="blank" style="min-width:20mm"></span><br><span class="en">Age</span></div>
+
+  <div class="q"><span class="id">B2.</span> <span class="zh">第一语言（母语）：</span><span class="blank"></span><br><span class="en">First language</span></div>
+
+  <div class="q"><span class="id">B3.</span> <span class="zh">您在实验中会佩戴眼镜或隐形眼镜吗？</span><br><span class="en">Will you wear glasses or contact lenses during the study?</span>
+    <div class="opts">☐ 不佩戴 No　☐ 眼镜 Glasses　☐ 隐形眼镜 Contact lenses</div></div>
+
+  <div class="q"><span class="id">B4.</span> <span class="zh">您之前使用过多少次 VR 头显？</span><br><span class="en">How many times have you used a VR headset before?</span>
+    <div class="opts">☐ 0 次 / never　☐ 1–5 次 / 1–5 times　☐ 6 次及以上 / 6 or more times</div></div>
+
+  <div class="q"><span class="id">B5.</span> <span class="zh">您使用 Unity 或其他 3D 编辑工具的总时长大约是多少？</span><br><span class="en">Approximately how much experience do you have using Unity or other 3D editing tools?</span>
+    <div class="opts">☐ 0 小时 / 0 hours　☐ 少于 2 小时 / &lt;2 hours　☐ 2–20 小时 / 2–20 hours　☐ 20 小时以上 / &gt;20 hours</div></div>
+</section>
+
+<section class="form compact">
+  <h1>问卷 2：每个场景结束后填写<br><span class="en">Form 2: After Each Scene</span></h1>
+  <p class="subtitle">每个场景填写一次 / Complete once per scene</p>
+
+  <div class="instruction">
+    <p class="zh">请针对您刚刚完成的场景和任务回答以下问题。答案没有对错之分，请根据您的真实感受作答。</p>
+    <p class="en">Please answer about the scene and task you just completed. There are no right or wrong answers; respond according to your actual experience.</p>
+    <p class="zh">前六项采用 Raw NASA-TLX 的 0–100 评分。请特别注意“自我绩效”的方向：0 = 完美，100 = 失败。</p>
+    <p class="en">The first six items use the Raw NASA-TLX 0–100 rating format. Note the direction of Performance: 0 = perfect, 100 = failure.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
+  <p class="meta">场景与任务 Scene and task：<br>
+    ☐ 场景 1：调整大小 Scene 1: Resize　☐ 场景 2：重新上色 Scene 2: Recolour<br>
+    ☐ 场景 3：移动 Scene 3: Move　☐ 场景 4：添加道具 Scene 4: Add a prop</p>
+  <p class="meta">实验条件（研究人员填写）Condition (researcher only)：☐ 2D　☐ 3D VR</p>
+
+  <h2>一、任务负荷 — Raw NASA-TLX <span class="en">/ Workload</span></h2>
+
+  <div class="q"><span class="id">T1. 心智需求 Mental Demand</span><br><span class="zh">这项任务对心智的要求有多高？需要多少心智和感知活动，例如思考、决策、计算、记忆、观察和搜索？</span><br><span class="en">How mentally demanding was the task? How much mental and perceptual activity was required, such as thinking, deciding, calculating, remembering, looking, and searching?</span>
+    <div class="scale">0 非常低 Very low —— ____ / 100 —— 非常高 Very high</div></div>
+
+  <div class="q"><span class="id">T2. 体力需求 Physical Demand</span><br><span class="zh">这项任务对身体的要求有多高？需要多少体力活动，例如推、拉、转动、控制和操作？</span><br><span class="en">How physically demanding was the task? How much physical activity was required, such as pushing, pulling, turning, controlling, and activating?</span>
+    <div class="scale">0 非常低 Very low —— ____ / 100 —— 非常高 Very high</div></div>
+
+  <div class="q"><span class="id">T3. 时间需求 Temporal Demand</span><br><span class="zh">这项任务的节奏有多匆忙或紧张？您感受到多大的时间压力？</span><br><span class="en">How hurried or rushed was the pace of the task? How much time pressure did you feel?</span>
+    <div class="scale">0 非常低 Very low —— ____ / 100 —— 非常高 Very high</div></div>
+
+  <div class="q"><span class="id">T4. 自我绩效 Performance</span><br><span class="zh">您认为自己在完成这项任务的要求方面有多成功？</span><br><span class="en">How successful were you in accomplishing what you were asked to do?</span>
+    <div class="scale">0 完美 Perfect —— ____ / 100 —— 失败 Failure</div></div>
+
+  <div class="q"><span class="id">T5. 努力程度 Effort</span><br><span class="zh">为了达到您所取得的成绩，您需要在心智和体力上付出多大的努力？</span><br><span class="en">How hard did you have to work, mentally and physically, to accomplish your level of performance?</span>
+    <div class="scale">0 非常低 Very low —— ____ / 100 —— 非常高 Very high</div></div>
+
+  <div class="q"><span class="id">T6. 受挫程度 Frustration</span><br><span class="zh">在完成任务时，您感到多大程度的不安、气馁、烦躁、压力或恼怒？</span><br><span class="en">How insecure, discouraged, irritated, stressed, and annoyed were you during the task?</span>
+    <div class="scale">0 非常低 Very low —— ____ / 100 —— 非常高 Very high</div></div>
+
+  <h2>二、两项简短评分 <span class="en">/ Two short ratings</span></h2>
+  <p class="note"><span class="zh">1 = 非常不同意，7 = 非常同意。</span><br><span class="en">1 = strongly disagree, 7 = strongly agree.</span></p>
+
+  <div class="q"><span class="id">A1.</span> <span class="zh">我有信心认为系统选中了我想要选择的物体。</span><br><span class="en">I was confident that the system selected the object I intended.</span>
+    <div class="scale">1 非常不同意 Strongly disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly agree</div></div>
+
+  <div class="q"><span class="id">A2.</span> <span class="zh">我能清楚地判断这个场景中物体的位置和深度。</span><br><span class="en">I could clearly judge the positions and depth of objects in this scene.</span>
+    <div class="scale">1 非常不同意 Strongly disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly agree</div></div>
+</section>
+
+<section class="form">
+  <h1>问卷 3：最终系统评价<br><span class="en">Form 3: Final System Evaluation</span></h1>
+  <p class="subtitle">完成所有场景后填写一次 / Complete once after all scenes</p>
+
+  <div class="instruction">
+    <p class="zh">您已完成四个场景。请针对您在实验中使用的 2D 或 3D VR 系统，评价其整体使用体验。</p>
+    <p class="en">You have completed all four scenes. Please evaluate your overall experience with the 2D or 3D VR system you used in the study.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
+  <p class="meta">本问卷评价的条件 Condition being rated：☐ 2D　☐ 3D VR</p>
+
+  <h2>一、系统可用性量表 — SUS <span class="en">/ System Usability Scale</span></h2>
+  <p class="note"><span class="zh">请根据您的第一反应作答：1 = 非常不同意，2 = 不同意，3 = 既不同意也不反对，4 = 同意，5 = 非常同意。</span><br><span class="en">Please respond with your first impression: 1 = strongly disagree, 2 = disagree, 3 = neutral, 4 = agree, 5 = strongly agree.</span></p>
+
+  <div class="q"><span class="id">S1.</span> <span class="zh">我愿意经常使用这个系统。</span><br><span class="en">I think that I would like to use this system frequently.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S2.</span> <span class="zh">我发现这个系统太复杂。</span><br><span class="en">I found the system unnecessarily complex.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S3.</span> <span class="zh">我认为这个系统使用起来很容易。</span><br><span class="en">I thought the system was easy to use.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S4.</span> <span class="zh">我认为我需要技术人员的帮助才能使用这个系统。</span><br><span class="en">I think that I would need the support of a technical person to be able to use this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S5.</span> <span class="zh">我发现这个系统很好地集成了各种功能。</span><br><span class="en">I found the various functions in this system were well integrated.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S6.</span> <span class="zh">在使用该系统的过程中，我发现很多操作结果和预想功能不一致。</span><br><span class="en">I thought there was too much inconsistency in this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S7.</span> <span class="zh">我想大多数用户能很快学会使用该系统。</span><br><span class="en">I would imagine that most people would learn to use this system very quickly.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S8.</span> <span class="zh">我发现这个系统使用起来很别扭。</span><br><span class="en">I found the system very cumbersome to use.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S9.</span> <span class="zh">我对熟练掌握这个系统很有信心。</span><br><span class="en">I felt very confident using the system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">S10.</span> <span class="zh">在使用这个系统之前，我需要学习很多知识。</span><br><span class="en">I needed to learn a lot of things before I could get going with this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+
+  <h2>二、整体舒适度和掌控感 <span class="en">/ Overall comfort and control</span></h2>
+
+  <div class="q"><span class="id">C1.</span> <span class="zh">总体而言，您在该实验条件下使用本系统时感觉有多舒适？</span><br><span class="en">Overall, how comfortable did you feel using the system in this condition?</span>
+    <div class="scale">1 非常不舒适 Very uncomfortable — 2 — 3 — 4 — 5 — 6 — 7 非常舒适 Very comfortable</div></div>
+
+  <div class="q"><span class="id">C2.</span> <span class="zh">在该实验条件下，您在多大程度上感觉自己掌控着编辑过程？</span><br><span class="en">How much did you feel in control of the editing process in this condition?</span>
+    <div class="scale">1 完全没有掌控感 Not at all — 2 — 3 — 4 — 5 — 6 — 7 完全掌控 Completely</div></div>
+
+  <div class="q"><span class="id">E1.</span> <span class="zh">您认为本系统最应该优先改进的一点是什么？为什么？</span><br><span class="en">What one thing should be improved first, and why?</span>
+    <div class="writein"></div><div class="writein"></div></div>
+</section>
+
+<section class="form">
+  <h1>问卷 4：简短访谈<br><span class="en">Form 4: Short Interview</span></h1>
+  <p class="subtitle">研究人员提问一次 / Researcher-led, once</p>
+
+  <div class="instruction">
+    <p class="zh">研究人员会依次提出以下问题。请结合您在四个场景中的经历，尽量具体地描述您的想法和做法。</p>
+    <p class="en">The researcher will ask the following questions. Please draw on your experience across the four scenes and describe your thoughts and actions as specifically as possible.</p>
+  </div>
+
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
+
+  <div class="q"><span class="id">I1.</span> <span class="zh">有没有哪个时刻您最不确定接下来该做什么？您当时采取了什么做法？</span><br><span class="en">Was there a moment when you were most unsure what to do next? What did you do?</span><div class="writein"></div><div class="writein"></div></div>
+
+  <div class="q"><span class="id">I2.</span> <span class="zh">您如何判断系统是否在聆听、正在处理、已经完成或出现错误？哪些地方不够清楚？</span><br><span class="en">How could you tell whether the system was listening, processing, finished, or had failed? What was unclear?</span><div class="writein"></div><div class="writein"></div></div>
+
+  <div class="q"><span class="id">I3.</span> <span class="zh">哪些场景或任务对您来说更容易或更困难？是什么造成了这些差异？</span><br><span class="en">Which scenes or tasks felt easier or harder? What caused those differences?</span><div class="writein"></div><div class="writein"></div></div>
+
+  <div class="q"><span class="id">I4.</span> <span class="zh">当系统没有执行您想要的操作时，您如何尝试修正？哪种做法有效或无效？</span><br><span class="en">When the system did not do what you intended, how did you try to repair it? What worked or did not work?</span><div class="writein"></div><div class="writein"></div></div>
+</section>
+
+<section class="form notes">
+  <h1>研究人员说明与来源<br><span class="en">Researcher Notes and Sources</span></h1>
+  <p class="subtitle">不放入参与者问卷 / Not for participants</p>
+
+  <div class="source-note">
+    <span class="zh">本版本按“四个独立场景、每个场景一个任务”设计。2D/3D VR 条件采用被试间设计：每位参与者只体验一种条件，并完成全部四个任务。任务名称沿用上一版；新项目细节仍需与最新 GitHub 材料核对。</span><br>
+    <span class="en">This version assumes four separate scenes with one task per scene. Condition is between-subject: each participant experiences only 2D or 3D VR and completes all four tasks. Task labels are retained from the previous version. Updated project details should be checked against the latest GitHub materials.</span>
+  </div>
+
+  <h2>施测方式 / Administration</h2>
+  <ul>
+    <li>问卷 1 在开始前填写一次。问卷 2 在每个场景结束后立即填写。问卷 3 在参与者完成全部四个场景后填写一次。问卷 4 在全部实验结束后由研究人员提问。<br><span class="en">Form 1 is completed once before starting. Form 2 is completed immediately after every scene. Form 3 is completed once after the participant finishes all four scenes. Form 4 is researcher-led after the study.</span></li>
+    <li>问卷星中可将 T1–T6 设置为 0–100 的滑块或限值数字输入。A1、A2、C1 和 C2 为单独分析的研究自定义题目，不与标准量表合成为总分。<br><span class="en">In Wenjuanxing, use 0–100 sliders or constrained numeric inputs for T1–T6. Analyze A1, A2, C1, and C2 as individual study-specific items; do not add them to the standardized scale scores.</span></li>
+  </ul>
+
+  <h2>计分 / Scoring</h2>
+  <ul>
+    <li><strong>Raw NASA-TLX:</strong> 六个维度不加权，整体负荷为六项的平均分。自我绩效已设置为 0 = 完美、100 = 失败，因此六个分数均为越高越差。<br><span class="en">Use the unweighted mean of all six dimensions for overall Raw TLX workload. Performance is oriented 0 = perfect and 100 = failure, so higher scores indicate worse outcomes throughout.</span></li>
+    <li><strong>SUS:</strong> 奇数题得分 = 回答 − 1；偶数题得分 = 5 − 回答；十项相加后乘以 2.5，得到 0–100 分。该分数不是百分比。<br><span class="en">For odd items, subtract 1 from the response. For even items, subtract the response from 5. Sum the ten contributions and multiply by 2.5. The resulting 0–100 score is not a percentage.</span></li>
+  </ul>
+
+  <h2>中文量表来源 / Chinese scale sources</h2>
+  <ul>
+    <li><strong>SUS:</strong> 中文条目采用 Wang、Lei 和 Liu 发表并检验的中文版 SUS，保留原条目顺序和五点评分。论文：<a href="https://doi.org/10.1080/10447318.2019.1700644">Chinese System Usability Scale: Translation, Revision, Psychological Measurement</a>（2020，36(10)，953–963）。<br><span class="en">The Chinese SUS items follow the published and psychometrically evaluated adaptation by Wang, Lei, and Liu, with the original item order and five-point response format.</span></li>
+    <li><strong>NASA-TLX:</strong> 英文维度与说明依据 <a href="https://www.nasa.gov/human-systems-integration-division/nasa-task-load-index-tlx/">NASA 官方 TLX 页面</a>。中文维度名称参考马琳琳、潘志刚发表的<a href="https://www.chinagp.net/CN/10.12114/j.issn.1007-9572.2018.00.236">中文版 NASA-TLX 信效度研究</a>（2018）：心智需求、体力需求、时间需求、自我绩效、努力程度、受挫程度。完整中文题目说明为面向本研究的对应翻译；NASA 官方页面未提供一份可核实的官方简体中文版全文。<br><span class="en">The English dimensions and descriptions follow NASA’s official TLX material. Chinese dimension labels follow the published Chinese validation study by Ma and Pan. The full Chinese descriptions are study-specific translations of the original instrument; the NASA page does not provide a verifiable official Simplified Chinese full-text version.</span></li>
+  </ul>
+</section>
+
+</body>
+</html>
