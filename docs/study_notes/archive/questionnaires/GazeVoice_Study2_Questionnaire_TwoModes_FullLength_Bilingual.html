@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GazeVoice 用户研究问卷（2×2×4 混合设计 · 双语版）</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm; }
+  body { font-family: "PingFang SC", "Hiragino Sans GB", Arial, sans-serif; font-size: 9.5pt; line-height: 1.3; color: #111; }
+  .form { page-break-before: always; }
+  .form.first { page-break-before: avoid; }
+  .form:last-child { page-break-after: avoid; }
+  h1 { font-size: 16pt; line-height: 1.25; text-align: center; margin: 0 0 1.5mm; }
+  h2 { font-size: 12pt; border-bottom: 1px solid #444; padding-bottom: 0.7mm; margin: 4mm 0 2mm; page-break-after: avoid; page-break-inside: avoid; }
+  h3 { font-size: 10pt; margin: 2.5mm 0 1mm; page-break-after: avoid; }
+  p { margin: 1mm 0; }
+  .subtitle { text-align: center; color: #333; margin-bottom: 3mm; }
+  .instruction { background: #f2f6fc; border: 1px solid #b9cbe0; border-radius: 5px; padding: 2.5mm 3mm; margin: 0 0 3mm; page-break-inside: avoid; }
+  .instruction p { margin: 0.7mm 0; }
+  .zh, .en { color: #111; font-size: inherit; font-weight: 400; }
+  h1 .en, h2 .en, h3 .en { font-weight: 700; }
+  .en { display: block; }
+  .inline { display: inline; }
+  .q { margin: 2.2mm 0; page-break-inside: avoid; }
+  .q .id { font-weight: 700; }
+  .opts, .scale { margin: 0.8mm 0 0 5mm; color: #222; }
+  .scale { font-size: 9pt; }
+  .meta { margin: 1.5mm 0; }
+  .note { color: #333; margin: 1.5mm 0; }
+  .small { font-size: 8.5pt; color: #333; }
+  .blank { display: inline-block; min-width: 32mm; border-bottom: 1px solid #666; height: 3.5mm; }
+  .writein { border-bottom: 1px solid #999; height: 7mm; margin: 1.5mm 0 0 5mm; }
+  .compact .q { margin: 1.5mm 0; }
+  .compact h2 { margin: 3mm 0 1.5mm; }
+  .ueq { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 2mm 0; font-size: 8.3pt; }
+  .ueq th, .ueq td { border: 0.6px solid #999; padding: 1.2mm 0.8mm; text-align: center; vertical-align: middle; }
+  .ueq th { background: #edf2f7; font-weight: 700; }
+  .ueq .anchor { width: 24%; text-align: left; }
+  .ueq .num { width: 5.4%; }
+  .ueq .idcol { width: 5.2%; }
+  .source-note { background: #f6f6f6; border: 1px solid #ccc; padding: 2.5mm 3mm; margin: 2.5mm 0; }
+  .notes { font-size: 8.8pt; }
+  .notes li { margin-bottom: 1.3mm; }
+  .notes ul { padding-left: 5.5mm; }
+  a { color: #174f85; }
+</style>
+</head>
+<body>
+
+<section class="form first">
+  <h1>问卷 1：实验前背景信息<br><span class="en">Form 1: Pre-Study Background</span></h1>
+  <p class="subtitle">实验开始前填写一次，共 6 项 / Complete once before the study · 6 items</p>
+  <div class="instruction">
+    <p class="zh">开始之前，请填写这份简短问卷，让我们了解您的背景、既往经验和当前状态。您的信息将被保密，仅用于本研究的分析。</p>
+    <p class="en">Before starting, please complete this short form about your background, previous experience, and current state. Your information will be kept confidential and used only for the analysis of this study.</p>
+  </div>
+  <p class="meta">参与者编号 Participant ID：<span class="blank"></span>　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
+  <p class="meta">实验环境（研究人员填写）Environment (researcher only)：☐ 2D 桌面 Desktop　☐ 3D VR</p>
+
+  <div class="q"><span class="id">P1.</span> <span class="zh">年龄，以及您的身份或专业（学生、设计师、开发者或其他）：</span><br><span class="en">Age and role/major (student, designer, developer, or other):</span><br>年龄 Age：<span class="blank" style="min-width:18mm"></span>　身份/专业 Role/major：<span class="blank"></span></div>
+
+  <div class="q"><span class="id">P2.</span> <span class="zh">您使用 3D 软件（Unity、Blender、Maya、CAD）的既往经验：</span><br><span class="en">Prior 3D software experience (Unity, Blender, Maya, CAD):</span>
+    <div class="opts">☐ 0 小时 hours　☐ 1–20 小时 hours　☐ 20–100 小时 hours　☐ 100+ 小时 hours</div></div>
+
+  <div class="q"><span class="id">P3.</span> <span class="zh">您之前使用 VR 头显的次数：</span><br><span class="en">Prior VR headset sessions:</span>
+    <div class="opts">☐ 0　☐ 1–2　☐ 3–10　☐ 10+</div></div>
+
+  <div class="q"><span class="id">P4.</span> <span class="zh">您是否佩戴矫正镜片（眼镜或隐形眼镜）？是否有其他视力情况需要说明？</span><br><span class="en">Do you use corrective lenses (glasses or contact lenses), or are there any vision notes?</span>
+    <div class="opts">☐ 否 No　☐ 是 Yes　说明 Notes：<span class="blank"></span></div></div>
+
+  <div class="q"><span class="id">P5.</span> <span class="zh">您使用语音助手或 AI 助手的频率：</span><br><span class="en">Voice or AI assistant usage frequency:</span>
+    <div class="opts">☐ 从不 Never　☐ 每月 Monthly　☐ 每周 Weekly　☐ 每天 Daily</div></div>
+
+  <div class="q"><span class="id">P6.</span> <span class="zh">您现在是否感到恶心、头晕或眼部疲劳？请对当前的身体/视觉不适进行评分。</span><br><span class="en">Rate any nausea, dizziness, or eye strain you feel right now (baseline physical/visual discomfort).</span>
+    <div class="scale">0 无 None — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 严重 Severe</div></div>
+</section>
+
+<section class="form compact">
+  <h1>问卷 2：每个任务后的简短问卷<br><span class="en">Form 2: Small Post-Task Questionnaire</span></h1>
+  <p class="subtitle">每个任务后填写一次，共 8 次，每次 4 项 / After every task · 8 times total · 4 items</p>
+  <div class="instruction">
+    <p class="zh">请针对您刚刚完成的任务和当时使用的交互方式作答。答案没有对错之分。3D VR 参与者请先摘下头显再填写。如果您感到任何不适，请立即告诉研究人员。</p>
+    <p class="en">Please answer about the task you just completed and the interaction mode you were using. There are no right or wrong answers. In 3D VR, remove the headset before completing this form. Tell the researcher immediately if you feel any discomfort.</p>
+  </div>
+  <p class="meta">参与者编号 Participant ID：<span class="blank"></span></p>
+  <p class="meta">任务 Task：☐ T1 花瓶 Vases　☐ T2 沙发 Sofa　☐ T3 椅子 Chairs　☐ T4 台灯 Desk lamp</p>
+  <p class="meta">交互方式 Mode：☐ 仅语音 Voice Only（关闭注视 Gaze OFF）　☐ 语音+注视 Voice + Gaze（开启注视 Gaze ON）</p>
+  <p class="meta">组别 Block：☐ 1　☐ 2　　环境 Environment（研究人员填写 researcher only）：☐ 2D　☐ 3D VR</p>
+
+  <div class="q"><span class="id">SQ1.</span> <span class="zh">总体而言，完成这项任务有多困难或多容易？</span><br><span class="en">Overall, how difficult or easy was this task to complete?</span>
+    <div class="scale">1 非常困难 Very Difficult — 2 — 3 — 4 — 5 — 6 — 7 非常容易 Very Easy</div></div>
+
+  <div class="q"><span class="id">SQ2.</span> <span class="zh">这项任务对心智的要求有多高？</span><br><span class="en">How mentally demanding was this task?</span>
+    <div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+
+  <div class="q"><span class="id">SQ3.</span> <span class="zh">系统准确理解了我所指的物体或位置。</span><br><span class="en">The system accurately understood which object or location I meant.</span>
+    <div class="scale">1 非常不同意 Strongly Disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly Agree</div></div>
+
+  <div class="q"><span class="id">SQ4.</span> <span class="zh">您现在是否感到恶心、头晕或眼部疲劳？请对当前不适进行评分。</span><br><span class="en">Rate any nausea, dizziness, or eye strain you feel right now.</span>
+    <div class="scale">0 无 None — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 严重 Severe</div></div>
+</section>
+
+<section class="form">
+  <h1>问卷 3：每组任务后的完整问卷<br><span class="en">Form 3: Big Post-Condition Questionnaire</span></h1>
+  <p class="subtitle">每完成 4 个任务的一组后填写，共 2 次，每次 29 项 / After each four-task block · Twice total · 29 items</p>
+  <div class="instruction">
+    <p class="zh">请评价您刚刚完成的一组任务中使用的交互方式（仅语音，或语音+注视）。请根据这组任务的整体体验作答，不要只考虑其中某一个任务。</p>
+    <p class="en">Please evaluate the interaction mode you used in the block you just finished (Voice Only or Voice + Gaze). Answer about the whole four-task block rather than one individual task.</p>
+  </div>
+  <p class="meta">参与者编号 Participant ID：<span class="blank"></span></p>
+  <p class="meta">交互方式 Mode：☐ 仅语音 Voice Only（关闭注视 Gaze OFF）　☐ 语音+注视 Voice + Gaze（开启注视 Gaze ON）</p>
+  <p class="meta">组别 Block：☐ 1　☐ 2　　环境 Environment（研究人员填写 researcher only）：☐ 2D　☐ 3D VR</p>
+
+  <h2>一、系统可用性量表 SUS <span class="en">/ System Usability Scale</span></h2>
+  <p class="note"><span class="zh">1 = 非常不同意，2 = 不同意，3 = 中立，4 = 同意，5 = 非常同意。</span><span class="en">1 = Strongly Disagree, 2 = Disagree, 3 = Neutral, 4 = Agree, 5 = Strongly Agree.</span></p>
+  <div class="q"><span class="id">SUS1.</span> <span class="zh">我愿意经常使用这个系统。</span><span class="en">I think that I would like to use this system frequently.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS2.</span> <span class="zh">我发现这个系统太复杂。</span><span class="en">I found the system unnecessarily complex.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS3.</span> <span class="zh">我认为这个系统使用起来很容易。</span><span class="en">I thought the system was easy to use.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS4.</span> <span class="zh">我认为我需要技术人员的帮助才能使用这个系统。</span><span class="en">I think that I would need the support of a technical person to be able to use this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS5.</span> <span class="zh">我发现这个系统很好地集成了各种功能。</span><span class="en">I found the various functions in this system were well integrated.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS6.</span> <span class="zh">在使用该系统的过程中，我发现很多操作结果和预想功能不一致。</span><span class="en">I thought there was too much inconsistency in this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS7.</span> <span class="zh">我想大多数用户能很快学会使用该系统。</span><span class="en">I would imagine that most people would learn to use this system very quickly.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS8.</span> <span class="zh">我发现这个系统使用起来很别扭。</span><span class="en">I found the system very cumbersome to use.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS9.</span> <span class="zh">我对熟练掌握这个系统很有信心。</span><span class="en">I felt very confident using this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+  <div class="q"><span class="id">SUS10.</span> <span class="zh">在使用这个系统之前，我需要学习很多知识。</span><span class="en">I needed to learn a lot of things before I could get going with this system.</span><div class="opts">☐ 1　☐ 2　☐ 3　☐ 4　☐ 5</div></div>
+
+  <h2>二、任务负荷 <span class="en">/ Workload</span></h2>
+  <p class="note"><span class="zh">请使用 1–10 分。除特别说明外，分数越高表示负荷越高；自我绩效中 1 = 完美，10 = 失败。</span><span class="en">Use a 1–10 rating. Higher scores indicate greater workload; for Performance, 1 = Perfect and 10 = Failure.</span></p>
+  <div class="q"><span class="id">TLX1. 心智需求 Mental Demand</span><br><span class="zh">这些任务对心智的要求有多高？需要多少思考、决策、计算、记忆、观察和搜索？</span><span class="en">How mentally demanding were the tasks? How much thinking, deciding, calculating, remembering, looking, and searching was required?</span><div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+  <div class="q"><span class="id">TLX2. 体力需求 Physical Demand</span><br><span class="zh">这些任务对身体的要求有多高？需要多少推、拉、转动、控制和操作等体力活动？</span><span class="en">How physically demanding were the tasks? How much pushing, pulling, turning, controlling, and activating was required?</span><div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+  <div class="q"><span class="id">TLX3. 时间需求 Temporal Demand</span><br><span class="zh">任务节奏有多匆忙或紧张？您感受到多大的时间压力？</span><span class="en">How hurried or rushed was the pace of the tasks? How much time pressure did you feel?</span><div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+  <div class="q"><span class="id">TLX4. 自我绩效 Performance</span><br><span class="zh">您认为自己在完成这些任务的要求方面有多成功？</span><span class="en">How successful were you in accomplishing what you were asked to do?</span><div class="scale">1 完美 Perfect — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 失败 Failure</div></div>
+  <div class="q"><span class="id">TLX5. 努力程度 Effort</span><br><span class="zh">为了达到您所取得的成绩，您需要在心智和体力上付出多大的努力？</span><span class="en">How hard did you have to work, mentally and physically, to accomplish your level of performance?</span><div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+  <div class="q"><span class="id">TLX6. 受挫程度 Frustration</span><br><span class="zh">在完成任务时，您感到多大程度的不安、气馁、烦躁、压力或恼怒？</span><span class="en">How insecure, discouraged, irritated, stressed, and annoyed were you during the tasks?</span><div class="scale">1 非常低 Very Low — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 非常高 Very High</div></div>
+
+  <h2>三、简短用户体验问卷 UEQ-S <span class="en">/ Short User Experience Questionnaire</span></h2>
+  <p class="note"><span class="zh">每组词语中，请选择最能描述刚才交互方式的选项。左侧词语对应 1，右侧词语对应 7。</span><span class="en">For each pair, select the point that best describes the interaction mode. The left term is 1 and the right term is 7.</span></p>
+  <table class="ueq">
+    <thead><tr><th class="idcol">编号 ID</th><th class="anchor">1</th><th class="num">1</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th><th class="num">6</th><th class="num">7</th><th class="anchor">7</th></tr></thead>
+    <tbody>
+      <tr><td>U1</td><td class="anchor">阻碍的<br>obstructive</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">支持的<br>supportive</td></tr>
+      <tr><td>U2</td><td class="anchor">复杂的<br>complicated</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">容易的<br>easy</td></tr>
+      <tr><td>U3</td><td class="anchor">低效的<br>inefficient</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">高效的<br>efficient</td></tr>
+      <tr><td>U4</td><td class="anchor">令人困惑的<br>confusing</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">清晰的<br>clear</td></tr>
+      <tr><td>U5</td><td class="anchor">枯燥的<br>boring</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">令人兴奋的<br>exciting</td></tr>
+      <tr><td>U6</td><td class="anchor">无趣的<br>not interesting</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">有趣的<br>interesting</td></tr>
+      <tr><td>U7</td><td class="anchor">常规的<br>conventional</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">创新的<br>inventive</td></tr>
+      <tr><td>U8</td><td class="anchor">普通的<br>usual</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td>☐</td><td class="anchor">领先的<br>leading edge</td></tr>
+    </tbody>
+  </table>
+
+  <h2>四、疲劳与不适 <span class="en">/ Fatigue and Discomfort</span></h2>
+  <div class="q"><span class="id">B1. 身体疲劳 Physical Fatigue（Borg CR10）</span><br><span class="zh">请评价您在这组任务中感受到的身体疲劳，包括颈部、眼部或手臂疲劳。</span><span class="en">Rate your physical fatigue during this block, including neck, eye, or arm tiredness.</span><div class="scale">0 无 Nothing — 1 — 2 — 3 中等 Moderate — 4 — 5 — 6 — 7 — 8 — 9 — 10 最大 Maximal</div></div>
+  <div class="q"><span class="id">B2. 当前不适 Post-Block Discomfort（FMS）</span><br><span class="zh">您现在是否感到恶心、头晕或眼部疲劳？请对当前不适进行评分。</span><span class="en">Rate any nausea, dizziness, or eye strain you feel right now.</span><div class="scale">0 无 None — 1 — 2 — 3 — 4 — 5 — 6 — 7 — 8 — 9 — 10 严重 Severe</div></div>
+
+  <h2>五、本交互方式的空间与使用评价 <span class="en">/ Single-Mode Spatial Ratings</span></h2>
+  <p class="note"><span class="zh">1 = 非常不同意，7 = 非常同意。</span><span class="en">1 = Strongly Disagree, 7 = Strongly Agree.</span></p>
+  <div class="q"><span class="id">R1. 空间清晰度 Spatial Clarity</span><br><span class="zh">在这种交互方式下，我能够轻松判断距离、大小、旋转角度和表面接触关系。</span><span class="en">It was easy to judge distance, size, rotation, and surface contact in this mode.</span><div class="scale">1 非常不同意 Strongly Disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly Agree</div></div>
+  <div class="q"><span class="id">R2. 指向信心 Targeting Confidence</span><br><span class="zh">这种交互方式能够可靠地选中我所指的确切物体或沙发部件。</span><span class="en">This interaction mode reliably selected the exact object or sofa part I meant.</span><div class="scale">1 非常不同意 Strongly Disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly Agree</div></div>
+  <div class="q"><span class="id">R3. 实际工作采用意愿 Real-Work Adoption</span><br><span class="zh">我愿意将这种工作流程用于真实的 3D 场景编辑任务。</span><span class="en">I would use this workflow for real 3D scene editing tasks.</span><div class="scale">1 非常不同意 Strongly Disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly Agree</div></div>
+</section>
+
+<section class="form compact">
+  <h1>问卷 4：两种交互方式的直接比较<br><span class="en">Form 4: Pairwise Comparison</span></h1>
+  <p class="subtitle">完成两种交互方式后填写一次，共 4 项 / Complete once after both modes · 4 items</p>
+  <div class="instruction">
+    <p class="zh">请直接比较您刚才使用的“仅语音”和“语音+注视”。每题选择一项；如果您认为两者没有差别，可以选择“无差别”。</p>
+    <p class="en">Please directly compare Voice Only and Voice + Gaze. Select one answer per question; choose No Difference if the modes felt equivalent.</p>
+  </div>
+  <p class="meta">参与者编号 Participant ID：<span class="blank"></span>　环境 Environment：☐ 2D　☐ 3D VR</p>
+  <p class="note">每题选项 / Options for every item：☐ 仅语音 Voice Only　☐ 语音+注视 Voice + Gaze　☐ 无差别 No Difference</p>
+
+  <div class="q"><span class="id">C1.</span> <span class="zh">哪种方式在选中正确物体或部件时感觉更准确？</span><br><span class="en">Which mode felt more accurate for picking the right object or part?</span><div class="opts">☐ 仅语音 Voice Only　☐ 语音+注视 Voice + Gaze　☐ 无差别 No Difference</div></div>
+  <div class="q"><span class="id">C2.</span> <span class="zh">哪种方式感觉更快或更省力？</span><br><span class="en">Which mode felt faster or less effortful?</span><div class="opts">☐ 仅语音 Voice Only　☐ 语音+注视 Voice + Gaze　☐ 无差别 No Difference</div></div>
+  <div class="q"><span class="id">C3.</span> <span class="zh">哪种方式让您更容易从错误中恢复？</span><br><span class="en">Which mode felt easier for recovering from errors?</span><div class="opts">☐ 仅语音 Voice Only　☐ 语音+注视 Voice + Gaze　☐ 无差别 No Difference</div></div>
+  <div class="q"><span class="id">C4.</span> <span class="zh">总体而言，您更偏好哪种方式进行 3D 场景自定义？</span><br><span class="en">Which mode do you prefer overall for 3D scene customization?</span><div class="opts">☐ 仅语音 Voice Only　☐ 语音+注视 Voice + Gaze　☐ 无差别 No Difference</div></div>
+</section>
+
+<section class="form compact">
+  <h1>问卷 5：退出访谈<br><span class="en">Form 5: Exit Interview</span></h1>
+  <p class="subtitle">研究人员提问一次，共 4 题 / Researcher-led once · 4 prompts</p>
+  <div class="instruction">
+    <p class="zh">研究人员会依次提出以下问题。请结合您在两种交互方式和四个场景中的经历，尽量具体地描述您的想法和做法。仅在您同意时录音。</p>
+    <p class="en">The researcher will ask the following questions. Please draw on your experience with both modes and all four scenes and describe your thoughts and actions as specifically as possible. Audio will be recorded only with your consent.</p>
+  </div>
+  <p class="meta">参与者编号 Participant ID：<span class="blank"></span></p>
+
+  <div class="q"><span class="id">I1.</span> <span class="zh">比较仅语音与语音+注视，注视在哪些地方最有帮助？有没有哪些时刻让您觉得注视令人分心、不准确或没有必要？</span><br><span class="en">Comparing Voice Only vs. Voice + Gaze, where did gaze help the most—and were there any moments where gaze felt distracting, inaccurate, or unnecessary?</span><div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I2.</span> <span class="zh">在四个场景（花瓶、沙发部件、移动椅子、添加台灯）中，哪个任务在您使用的环境（2D 桌面或 3D VR）中最容易，哪个最难？为什么？</span><br><span class="en">Across the four scenes (vases, sofa parts, moving chairs, adding the desk lamp), which task felt easiest and which felt hardest in your environment (2D Desktop or 3D VR), and why?</span><div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I3.</span> <span class="zh">当系统误解您的意图时，您如何发现并进行恢复（重新表述、重新指向或注视、说“撤销”或“停止”）？</span><br><span class="en">When the system misunderstood your intention, how did you notice and recover (rephrasing, pointing/looking again, saying “Undo” or “Stop”)?</span><div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I4.</span> <span class="zh">哪一项改动最能提高这套注视+语音工作流程的准确性、舒适度或信任感？</span><br><span class="en">What single change would most improve accuracy, comfort, or trust in this Gaze + Voice workflow?</span><div class="writein"></div><div class="writein"></div></div>
+</section>
+
+<section class="form notes">
+  <h1>研究人员说明与来源<br><span class="en">Researcher Notes and Sources</span></h1>
+  <p class="subtitle">不放入参与者问卷 / Not for participants</p>
+  <div class="source-note">
+    <span class="zh">本版本 2.0（2026-12-30）依据最新的 <a href="../../report/GazeVoice_Experiment_Procedure.pdf">GazeVoice Experimental Procedure</a> 编排。设计为环境（2D/3D，被试间）× 交互方式（仅语音/语音+注视，被试内）× 四个任务（被试内）。每位参与者完成 8 个计分任务，共 192 个计分试次（24 × 2 × 4）。</span>
+    <span class="en">Version 2.0 (2026-12-30) follows the latest GazeVoice Experimental Procedure. The design is Environment (2D/3D, between-subjects) × Interaction Mode (Voice Only/Voice + Gaze, within-subjects) × four tasks (within-subjects). Each participant completes eight scored tasks, producing 192 scored trials (24 × 2 × 4).</span>
+  </div>
+
+  <h2>施测清单 / Administration Checklist</h2>
+  <ul>
+    <li>问卷 1：实验前一次，记录 P6 基线不适。问卷 2：每个任务后立即填写，共 8 次。问卷 3：每完成一组四个任务后填写，共 2 次。问卷 4 和 5：两种交互方式完成后各一次。<br><span class="en">Form 1: once before the study, including baseline P6. Form 2: immediately after every task, eight times. Form 3: after each four-task block, twice. Forms 4 and 5: once each after both modes.</span></li>
+    <li>每份问卷使用相同的基础参与者编号，并记录交互方式、组别、环境和任务编号。区组顺序可以平衡，因此不要预设 Block 1 一定是仅语音。<br><span class="en">Use the same base participant ID throughout and record mode, block, environment, and task ID. Because block order may be counterbalanced, do not assume Block 1 is always Voice Only.</span></li>
+    <li>全部问卷项目合计 100 项：P1–P6 六项；8 × 4 个任务后项目；2 × 29 个完整问卷项目；4 个成对比较项目。另有 4 个访谈提示。<br><span class="en">The protocol contains 100 questionnaire items in total: 6 background + 32 post-task + 58 post-condition + 4 pairwise items, plus four interview prompts.</span></li>
+  </ul>
+
+  <h2>安全规则 / Safety Rule</h2>
+  <ul>
+    <li>每次 SQ4 后与 P6 基线比较。FMS ≥ 4 或较基线上升 ≥ 3 时立即暂停。休息 5 分钟后症状仍持续，则安全结束实验并记录退出阶段和原因。<br><span class="en">Compare every SQ4 with baseline P6. Pause immediately if FMS is ≥4 or increases by ≥3 over baseline. If symptoms persist after a five-minute seated break, end the session safely and record the withdrawal stage and reason.</span></li>
+  </ul>
+
+  <h2>计分 / Scoring</h2>
+  <ul>
+    <li><strong>SQ1–SQ4:</strong> 分别报告，不合成为总分。SQ1 分数越高表示越容易；SQ2 越高表示心智需求越高；SQ3 越高表示意图理解越好；SQ4 越高表示不适越强。<br><span class="en">Report separately. Higher SQ1 means easier, SQ2 means more mental demand, SQ3 means better intent understanding, and SQ4 means more discomfort.</span></li>
+    <li><strong>SUS:</strong> 奇数题得分 = 回答 − 1；偶数题得分 = 5 − 回答；十项相加后乘以 2.5。分别计算两种交互方式的分数。<br><span class="en">For odd items, subtract 1; for even items, subtract the response from 5. Sum and multiply by 2.5. Score each interaction mode separately.</span></li>
+    <li><strong>UEQ-S:</strong> 将 1–7 转换为 −3…+3（回答 − 4）。实用性质量为 U1–U4 平均，享乐性质量为 U5–U8 平均，总分为八项平均。<br><span class="en">Convert 1–7 to −3…+3 by subtracting 4. Pragmatic Quality is the mean of U1–U4, Hedonic Quality is the mean of U5–U8, and overall is the mean of all eight.</span></li>
+    <li><strong>B1、B2、R1–R3:</strong> 分别报告，不合成为总分。成对比较按三种回答统计人数。<br><span class="en">Report B1, B2, and R1–R3 separately. Summarize pairwise comparisons as counts for each response.</span></li>
+  </ul>
+
+  <h2>需要团队确认的量表问题 / Instrument Issue to Confirm</h2>
+  <ul>
+    <li><strong>TLX 量尺：</strong>新实验程序把 TLX1–TLX6 标为“Raw NASA-TLX”，但规定 1–10 分；传统 Raw NASA-TLX 通常使用 0–100 分。本问卷按新程序保留 1–10 分。团队应在正式实验前统一量尺，并在论文中准确描述实际使用的版本，不要跨量尺直接比较原始均值。<br><span class="en">The new procedure labels TLX1–TLX6 as Raw NASA-TLX but specifies a 1–10 scale; conventional Raw NASA-TLX commonly uses 0–100. This questionnaire follows the procedure’s 1–10 scale. Confirm the scale before data collection, describe the actual version accurately in the paper, and do not directly compare raw means across different scale ranges.</span></li>
+    <li><strong>SQ2：</strong>这是单题心智需求评分，不等同于完整六项 NASA-TLX。<br><span class="en">SQ2 is a single-item mental-demand rating and is not a substitute for the complete six-dimension NASA-TLX.</span></li>
+  </ul>
+
+  <h2>来源与中文说明 / Sources and Chinese Wording</h2>
+  <ul>
+    <li><strong>实验程序与题目：</strong>英文题目、施测顺序和量尺依据 <a href="../../report/GazeVoice_Experiment_Procedure.pdf">GazeVoice Experiment Procedure</a>，Section 5。SQ1 标注为 SEQ（Sauro &amp; Dumas, 2009）；SQ4 和 B2 标注为 FMS（Keshavarz &amp; Hecht, 2011）。<br><span class="en">English items, administration, and scales follow Section 5 of the linked GazeVoice Experiment Procedure.</span></li>
+    <li><strong>SUS:</strong>英文为 Brooke（1996）标准十题；中文采用 Wang、Lei 和 Liu 发表并检验的中文版 SUS，论文：<a href="https://doi.org/10.1080/10447318.2019.1700644">Chinese System Usability Scale: Translation, Revision, Psychological Measurement</a>（2020）。<br><span class="en">The English SUS follows Brooke (1996); the Chinese items follow the published adaptation by Wang, Lei, and Liu (2020).</span></li>
+    <li><strong>TLX:</strong>维度名称和说明依据 Hart &amp; Staveland（1988）及 <a href="https://www.nasa.gov/human-systems-integration-division/nasa-task-load-index-tlx/">NASA TLX</a>。中文维度名称参考马琳琳、潘志刚的<a href="https://www.chinagp.net/CN/10.12114/j.issn.1007-9572.2018.00.236">中文版 NASA-TLX 信效度研究</a>（2018）。完整中文题目说明为对应翻译。<br><span class="en">TLX dimensions follow Hart and Staveland (1988) and NASA material. Chinese labels follow the published Chinese validation study; full Chinese descriptions are corresponding translations.</span></li>
+    <li><strong>UEQ-S:</strong>英文八组词语依据 Schrepp 等（2017）的 UEQ-S。中文为对应翻译。B1 使用 Borg CR10 的 0、3、10 锚点。R1–R3、成对比较、访谈及其他中文说明为本研究对应翻译。<br><span class="en">The English UEQ-S pairs follow Schrepp et al. (2017). Chinese pairs are corresponding translations. B1 uses the Borg CR10 anchors specified in the procedure. R1–R3, pairwise items, interview prompts, and other Chinese instructions are study-specific corresponding translations.</span></li>
+  </ul>
+</section>
+
+</body>
+</html>

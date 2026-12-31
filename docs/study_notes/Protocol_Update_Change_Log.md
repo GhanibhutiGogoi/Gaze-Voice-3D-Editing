@@ -42,7 +42,7 @@ The original Ver 2.0 file is left untouched. This is a draft for the PI/team to 
 4. **Per-task time limit** — not stated in the latest screenshot. The old 90 s came from the older 30-min plan; put the current cap in the task spec if you use one.
 5. **Interview recording** — the draft says the 5-min interview may be audio-recorded with separate consent. Confirm whether you will record audio or take notes; adjust the checkbox if only notes.
 6. **Compensation wording** — RMB 30 per session (30–40 min), not the template’s ≥60 yuan/hour. Confirm with the PI that this is acceptable under school rules.
-7. **Attachment** — the protocol package also asks for the research proposal with sample questionnaire/interview script, the consent form, and the recruitment material. For the current four-scene study, attach `current/GazeVoice_Study2_FourScenes_Questionnaire_Bilingual.pdf` (which includes the interview guide) and this bilingual recruitment post; make sure a filled consent form matches the submitted protocol.
+7. **Attachment** — the protocol package also asks for the research proposal with sample questionnaire/interview script, the consent form, and the recruitment material. For the current four-scene study, attach `current/GazeVoice_Study2_CURRENT_36_ITEMS_Questionnaire_Bilingual.pdf` (which includes the interview guide) and this bilingual recruitment post; make sure a filled consent form matches the submitted protocol.
 8. **Check the online HREP record** for protocol number / approval period — it is not in the .docx. This draft still must be submitted as a modification/new submission and approved before data collection.
 
 ## Not changed

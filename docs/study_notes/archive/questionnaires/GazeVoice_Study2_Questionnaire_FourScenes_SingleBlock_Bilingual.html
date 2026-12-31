@@ -5,7 +5,7 @@
 <title>GazeVoice 四场景用户研究问卷（精简双语版）</title>
 <style>
   @page { size: A4; margin: 16mm 16mm; }
-  body { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", sans-serif; font-size: 10.5pt; line-height: 1.42; color: #111; }
+  body { font-family: "PingFang SC", "Hiragino Sans GB", sans-serif; font-size: 10.5pt; line-height: 1.42; color: #111; }
   .form { page-break-before: always; }
   .form.first { page-break-before: avoid; }
   h1 { font-size: 16pt; text-align: center; margin: 0 0 2mm; }
@@ -25,36 +25,17 @@
   .blank { display: inline-block; min-width: 35mm; border-bottom: 1px solid #666; }
   .writein { border-bottom: 1px solid #999; height: 7mm; margin: 2mm 0 0 6mm; }
   .source-note { background: #f6f6f6; border: 1px solid #ccc; padding: 3mm 4mm; margin: 3mm 0; }
-  .compact { font-size: 8.0pt; line-height: 1.19; }
-  .compact h1 { font-size: 13.5pt; margin-bottom: 1mm; }
-  .compact h2 { margin: 2mm 0 1.2mm; font-size: 10.8pt; padding-bottom: 0.6mm; }
-  .compact .subtitle { margin-bottom: 1.8mm; font-size: 8.8pt; }
-  .compact .instruction { padding: 1.5mm 2.8mm; margin-bottom: 1.5mm; }
-  .compact .instruction p { margin: 0.5mm 0; }
-  .compact .q { margin: 1.05mm 0; }
-  .compact .scale { margin: 0.6mm 0 0 5mm; }
-  .compact .meta, .compact .note { margin: 0.8mm 0; }
+  .compact { font-size: 9pt; line-height: 1.28; }
+  .compact h1 { font-size: 15pt; }
+  .compact h2 { margin: 3mm 0 2mm; }
+  .compact .subtitle { margin-bottom: 3mm; }
+  .compact .instruction { padding: 2mm 3mm; margin-bottom: 2mm; }
+  .compact .q { margin: 1.5mm 0; }
+  .compact .meta, .compact .note { margin: 1.2mm 0; }
   .compact .en { font-size: inherit; }
-  .assign-box { background: #f6f6f6; border: 1px solid #bbb; border-radius: 5px; padding: 2mm 3.5mm; margin: 2.5mm 0 3.5mm; font-size: 9.2pt; line-height: 1.35; }
-  .pairwise-table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 2mm; font-size: 8.3pt; line-height: 1.22; }
-  .pairwise-table th, .pairwise-table td { border: 0.7px solid #bbb; padding: 1.1mm 1.8mm; vertical-align: middle; text-align: left; }
-  .pairwise-table th { background: #f2f6fc; font-weight: 700; }
-  .pairwise-table td.choice { white-space: nowrap; }
-  .form-four { font-size: 8.6pt; line-height: 1.24; }
-  .form-four h1 { font-size: 14pt; margin-bottom: 1.2mm; }
-  .form-four .subtitle { margin-bottom: 2mm; font-size: 9pt; }
-  .form-four .instruction { padding: 1.6mm 3mm; margin-bottom: 2mm; }
-  .form-four .instruction p { margin: 0.6mm 0; }
-  .form-four .meta { margin: 1.2mm 0; }
-  .form-four .q { margin: 1.6mm 0; }
-  .form-four h2 { margin: 2.6mm 0 1.4mm; font-size: 11pt; padding-bottom: 0.6mm; }
-  .form-four .writein { height: 5.5mm; margin-top: 1.0mm; }
-  .notes { font-size: 8.3pt; line-height: 1.24; }
-  .notes h1 { font-size: 14.5pt; margin-bottom: 1.2mm; }
-  .notes .subtitle { margin-bottom: 2.5mm; font-size: 9pt; }
-  .notes .source-note { padding: 2mm 3mm; margin: 2mm 0; }
-  .notes h2 { margin: 3mm 0 1.5mm; font-size: 11pt; }
-  .notes li { margin-bottom: 1mm; }
+  .notes { font-size: 9pt; line-height: 1.32; }
+  .notes h2 { margin: 4mm 0 2mm; }
+  .notes li { margin-bottom: 1.2mm; }
   a { color: #174f85; }
   ul { margin-top: 2mm; }
   li { margin-bottom: 2mm; }
@@ -74,11 +55,6 @@
   </div>
 
   <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span>　日期 Date：<span class="blank" style="min-width:25mm"></span></p>
-  <div class="assign-box">
-    <div><strong>研究人员填写 / Researcher only：</strong></div>
-    <div>实验环境 Environment：☐ 2D Desktop / 2D 桌面端　☐ 3D VR / 3D 虚拟现实</div>
-    <div>交互模式块顺序 Block Order：☐ 1: 仅语音 (Voice Only) → 2: 语音+凝视 (Voice + Gaze)　☐ 1: 语音+凝视 (Voice + Gaze) → 2: 仅语音 (Voice Only)</div>
-  </div>
 
   <div class="q"><span class="id">B1.</span> <span class="zh">年龄：</span><span class="blank" style="min-width:20mm"></span><br><span class="en">Age</span></div>
 
@@ -92,14 +68,11 @@
 
   <div class="q"><span class="id">B5.</span> <span class="zh">您使用 Unity 或其他 3D 编辑工具的总时长大约是多少？</span><br><span class="en">Approximately how much experience do you have using Unity or other 3D editing tools?</span>
     <div class="opts">☐ 0 小时 / 0 hours　☐ 少于 2 小时 / &lt;2 hours　☐ 2–20 小时 / 2–20 hours　☐ 20 小时以上 / &gt;20 hours</div></div>
-
-  <div class="q"><span class="id">B6.</span> <span class="zh">您当前的身体或视觉不适程度是多少？（基线 FMS，0 = 无不适，10 = 严重不适）</span><br><span class="en">What is your current physical or visual discomfort level right now? (Baseline FMS, 0 = None, 10 = Severe)</span>
-    <div class="scale">0 无不适 None —— ____ / 10 —— 严重不适 Severe</div></div>
 </section>
 
 <section class="form compact">
   <h1>问卷 2：每个场景结束后填写<br><span class="en">Form 2: After Each Scene</span></h1>
-  <p class="subtitle">每个交互模式块中每个场景填写一次（仅语音 4 次 + 语音+凝视 4 次 = 共 8 次）/ Complete once after every scene in each block (4× Voice Only + 4× Voice + Gaze = 8 total)</p>
+  <p class="subtitle">每个场景填写一次 / Complete once per scene</p>
 
   <div class="instruction">
     <p class="zh">请针对您刚刚完成的场景和任务回答以下问题。答案没有对错之分，请根据您的真实感受作答。</p>
@@ -109,10 +82,10 @@
   </div>
 
   <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
-  <p class="meta">场景与任务 Scene and task：
-    ☐ 场景 1：调整大小 T1 Resize　☐ 场景 2：重新上色 T2 Recolour　☐ 场景 3：移动 T3 Move　☐ 场景 4：添加道具 T4 Add a prop</p>
-  <p class="meta">实验环境 Environment (researcher only)：☐ 2D Desktop　☐ 3D VR</p>
-  <p class="meta">交互模式 Interaction Mode (researcher only)：☐ Voice Only (仅语音 / Gaze: OFF)　☐ Voice + Gaze (语音+凝视 / Gaze: ON)　块次 Block：☐ 1　☐ 2</p>
+  <p class="meta">场景与任务 Scene and task：<br>
+    ☐ 场景 1：调整大小 Scene 1: Resize　☐ 场景 2：重新上色 Scene 2: Recolour<br>
+    ☐ 场景 3：移动 Scene 3: Move　☐ 场景 4：添加道具 Scene 4: Add a prop</p>
+  <p class="meta">实验条件（研究人员填写）Condition (researcher only)：☐ 2D　☐ 3D VR</p>
 
   <h2>一、任务负荷 — Raw NASA-TLX <span class="en">/ Workload</span></h2>
 
@@ -142,22 +115,19 @@
 
   <div class="q"><span class="id">A2.</span> <span class="zh">我能清楚地判断这个场景中物体的位置和深度。</span><br><span class="en">I could clearly judge the positions and depth of objects in this scene.</span>
     <div class="scale">1 非常不同意 Strongly disagree — 2 — 3 — 4 — 5 — 6 — 7 非常同意 Strongly agree</div></div>
-
-  <div class="q"><span class="id">F1.</span> <span class="zh">安全检查（FMS）：您此刻感到的恶心、头晕或眼疲劳程度是多少？（若 ≥ 4 或较基线 B6 上升 ≥ 3，研究人员将立即暂停实验）</span><br><span class="en">Safety check (FMS): Rate any nausea, dizziness, or eye strain you feel right now. (Session pauses if ≥ 4 or +3 above baseline B6.)</span>
-    <div class="scale">0 无不适 None —— ____ / 10 —— 严重不适 Severe</div></div>
 </section>
 
 <section class="form">
-  <h1>问卷 3：单模式块系统评价<br><span class="en">Form 3: Post-Block System Evaluation</span></h1>
-  <p class="subtitle">每个交互模式块完成后填写一次（仅语音块后 1 次 + 语音+凝视块后 1 次 = 共 2 次）/ Complete twice: once after the Voice-Only block (4 scenes) and once after the Voice+Gaze block (4 scenes)</p>
+  <h1>问卷 3：最终系统评价<br><span class="en">Form 3: Final System Evaluation</span></h1>
+  <p class="subtitle">完成所有场景后填写一次 / Complete once after all scenes</p>
 
   <div class="instruction">
-    <p class="zh">您已完成本交互模式块的四个场景。请针对您刚刚体验的交互模式（仅语音 <em>或</em> 语音+凝视，在您所属的 2D 或 3D VR 环境中）评价整体使用体验。</p>
-    <p class="en">You have completed the four scenes in this block. Please evaluate your overall experience with the interaction mode you just completed (Voice Only <em>or</em> Voice + Gaze) inside your assigned 2D or 3D VR environment.</p>
+    <p class="zh">您已完成四个场景。请针对您在实验中使用的 2D 或 3D VR 系统，评价其整体使用体验。</p>
+    <p class="en">You have completed all four scenes. Please evaluate your overall experience with the 2D or 3D VR system you used in the study.</p>
   </div>
 
-  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span>　块次 Block：☐ 1　☐ 2</p>
-  <p class="meta">实验环境 Environment：☐ 2D Desktop　☐ 3D VR　｜　交互模式 Interaction Mode：☐ Voice Only (仅语音 / Gaze: OFF)　☐ Voice + Gaze (语音+凝视 / Gaze: ON)</p>
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
+  <p class="meta">本问卷评价的条件 Condition being rated：☐ 2D　☐ 3D VR</p>
 
   <h2>一、系统可用性量表 — SUS <span class="en">/ System Usability Scale</span></h2>
   <p class="note"><span class="zh">请根据您的第一反应作答：1 = 非常不同意，2 = 不同意，3 = 既不同意也不反对，4 = 同意，5 = 非常同意。</span><br><span class="en">Please respond with your first impression: 1 = strongly disagree, 2 = disagree, 3 = neutral, 4 = agree, 5 = strongly agree.</span></p>
@@ -185,56 +155,24 @@
     <div class="writein"></div><div class="writein"></div></div>
 </section>
 
-<section class="form form-four">
-  <h1>问卷 4：两种模式对比与结束访谈<br><span class="en">Form 4: Pairwise Comparison &amp; Exit Interview</span></h1>
-  <p class="subtitle">完成两个交互模式块后填写与访谈一次 / Complete once after both blocks</p>
+<section class="form">
+  <h1>问卷 4：简短访谈<br><span class="en">Form 4: Short Interview</span></h1>
+  <p class="subtitle">研究人员提问一次 / Researcher-led, once</p>
 
   <div class="instruction">
-    <p class="zh">您已完成<strong>仅语音（Voice Only）</strong>与<strong>语音+凝视（Voice + Gaze）</strong>两个模式块。请先完成直接对比选择，然后研究人员会依次提出简短访谈问题。</p>
-    <p class="en">You have completed both the <strong>Voice Only</strong> and <strong>Voice + Gaze</strong> blocks. First complete the direct comparison below, then the researcher will ask the short interview questions.</p>
+    <p class="zh">研究人员会依次提出以下问题。请结合您在四个场景中的经历，尽量具体地描述您的想法和做法。</p>
+    <p class="en">The researcher will ask the following questions. Please draw on your experience across the four scenes and describe your thoughts and actions as specifically as possible.</p>
   </div>
 
-  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span>　实验环境 Environment：☐ 2D Desktop　☐ 3D VR</p>
+  <p class="meta">参与者编号 Participant ID：<span class="blank" style="min-width:28mm"></span></p>
 
-  <h2>一、仅语音 vs. 语音+凝视直接对比 <span class="en">/ Direct Mode Comparison</span></h2>
-  <table class="pairwise-table">
-    <thead>
-      <tr>
-        <th style="width:52%">对比问题 / Comparison Question</th>
-        <th style="width:48%">请选择一项 / Select One</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><strong>P1.</strong> 哪种模式在选中目标物体或部件时更准确？<br><span class="en">Which mode felt more accurate for picking the right object/part?</span></td>
-        <td class="choice">☐ Voice Only 仅语音<br>☐ Voice + Gaze 语音+凝视<br>☐ No Difference 无明显差别</td>
-      </tr>
-      <tr>
-        <td><strong>P2.</strong> 哪种模式感觉更快、更省力？<br><span class="en">Which mode felt faster / less effortful?</span></td>
-        <td class="choice">☐ Voice Only 仅语音<br>☐ Voice + Gaze 语音+凝视<br>☐ No Difference 无明显差别</td>
-      </tr>
-      <tr>
-        <td><strong>P3.</strong> 哪种模式在出错后更容易恢复和修正？<br><span class="en">Which mode felt easier to recover from errors?</span></td>
-        <td class="choice">☐ Voice Only 仅语音<br>☐ Voice + Gaze 语音+凝视<br>☐ No Difference 无明显差别</td>
-      </tr>
-      <tr>
-        <td><strong>P4.</strong> 整体而言，您更偏好哪种模式来进行 3D 场景编辑？<br><span class="en">Which mode do you prefer overall for 3D scene editing?</span></td>
-        <td class="choice">☐ Voice Only 仅语音<br>☐ Voice + Gaze 语音+凝视<br>☐ No Difference 无明显差别</td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="q"><span class="id">I1.</span> <span class="zh">有没有哪个时刻您最不确定接下来该做什么？您当时采取了什么做法？</span><br><span class="en">Was there a moment when you were most unsure what to do next? What did you do?</span><div class="writein"></div><div class="writein"></div></div>
 
-  <h2>二、简短访谈 <span class="en">/ Short Interview</span></h2>
+  <div class="q"><span class="id">I2.</span> <span class="zh">您如何判断系统是否在聆听、正在处理、已经完成或出现错误？哪些地方不够清楚？</span><br><span class="en">How could you tell whether the system was listening, processing, finished, or had failed? What was unclear?</span><div class="writein"></div><div class="writein"></div></div>
 
-  <div class="q"><span class="id">I1.</span> <span class="zh">对比仅语音与语音+凝视，凝视在哪些时刻帮助最大？有没有觉得凝视干扰、不准或多余的时刻？</span><br><span class="en">Comparing Voice Only vs. Voice + Gaze, where did gaze help the most—and were there any moments where gaze felt distracting, inaccurate, or unnecessary?</span><div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I3.</span> <span class="zh">哪些场景或任务对您来说更容易或更困难？是什么造成了这些差异？</span><br><span class="en">Which scenes or tasks felt easier or harder? What caused those differences?</span><div class="writein"></div><div class="writein"></div></div>
 
-  <div class="q"><span class="id">I2.</span> <span class="zh">有没有哪个时刻您最不确定接下来该做什么？您当时采取了什么做法？</span><br><span class="en">Was there a moment when you were most unsure what to do next? What did you do?</span><div class="writein"></div><div class="writein"></div></div>
-
-  <div class="q"><span class="id">I3.</span> <span class="zh">您如何判断系统是否在聆听、正在处理、已经完成或出现错误？哪些地方不够清楚？</span><br><span class="en">How could you tell whether the system was listening, processing, finished, or had failed? What was unclear?</span><div class="writein"></div><div class="writein"></div></div>
-
-  <div class="q"><span class="id">I4.</span> <span class="zh">哪些场景或任务对您来说更容易或更困难？是什么造成了这些差异？</span><br><span class="en">Which scenes or tasks felt easier or harder in your environment (2D Desktop or 3D VR)? What caused those differences?</span><div class="writein"></div><div class="writein"></div></div>
-
-  <div class="q"><span class="id">I5.</span> <span class="zh">当系统没有执行您想要的操作时，您如何尝试修正？哪种做法有效或无效？</span><br><span class="en">When the system did not do what you intended, how did you try to repair it? What worked or did not work?</span><div class="writein"></div><div class="writein"></div></div>
+  <div class="q"><span class="id">I4.</span> <span class="zh">当系统没有执行您想要的操作时，您如何尝试修正？哪种做法有效或无效？</span><br><span class="en">When the system did not do what you intended, how did you try to repair it? What worked or did not work?</span><div class="writein"></div><div class="writein"></div></div>
 </section>
 
 <section class="form notes">
@@ -242,15 +180,14 @@
   <p class="subtitle">不放入参与者问卷 / Not for participants</p>
 
   <div class="source-note">
-    <span class="zh"><strong>2 × 2 × 4 混合实验设计：</strong>被试间变量为实验环境（<strong>2D Unity Desktop</strong> 桌面端 [Voice+Gaze 默认使用中心 Z 轴准星凝视] vs. <strong>3D Unity VR</strong> 头显端，各 <em>n</em> = 12，共 <em>N</em> = 24）；被试内变量为交互模式（<strong>Voice Only 仅语音 [Gaze: OFF]</strong> 与 <strong>Voice + Gaze 语音+凝视 [Gaze: ON]</strong>）及 4 个独立场景任务（T1–T4）。每位参与者完成 2 × 4 = 8 个计分试次（共 192 个试次）。两块之间安排 3–5 分钟休息，并在每个块及每位参与者之间从 <code>Assets/Scenes/Pristine/</code> 重置场景（可使用 Study Bench 的 <strong>Reset all scenes</strong> / <strong>Reset W0–T4</strong> 按钮）。</span><br>
-    <span class="en"><strong>2 × 2 × 4 Mixed Design:</strong> Between-subjects environment is <strong>2D Unity Desktop</strong> (defaulting to Center Z-axis head gaze during Voice+Gaze) vs. <strong>3D Unity VR</strong> (<em>n</em> = 12 each, <em>N</em> = 24). Within-subjects factors are interaction mode (<strong>Voice Only [Gaze: OFF]</strong> vs. <strong>Voice + Gaze [Gaze: ON]</strong>) and 4 standalone task scenes (T1–T4), yielding 2 × 4 = 8 scored trials per participant (192 total). Include a 3–5 min rest break between blocks, and reset scenes from <code>Assets/Scenes/Pristine/</code> between blocks and participants using the Study Bench <strong>Reset all scenes</strong> / <strong>Reset W0–T4</strong> buttons.</span>
+    <span class="zh">本版本按“四个独立场景、每个场景一个任务”设计。2D/3D VR 条件采用被试间设计：每位参与者只体验一种条件，并完成全部四个任务。任务名称沿用上一版；新项目细节仍需与最新 GitHub 材料核对。</span><br>
+    <span class="en">This version assumes four separate scenes with one task per scene. Condition is between-subject: each participant experiences only 2D or 3D VR and completes all four tasks. Task labels are retained from the previous version. Updated project details should be checked against the latest GitHub materials.</span>
   </div>
 
   <h2>施测方式 / Administration</h2>
   <ul>
-    <li><strong>块顺序与拉丁方：</strong>默认先运行 <strong>Voice Only (Gaze: OFF)</strong> 块（热身 W0 + T1–T4），休息后运行 <strong>Voice + Gaze (Gaze: ON)</strong> 块（凝视热身 W0 + 旋转后的拉丁方顺序 T1–T4）；正式发表建议在每组内平衡 AB/BA 块顺序。在 Study Bench 中建议以 <code>&lt;PID&gt;_voice</code> 与 <code>&lt;PID&gt;_gaze</code> 分别记录两个块。<br><span class="en">Run <strong>Voice Only (Gaze: OFF)</strong> (W0 + T1–T4), take a 3–5 min break, then run <strong>Voice + Gaze (Gaze: ON)</strong> (gaze W0 + rotated Latin-Square T1–T4). For publication, counterbalance AB/BA block order within each group. Log the two blocks as <code>&lt;PID&gt;_voice</code> and <code>&lt;PID&gt;_gaze</code> in the Study Bench.</span></li>
-    <li><strong>问卷施测时间：</strong>问卷 1（B1–B6）在开始前填写一次。问卷 2（T1–T6、A1–A2、F1）在两个交互模式块的每个场景结束后立即填写（共 8 次；3D VR 每次摘下头显填写）。问卷 3（SUS、C1–C2、E1）在每个交互模式块完成后各填写一次（共 2 次：仅语音 1 次 + 语音+凝视 1 次）。问卷 4（P1–P4 + 访谈 I1–I5）在两个块全部完成后完成一次。<br><span class="en">Form 1 (B1–B6) is completed once before starting. Form 2 (T1–T6, A1–A2, F1) is completed immediately after every scene in both blocks (8× total; remove HMD each time in 3D VR). Form 3 (SUS, C1–C2, E1) is completed twice—once after the Voice-Only block and once after the Voice+Gaze block. Form 4 (P1–P4 + interview I1–I5) is completed once after both blocks.</span></li>
-    <li>问卷星中可将 T1–T6 设置为 0–100 的滑块或限值数字输入，F1/B6 为 0–10 整数评分。A1、A2、C1、C2 与 F1 为单独分析的题目，不与标准量表合成为总分。若 F1 ≥ 4 或较 B6 上升 ≥ 3，立即暂停实验。<br><span class="en">In Wenjuanxing, use 0–100 sliders or constrained numeric inputs for T1–T6 and 0–10 integers for B6/F1. Analyze A1, A2, C1, C2, and F1 separately; do not add them to standardized scale totals. Pause immediately if F1 ≥ 4 or rises ≥ 3 above B6.</span></li>
+    <li>问卷 1 在开始前填写一次。问卷 2 在每个场景结束后立即填写。问卷 3 在参与者完成全部四个场景后填写一次。问卷 4 在全部实验结束后由研究人员提问。<br><span class="en">Form 1 is completed once before starting. Form 2 is completed immediately after every scene. Form 3 is completed once after the participant finishes all four scenes. Form 4 is researcher-led after the study.</span></li>
+    <li>问卷星中可将 T1–T6 设置为 0–100 的滑块或限值数字输入。A1、A2、C1 和 C2 为单独分析的研究自定义题目，不与标准量表合成为总分。<br><span class="en">In Wenjuanxing, use 0–100 sliders or constrained numeric inputs for T1–T6. Analyze A1, A2, C1, and C2 as individual study-specific items; do not add them to the standardized scale scores.</span></li>
   </ul>
 
   <h2>计分 / Scoring</h2>
