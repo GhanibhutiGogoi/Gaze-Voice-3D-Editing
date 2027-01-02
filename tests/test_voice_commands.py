@@ -30,6 +30,9 @@ class MetaCommandTest(unittest.TestCase):
             "Stop right there.": "stop", "Hold on, stop it.": "stop", "Wait!": "stop", "Hold on.": "stop",
             "Stop stop stop": "stop", "Okay cancel that please": "stop", "Hey Blender, stop.": "stop",
             "No, undo that.": "undo", "Undo, undo.": "undo", "Oh no, undo it.": "undo", "Undo that now.": "undo",
+            "Can you please undo your changes is wrong.": "undo",
+            "Undo your changes, it's wrong.": "undo",
+            "Could you revert your changes please?": "undo",
             "Wait, redo that.": "redo",
         }
         for spoken, kind in cases.items():
@@ -39,6 +42,16 @@ class MetaCommandTest(unittest.TestCase):
         for spoken in ("undo the bevel on the left leg", "stop the animation at frame ten", "make it bigger", "",
                        "no wait make it blue", "don't stop", "wait for it", "no", "stop the playback now"):
             self.assertIsNone(meta_command(spoken), spoken)
+
+    def test_vr_undo_and_navigation_are_distinct(self):
+        for text in ("Do your changes, it's wrong.", "Do your changes, please, It’s wrong.",
+                     "Can you please undo your changes as well?"):
+            self.assertEqual(meta_command(text, vr=True), "undo", text)
+        for text in ("Do your changes.", "It's wrong", "No, don't undo that", "go back",
+                     "Please go back there", "Do your changes, it's wrong and make it red"):
+            self.assertIsNone(meta_command(text, vr=True), text)
+        self.assertIsNone(meta_command("Do your changes, it's wrong."))
+        self.assertEqual(meta_command("go back"), "undo")
 
 
 class ChoiceNumberTest(unittest.TestCase):

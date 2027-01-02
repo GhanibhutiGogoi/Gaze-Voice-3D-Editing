@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +15,7 @@ from gazevoice import platforms
 from gazevoice.screen_recorder import (
     CompressionConfig,
     ScreenRecorder,
+    _WindowsWindowCapturer,
     _graceful_stop_process,
     build_capture_argv,
     build_compress_argv,
@@ -126,6 +128,7 @@ class ScreenRecorderArgvTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = recorder.start(Path(tmp), "P01_T1_1")
         self.assertEqual(res["status"], "error")
+        self.assertIsNone(recorder.started_at)
         self.assertIn("ffmpeg", res["error"].lower())
 
     def test_windows_capture_argv_supports_unity_region_and_macos_crop(self):
@@ -148,6 +151,10 @@ class ScreenRecorderArgvTest(unittest.TestCase):
 
     def test_windows_recorder_uses_unity_region_and_falls_back_to_desktop_on_immediate_exit(self):
         spawned = []
+        now = [1000.0]
+
+        def advance(seconds):
+            now[0] += seconds
 
         class FakeProc:
             def __init__(self, fail_now):
@@ -158,6 +165,8 @@ class ScreenRecorderArgvTest(unittest.TestCase):
                 self.stderr.read.return_value = b"bad region" if fail_now else b""
 
             def poll(self):
+                if self._fail:
+                    now[0] += 2.0  # time spent on the failed region capture
                 return 1 if self._fail else None
 
             def wait(self, timeout=None):
@@ -173,16 +182,29 @@ class ScreenRecorderArgvTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(platforms, "is_windows", return_value=True), \
-             mock.patch.object(platforms, "spawn", side_effect=fake_spawn):
-            res = recorder.start(Path(tmp), "P01_T1_1")
+             mock.patch.object(platforms, "spawn", side_effect=fake_spawn), \
+             mock.patch("gazevoice.screen_recorder.time") as fake_time:
+            fake_time.monotonic.side_effect = lambda: now[0]
+            fake_time.sleep.side_effect = advance
+            res = recorder.start(Path(tmp), "P01_T1_1", clock=lambda: now[0])
             self.assertEqual(res["status"], "recording")
+            self.assertEqual(recorder.started_at, 1002.0)
+            self.assertEqual(datetime.fromisoformat(res["unity_screen_recording_start_ts"]).timestamp(), 1002.0)
+            self.assertGreater(now[0], recorder.started_at)
             self.assertEqual(len(spawned), 2)
             self.assertIn("-offset_x", spawned[0])
             self.assertIn("-video_size", spawned[0])
             self.assertNotIn("-offset_x", spawned[1])
             self.assertNotIn("-video_size", spawned[1])
             self.assertEqual(spawned[1][spawned[1].index("-i") + 1], "desktop")
-            recorder.shutdown()
+            recorder.stop(compress=False, clock=lambda: now[0])
+            self.assertIsNone(recorder.started_at)
+
+    def test_window_capture_timeout_is_not_a_successful_start(self):
+        cap = _WindowsWindowCapturer(123, 720, 480, 30, mock.Mock())
+        with mock.patch("gazevoice.screen_recorder.threading.Thread"):
+            self.assertFalse(cap.start(wait_seconds=0))
+        self.assertIn("first Unity window frame", cap.error)
 
     def test_build_window_pipe_argv_with_and_without_audio(self):
         cfg = CompressionConfig(audio="none")
@@ -223,6 +245,14 @@ class ScreenRecorderArgvTest(unittest.TestCase):
 
     def test_windows_recorder_prefers_hwnd_pipe_capturer(self):
         spawned = []
+        now = [2000.0]
+
+        def advance(seconds):
+            now[0] += seconds
+
+        def first_frame():
+            advance(1.0)
+            return True
 
         class FakeProc:
             def __init__(self):
@@ -242,7 +272,8 @@ class ScreenRecorderArgvTest(unittest.TestCase):
             return FakeProc()
 
         fake_cap = mock.Mock()
-        fake_cap.start.return_value = True
+        fake_cap.start.side_effect = first_frame
+        fake_cap.stop.side_effect = lambda timeout: advance(3.0)
         fake_cap.error = ""
 
         recorder = ScreenRecorder(
@@ -252,16 +283,26 @@ class ScreenRecorderArgvTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.object(platforms, "is_windows", return_value=True), \
              mock.patch.object(platforms, "spawn", side_effect=fake_spawn), \
+             mock.patch("gazevoice.screen_recorder.time") as fake_time, \
              mock.patch("gazevoice.screen_recorder._WindowsWindowCapturer", return_value=fake_cap) as cap_cls:
-            res = recorder.start(Path(tmp), "P01_T1_1")
+            fake_time.monotonic.side_effect = lambda: now[0]
+            fake_time.sleep.side_effect = advance
+            res = recorder.start(Path(tmp), "P01_T1_1", clock=lambda: now[0])
             self.assertEqual(res["status"], "recording")
+            self.assertEqual(recorder.started_at, 2001.0)
+            self.assertGreater(now[0], recorder.started_at)
             self.assertEqual(len(spawned), 1)
             self.assertEqual(spawned[0][spawned[0].index("-f") + 1], "rawvideo")
             self.assertEqual(spawned[0][spawned[0].index("-i") + 1], "pipe:0")
             self.assertEqual(spawned[0][spawned[0].index("-video_size") + 1], "1196x720")
             cap_cls.assert_called_once()
-            recorder.shutdown()
+            now[0] = 2011.0
+            stopped = recorder.stop(compress=False, clock=lambda: now[0])
             fake_cap.stop.assert_called_once()
+            self.assertEqual(now[0], 2014.0)
+            self.assertEqual(stopped["unity_screen_recording_duration_s"], 10.0)
+            self.assertEqual(datetime.fromisoformat(stopped["unity_screen_recording_end_ts"]).timestamp(), 2011.0)
+            self.assertIsNone(recorder.started_at)
 
 
 @unittest.skipUnless(FFMPEG and FFPROBE, "ffmpeg/ffprobe not installed")

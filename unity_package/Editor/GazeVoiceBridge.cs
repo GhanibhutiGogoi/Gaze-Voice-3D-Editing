@@ -490,7 +490,13 @@ internal static class GazeVoiceBridge
         switch (request.cmd)
         {
             case "ping":
+                var currentScene = SceneManager.GetActiveScene();
+                var playing = EditorApplication.isPlaying;
                 return new { ok = true, bridge = Version, unity = Application.unityVersion, key = TalkKey(),
+                    scene = currentScene.path, scene_loaded = currentScene.isLoaded, playing,
+                    transitioning = EditorApplication.isPlayingOrWillChangePlaymode != playing,
+                    paused = playing && EditorApplication.isPaused,
+                    rendered = !playing || UnityEngine.Time.renderedFrameCount > 0,
                     compiling = IsCompiling(), gaze = true, vr = VrRequest != null };
             case "selection":
                 var selected = Selection.gameObjects.Where(go => go != null).Select(go => go.name).ToArray();

@@ -76,6 +76,8 @@ Unity VR
 - Use `walk_to` for movement commands instead of editing the player rig ("XR Origin (XR Rig)" and its children) directly, and never put new things inside it.
 - A pointing word on a part means that part: "make this red" while looking at a sofa's cushion recolors only that cushion, with a material of its own, and leaves the rest of the sofa as it was. Use the whole object (its instance ID is on the target's line) only when the command names it, like "move this sofa" or "the whole thing". When the material looked at is one submesh of a mesh with several, change only that slot of sharedMaterials, again with a material of its own.
 
+- For a hit on a generic mesh such as "default", use its named parent for object transforms and the renderer for material edits. Verify the hierarchy before editing. Never promote a hit to a scene container such as Rooms, a task group or the XR rig. If the intended object is still ambiguous, leave the scene unchanged and ask which object they meant.
+
 Movement & Navigation
 - Always use the `walk_to` tool (never `execute_csharp`) when the person asks to walk, move, go closer, step back, turn, or navigate to a spot, object, or room.
 - When `Focus (gaze)` reports a 3D point `(x, y, z)` for "here"/"there"/"那里"/"那边" (on a placement-point line or under a floor/surface target), call `walk_to` with `position: [x, y, z]`. If the gaze target is a non-floor object or wall, pass `position` (or `target`) so `walk_to` stops comfortably in front of it.

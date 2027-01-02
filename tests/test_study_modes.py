@@ -22,6 +22,7 @@ from gazevoice.components.base import Component, Health
 from gazevoice.events import EventBus
 from gazevoice.paths import AppPaths, default_paths
 from gazevoice.server.app import ControlCenter, make_server
+from gazevoice.server.study_unity import StudyNotReady, StudyUnity
 from gazevoice.settings import Settings, load_settings, save_settings
 from gazevoice.study import (
     CSV_COLUMNS,
@@ -143,9 +144,8 @@ class StudyTrackerTest(unittest.TestCase):
             bus.publish("voice.command", {"id": "c5", "stage": "done", "kind": "command"})
             tracker.task_action("complete", "voice_gaze:T3")
 
-            # Reset clears a trial cleanly.
-            tracker.task_action("start", "W0")
-            tracker.task_action("reset", "W0")
+            with self.assertRaisesRegex(ValueError, "practice only"):
+                tracker.task_action("start", "W0")
 
             ended = tracker.end_session()
             s = ended["session"]
@@ -171,7 +171,8 @@ class StudyTrackerTest(unittest.TestCase):
 
             self.assertEqual(vo_t1["status"], "failed")
             self.assertEqual(vo_t1["elapsed_s"], 15.0)
-            self.assertEqual(s["trials"]["W0"]["status"], "pending")
+            self.assertNotIn("W0", s["trials"])
+            self.assertNotIn("W0", s["trial_order"])
             self.assertEqual(s["summary"]["scored_total"], 8)
             self.assertEqual(s["summary"]["completed"], 3)
             self.assertEqual(s["summary"]["passed"], 2)
@@ -283,7 +284,7 @@ class StudyTrackerTest(unittest.TestCase):
             self.assertEqual(s["condition"], "3d_voice_gaze")
             self.assertEqual(s["modality_plan"], "voice_gaze")
             self.assertEqual(s["modality_blocks"], ["voice_gaze"])
-            self.assertEqual(s["room_sequence"], "W0_WarmUp->T2_Sofa->T3_Chairs->T4_Desk->T1_Vases")
+            self.assertEqual(s["room_sequence"], "T2_Sofa->T3_Chairs->T4_Desk->T1_Vases")
             self.assertEqual(s["experimenter_id"], "Ghan")
             self.assertEqual(s["observer_id"], "Siqi")
             self.assertEqual(s["device_3d"], "Meta Quest Pro (Link)")
@@ -475,8 +476,93 @@ class _FakeVoice:
         }
 
 
+class _StudyBridge:
+    """In-memory Unity for HTTP tests. Never address a researcher's open editor."""
+    def __init__(self):
+        self.scene = "Assets/Scenes/Study_T1_Vases.unity"
+        self.playing = False
+        self.connected = True
+        self.moves = []
+        self.probes = []
+        self.opens = []
+
+    def __call__(self, req, port=None, timeout=None):
+        cmd = req["cmd"]
+        if cmd in ("ping", "vr_status"):
+            self.probes.append(cmd)
+            return {"ok": True, "vr": True, "xr": True, "loaders": ["OpenXR"],
+                    "playing": self.playing, "active": self.playing and self.connected,
+                    "scene": self.scene, "scene_loaded": True, "rendered": True}
+        self.moves.append(cmd)
+        if cmd in ("vr_play", "vr_stop"):
+            self.playing = cmd == "vr_play"
+            return {"ok": True}
+        if cmd == "open_scene":
+            assert not self.playing
+            self.opens.append(req)
+            self.scene = req["scene"]
+            return {"ok": True, "scene": self.scene, "queued": False, "reset_applied": req["reset"]}
+        raise AssertionError(cmd)
+
+
+class StudyReadinessTest(unittest.TestCase):
+    def test_queued_scene_and_domain_reload_must_finish_before_play(self):
+        scene = "Assets/Scenes/Study_T4_Desk.unity"
+        bridge = _StudyBridge()
+        bridge.playing = True
+        pending = []
+
+        def request(req, **kw):
+            if req["cmd"] == "ping" and pending:
+                step = pending.pop(0)
+                if step == "reload":
+                    raise ConnectionResetError()
+                if step == "compile":
+                    return {"ok": True, "compiling": True}
+                if step == "old":
+                    return bridge(req)
+                if step == "loaded":
+                    bridge.scene = scene
+                if step == "no_frame":
+                    return {**bridge(req), "rendered": False}
+            if req["cmd"] == "open_scene":
+                self.assertFalse(bridge.playing)
+                pending.extend(["reload", "compile", "old", "loaded"])
+                return {"ok": True, "scene": scene, "queued": True}
+            if req["cmd"] == "vr_play":
+                self.assertEqual(bridge.scene, scene)
+                pending.extend(["reload", "no_frame"])
+            return bridge(req)
+
+        with mock.patch("gazevoice.server.study_unity.time.sleep") as sleep:
+            reply = StudyUnity(request, vr=True).prepare(scene)
+        self.assertEqual(sleep.call_count, 5)
+        self.assertFalse(reply["queued"])
+        self.assertTrue(reply["active"])
+        self.assertEqual(bridge.moves, ["vr_stop", "vr_play"])
+
+    def test_wrong_scene_or_unconfirmed_reset_cannot_be_recorded(self):
+        bridge = _StudyBridge()
+        unity = StudyUnity(bridge, vr=True, timeout=0)
+        bridge.playing = True
+        with self.assertRaisesRegex(StudyNotReady, "load"):
+            unity.verify("Assets/Scenes/Study_T4_Desk.unity", lambda: True)
+        bridge.playing = False
+        def no_backup(req, **kw):
+            if req["cmd"] == "open_scene":
+                return {"ok": True, "scene": bridge.scene, "reset_applied": False}
+            return bridge(req)
+        with self.assertRaisesRegex(StudyNotReady, "pristine"):
+            StudyUnity(no_backup, vr=True, timeout=0).prepare(bridge.scene, reset=True)
+
+
 class StudyHttpApiTest(unittest.TestCase):
     def _serve(self, ctx, app_mode: str, persisted: Settings, *, voice_factory=None, units=None):
+        self.bridge = _StudyBridge()
+        self.enterContext(mock.patch("gazevoice.server.app.bridge_request", side_effect=self.bridge))
+        self.enterContext(mock.patch("gazevoice.server.app.port_open", return_value=True))
+        self.enterContext(mock.patch("gazevoice.blender_socket.port_open", return_value=True))
+        self.enterContext(mock.patch("gazevoice.server.app.ScreenRecorder"))
         effective = apply_mode_settings(persisted, app_mode)
         ctx.settings = effective
         if units is None:
@@ -509,6 +595,177 @@ class StudyHttpApiTest(unittest.TestCase):
         raw = resp.read().decode("utf-8")
         conn.close()
         return resp.status, raw, dict(resp.getheaders())
+
+    def _dashboard(self, mode="test_3d"):
+        t = TempCtx()
+        self.addCleanup(t.cleanup)
+        center, server, thread, port = self._serve(t.ctx, mode, Settings())
+        self.addCleanup(center.shutdown)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def post(route, **body):
+            status, raw, _ = self._req(port, "POST", f"/api/study/{route}", body)
+            return status, json.loads(raw)
+
+        return center, post
+
+    def test_practice_needs_no_participant_and_cannot_create_trial_or_recording(self):
+        center, post = self._dashboard()
+        center.study._recorder.start.return_value = {"status": "recording"}
+        status, data = post("scene", task_id="W0", trial_key="W0")
+        self.assertEqual(status, 200, data)
+        self.assertTrue(center.practice)
+        self.assertTrue(data["active"])
+        self.assertTrue(self.bridge.scene.endswith("GazeVoice VR.unity"))
+        self.assertIsNone(center.study.snapshot()["session"])
+        self.assertFalse(any(center.study.studies_dir.glob("*")))
+        status, data = post("session", participant_id="SIM", record_screen=True, record_audio=True)
+        self.assertEqual(status, 200, data)
+        self.assertFalse(center.practice)
+        session = data["session"]
+        self.assertNotIn("W0", Path(session["json_path"]).read_text(encoding="utf-8"))
+        self.assertNotIn("W0", center.study.export_csv())
+        self.assertNotIn("W0", center.study.export_goals_csv())
+        before = Path(session["json_path"]).read_bytes()
+        self.assertEqual(post("scene", task_id="W0")[0], 200)
+        self.assertTrue(center.practice)
+        for route in ("task", "recording"):
+            self.assertEqual(post(route, action="start", trial_key="W0")[0], 400)
+        center.study._recorder.start.assert_not_called()
+        self.assertEqual(before, Path(session["json_path"]).read_bytes())
+        self.assertEqual(post("scene", task_id="T1", trial_key="voice_only:T1")[0], 200)
+        self.assertFalse(center.practice)
+        self.assertEqual(post("task", action="start", trial_key="voice_only:T1")[0], 200)
+        center.study._recorder.start.assert_called_once()
+
+    def test_practice_works_without_configured_llm(self):
+        t = TempCtx()
+        self.addCleanup(t.cleanup)
+        center, server, thread, port = self._serve(t.ctx, "test_3d", Settings(), units=[
+            _ReadyUnit(t.ctx, name) for name in ("microphone", "speech", "unity_vr")
+        ])
+        self.addCleanup(center.shutdown)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        code, body, _ = self._req(port, "POST", "/api/study/scene", {"task_id": "W0"})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(json.loads(body)["voice_auto"]["status"], "starting")
+        self.assertIsNone(center.study.snapshot()["session"])
+
+    def test_scene_selection_then_start_with_no_reloads_or_extra_time(self):
+        center, post = self._dashboard()
+        now = [1000.0]
+        center.study.clock = lambda: now[0]
+        rec = center.study._recorder
+        rec.start.return_value = {"status": "recording"}
+        rec.stop.return_value = {"status": "compressing"}
+        status, data = post("session", participant_id="SIM", record_screen=True,
+                            initial_trial_key="voice_gaze:T3")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["session"]["gaze_mode"], "on")
+        self.assertTrue(data["scene_auto"]["active"])
+        self.assertTrue(self.bridge.scene.endswith("Study_T3_Chairs.unity"))
+        status, _ = post("scene", task_id="T4", trial_key="voice_only:T4")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.bridge.moves[-3:], ["vr_stop", "open_scene", "vr_play"])
+        self.assertTrue(self.bridge.scene.endswith("Study_T4_Desk.unity"))
+        self.assertIsNone(center.study.snapshot()["session"]["active_task_id"])
+        rec.start.assert_not_called()
+        self.bridge.moves.clear()
+        now[0] += 90
+        rec.started_at = now[0] + 0.5
+        status, data = post("task", action="start", trial_key="voice_only:T4")
+        self.assertEqual(status, 200, data)
+        trial = data["session"]["trials"]["voice_only:T4"]
+        self.assertEqual(trial["started_at"], 1090.5)
+        self.assertFalse(trial["gaze_enabled"])
+        self.assertEqual(self.bridge.moves, [])
+        # The earlier utterance's last update arrived during this trial.
+        center.study.record_voice_command({"id": "old", "created": 1001.0, "kind": "command", "stage": "done"})
+        now[0] = 1094.0
+        self.assertEqual(post("task", action="start", trial_key="voice_only:T4")[0], 400)
+        self.assertEqual(post("scene", task_id="T1")[0], 400)
+        self.assertEqual(post("recording", action="start", trial_key="voice_only:T1")[0], 400)
+        self.assertEqual(self.bridge.moves, [])
+        rec.start.assert_called_once()
+        status, data = post("task", action="complete", trial_key="voice_only:T4")
+        trial = data["session"]["trials"]["voice_only:T4"]
+        self.assertEqual(trial["elapsed_s"], 3.5)
+        self.assertEqual(trial["command_count"], 0)
+        callback = rec.stop.call_args.kwargs["on_compressed"]
+        self.assertEqual(post("task", action="reset", trial_key="voice_only:T4")[0], 200)
+        callback({"status": "done"})
+        self.assertEqual(center.study.snapshot()["session"]["trials"]["voice_only:T4"]["recording"]["status"], "idle")
+
+    def test_loading_scene_and_voice_do_not_count_as_participant_time(self):
+        center, post = self._dashboard()
+        status, data = post("session", participant_id="SIM", record_screen=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(center.jobs.wait(data["voice_auto"]["job_id"], timeout=2).state, "succeeded")
+        voice = center.voice
+        rec = center.study._recorder
+        rec.start.return_value = {"status": "recording"}
+        now = [100.0]
+        center.study.clock = lambda: now[0]
+        voice.state = "starting"
+        self.bridge.connected = False
+        self.bridge.moves.clear()
+
+        def tick(_):
+            rec.start.assert_not_called()
+            self.assertIsNone(center.study.snapshot()["session"]["active_task_id"])
+            now[0] += 10
+            if now[0] == 110:
+                voice.state = "ready"
+            elif now[0] == 120:
+                self.bridge.connected = True
+                voice.state = "transcribing"
+            else:
+                voice.state = "ready"
+                rec.started_at = now[0]
+
+        with mock.patch("gazevoice.server.study_unity.time") as clock:
+            clock.monotonic.side_effect = lambda: now[0]
+            clock.sleep.side_effect = tick
+            status, data = post("task", action="start", trial_key="voice_only:T1")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.bridge.moves, [])
+        self.assertEqual(data["session"]["trials"]["voice_only:T1"]["started_at"], 130.0)
+        rec.start.assert_called_once()
+
+    def test_offline_headset_timeout_and_voice_failure_leave_trial_pending(self):
+        center, post = self._dashboard()
+        status, data = post("session", participant_id="SIM", record_screen=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(center.jobs.wait(data["voice_auto"]["job_id"], timeout=2).state, "succeeded")
+        with mock.patch("gazevoice.server.app.port_open", return_value=False):
+            self.assertEqual(post("task", action="start", trial_key="voice_only:T1")[0], 503)
+        self.bridge.connected = False
+        with mock.patch("gazevoice.server.app.StudyUnity", return_value=StudyUnity(self.bridge, vr=True, timeout=0)):
+            for route in ("task", "recording"):
+                status, error = post(route, action="start", trial_key="voice_only:T1")
+                self.assertEqual(status, 503)
+                self.assertIn("headset", error["error"])
+        self.bridge.connected = True
+        with mock.patch.object(center, "voice_snapshot", return_value={"state": "ready", "muted": True}):
+            self.assertEqual(post("task", action="start", trial_key="voice_only:T1")[0], 503)
+        with center.study_transition:
+            self.assertEqual(post("task", action="start", trial_key="voice_only:T1")[0], 409)
+        trial = center.study.snapshot()["session"]["trials"]["voice_only:T1"]
+        self.assertEqual(trial["status"], "pending")
+        self.assertIsNone(trial["started_at"])
+        self.assertEqual(trial["attempt_count"], 0)
+        center.study._recorder.start.assert_not_called()
+
+    def test_2d_room_switch_never_enters_vr_and_waits_for_scene(self):
+        center, post = self._dashboard("test_2d")
+        self.assertEqual(post("session", participant_id="SIM")[0], 200)
+        self.assertEqual(post("scene", task_id="T3", trial_key="voice_only:T3")[0], 200)
+        self.assertEqual(post("task", action="start", trial_key="voice_only:T3")[0], 200)
+        self.assertEqual(self.bridge.moves, ["open_scene"])
+        self.assertFalse(self.bridge.playing)
+        self.assertTrue(self.bridge.scene.endswith("Study_T3_Chairs.unity"))
 
     def test_test_2d_locks_host_and_gaze_without_overwriting_product_settings(self):
         t = TempCtx()
@@ -755,7 +1012,7 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertEqual(len(created), 1)
                 self.assertTrue(created[0].started_event.wait(timeout=3.0))
 
-                # Toggle gaze live back ON during the active session (syncs Warm-Up W0 row).
+                # Toggle gaze live back ON during the active session.
                 status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "on"})
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(raw)["gaze_mode"], "on")
@@ -777,8 +1034,7 @@ class StudyHttpApiTest(unittest.TestCase):
                 status, csv_text, _ = self._req(port, "GET", "/api/study/export.csv", write_hdr=False)
                 self.assertEqual(status, 200)
                 rows = list(csv.DictReader(io.StringIO(csv_text)))
-                self.assertEqual(rows[0]["task_id"], "W0")
-                self.assertEqual(rows[0]["gaze_mode"], "on")
+                self.assertNotIn("W0", [r["task_id"] for r in rows])
                 vo_t1 = next(r for r in rows if r["trial_key"] == "voice_only:T1")
                 vg_t1 = next(r for r in rows if r["trial_key"] == "voice_gaze:T1")
                 self.assertEqual(vo_t1["gaze_mode"], "off")
@@ -914,6 +1170,71 @@ class StudyHttpApiTest(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node isn't installed")
 class StudyDashboardTest(unittest.TestCase):
+    def test_warmup_screen_has_no_registration_scoring_or_recording_controls(self):
+        source = APP_JS.read_text(encoding="utf-8")
+        helpers = source[source.index("function renderWarmup("):source.index("// ---------- header ----------")]
+        program = """
+const assert = require("node:assert/strict");
+const S = {studySelectedBlock: "warmup", studyDraft:{order_index:0}, studySelectedTask:null};
+const screen = new Map();
+const panel = {replaceChildren:()=>screen.clear(), setAttribute:()=>{}, append:()=>{}};
+const $ = () => panel, preservingFocus = fn => fn(), syncStudyTimer = () => {};
+const isTesting = () => true, modeInfo = () => ({}), appMode = () => "test_3d";
+const voice = () => ({state:"off"}), voiceOn = () => false, jobRunning = () => false;
+const studyState = () => ({tasks:[{id:"W0",title:"Explore",goal:"Walk forward"}]});
+function h(tag, props, ...children) {
+  assert.ok(!["input","form","select"].includes(tag));
+  if (tag === "button") screen.set(props["data-focus-key"], props.onclick);
+  return {tag, props, children};
+}
+let selection;
+function selectStudyTask(...args){selection = args;}
+""" + helpers + """
+renderStudy();
+assert.deepEqual([...screen.keys()], ["study-practice", "study-continue"]);
+screen.get("study-practice")();
+assert.deepEqual(selection, ["warmup", "W0"]);
+"""
+        result = subprocess.run([NODE, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_select_room_uses_bridge_and_ignores_double_clicks(self):
+        source = APP_JS.read_text(encoding="utf-8")
+        helpers = source[source.index("function showStudyRoom("):source.index("async function resetStudyScene(")]
+        program = """
+const assert = require("node:assert/strict");
+const S = {studySelectedTask: "W0"};
+const appMode = () => "test_3d", studyState = () => ({session: {}});
+const renderVoice = () => {}, renderStudy = () => {};
+let pending, calls = 0;
+const send = (method, path, payload) => {
+  assert.equal(method, "POST");
+  assert.equal(path, "/api/study/scene");
+  calls++;
+  assert.equal(payload.task_id, calls === 1 ? "T3" : "T4");
+  assert.equal(payload.trial_key, "voice_gaze:" + payload.task_id);
+  return new Promise(resolve => { pending = resolve; });
+};
+""" + helpers + """
+(async () => {
+  const loading = selectStudyTask("voice_gaze", "voice_gaze:T3");
+  assert.equal(S.studySceneBusy, true);
+  await selectStudyTask("voice_gaze", "voice_gaze:T4");
+  assert.equal(calls, 1);
+  pending({ok:true, data:{scene:"T3", active:true}});
+  await loading;
+  assert.equal(S.studySelectedTask, "voice_gaze:T3");
+  assert.equal(S.studySceneBusy, false);
+  const failed = selectStudyTask("voice_gaze", "voice_gaze:T4");
+  pending({ok:false, data:{error:"offline"}});
+  await failed;
+  assert.equal(S.studyError, "offline");
+  assert.equal(S.studySelectedTask, "voice_gaze:T3");
+})().catch(e => { console.error(e); process.exitCode = 1; });
+"""
+        result = subprocess.run([NODE, "-e", program], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_index_html_has_study_bench_and_mode_badge_hidden_by_default(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
         self.assertIn('id="mode-badge" hidden', html)
@@ -980,7 +1301,8 @@ class SplitScenesTest(unittest.TestCase):
 
         t = TempCtx()
         try:
-            center = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, "unity")], app_mode="test_3d")
+            center = ControlCenter(t.ctx, [_ReadyUnit(t.ctx, cid) for cid in ("microphone", "speech", "claude", "unity_vr")],
+                                   app_mode="test_3d", voice_factory=lambda _: _FakeVoice(vr=True))
             server = make_server(center, "127.0.0.1", 0)
             port = server.server_address[1]
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -1010,10 +1332,8 @@ class SplitScenesTest(unittest.TestCase):
                     self.assertFalse(data["ok"])
 
                 # Bridge online forwards open_scene payload
-                calls = []
-                def fake_bridge(req, port=None, timeout=None):
-                    calls.append(req)
-                    return {"ok": True, "scene": req["scene"], "queued": False}
+                fake_bridge = _StudyBridge()
+                calls = fake_bridge.opens
 
                 with mock.patch.object(server_app, "port_open", return_value=True), \
                      mock.patch.object(server_app, "bridge_request", side_effect=fake_bridge):
@@ -1030,9 +1350,12 @@ class SplitScenesTest(unittest.TestCase):
                     # Start session -> start Block 1 voice_only:T3 (only_if_different=True, reset=False) -> reset -> Block 2 voice_gaze:T3 (auto reset=True!)
                     code, _ = post("/api/study/session", {"participant_id": "P10", "experience": "novice", "order_index": 0})
                     self.assertEqual(code, 200)
+                    self.assertEqual(calls[-1]["scene"], "Assets/Scenes/Study_T1_Vases.unity")
+                    self.assertTrue(fake_bridge.playing)
                     code, snap = post("/api/study/task", {"action": "start", "trial_key": "voice_only:T3"})
                     self.assertEqual(code, 200)
                     self.assertEqual(snap["session"]["trials"]["voice_only:T3"]["scene_path"], "Assets/Scenes/Study_T3_Chairs.unity")
+                    self.assertEqual(fake_bridge.moves[-3:], ["vr_stop", "open_scene", "vr_play"])
                     self.assertEqual(calls[-1], {
                         "cmd": "open_scene",
                         "scene": "Assets/Scenes/Study_T3_Chairs.unity",

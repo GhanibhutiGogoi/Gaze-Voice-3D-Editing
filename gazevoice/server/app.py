@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import sys
 import threading
 import time
@@ -51,6 +52,7 @@ from ..study import (
     APP_MODES,
     MODE_SPECS,
     MODALITY_META,
+    MODALITY_PLANS,
     TASK_BY_ID,
     StudyTracker,
     apply_mode_settings,
@@ -61,6 +63,7 @@ from ..study import (
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
 from ..workflow import WorkflowCheck, workflow_stages
+from .study_unity import StudyNotReady, StudyUnity
 
 WORKFLOW_ID = WorkflowCheck.id
 PTT_STATES = ("down", "up", "cancel")
@@ -153,6 +156,10 @@ class ControlCenter:
         self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="check")
         self._last: dict[str, ComponentState] = {}
         self._start_lock = threading.Lock()
+        # HTTP handlers run concurrently. Never interleave two room loads or two starts.
+        self.study_transition = threading.Lock()
+        # Before enrolment, voice can only run the local, unlogged navigation practice.
+        self.practice = app_mode in ("test_2d", "test_3d")
         self.keys = keys or KeyStore(ctx.runner)
         self.url: str | None = None  # where this server is listening; make_server sets it
         voice_logs_dir = self.study.studies_dir if app_mode in ("test_2d", "test_3d") else self.ctx.paths.logs
@@ -164,6 +171,7 @@ class ControlCenter:
                 self.keys,
                 control_url=self.url,
                 logs_dir=voice_logs_dir,
+                practice=self.practice,
             ))
         self._models: dict[str, tuple[float, list[str]]] = {}  # provider id → (when, model ids)
         self._provider_lock = threading.Lock()
@@ -287,7 +295,7 @@ class ControlCenter:
         s = self.ctx.settings
         # Only voice that would use the camera cares: a Calibrate beside any other voice needs no restart.
         wants_camera = s.gaze_mode != "off" and s.gaze_source == "camera"
-        return (s.voice_host, s.unity_mcp_command, s.unity_mcp_args,
+        return (self.practice, s.voice_host, s.unity_mcp_command, s.unity_mcp_args,
                 sources["refiner"], sources["editor"], s.stt_engine, s.stt_language, s.hands_free,
                 s.fast_router, s.router_url, s.fast_router and laya_installed(self.ctx.paths),
                 s.mic_device, s.gaze_mode, s.gaze_source,
@@ -308,14 +316,14 @@ class ControlCenter:
         on = snap.get("state") not in ("off", "error")
         if states is not None:
             sources = sources or self.sources(states)
-            snap["missing"] = [] if on else voice_readiness(states, sources, self.ctx.settings)
+            snap["missing"] = [] if on else voice_readiness(states, sources, self.ctx.settings, practice=self.practice)
             snap["needs_restart"] = on and self._voice_config != self._voice_config_now(sources)
         return snap
 
     def voice_start(self) -> Job:
         states = self.check_all()
         sources = self.sources(states)
-        missing = voice_readiness(states, sources, self.ctx.settings)
+        missing = voice_readiness(states, sources, self.ctx.settings, practice=self.practice)
         if missing:
             raise VoiceNotReady(missing)
         config = self._voice_config_now(sources)
@@ -334,7 +342,8 @@ class ControlCenter:
                         raise JobError(str(exc)) from exc
                     self._voice_config = config
                 voice = self.voice
-            job.log("Starting voice: opening the mic, loading speech-to-text, warming up the brain…")
+            job.log("Starting local navigation practice…" if self.practice else
+                    "Starting voice: opening the mic, loading speech-to-text, warming up the brain…")
             try:
                 voice.start()
             except VoiceError as exc:
@@ -381,6 +390,52 @@ class ControlCenter:
         if self.voice is not None:
             self.voice.stop()
         return self.voice_snapshot()
+
+    def switch_practice(self, practice: bool) -> None:
+        """Use separate voice runs so queued clips and mic pre-roll never cross the W0 boundary."""
+        if self.practice == practice:
+            return
+        starting = self.jobs.running().get("voice")
+        if starting:
+            self.jobs.wait(starting, timeout=30)
+            if "voice" in self.jobs.running():
+                raise StudyNotReady("Voice is still starting. Wait for it to finish and retry.")
+        self.voice_stop()
+        self.voice = None
+        self._voice_config = None
+        self.practice = practice
+
+    def verify_study_ready(self, unity: StudyUnity, scene: str) -> None:
+        """Check voice and Unity together, including when one finishes loading first."""
+        # A webcam initially disabled for Voice Only needs a new service to open it.
+        gaze = self.voice_snapshot().get("gaze") or {}
+        if gaze.get("mode", self.ctx.settings.gaze_mode) != self.ctx.settings.gaze_mode:
+            self.voice_stop()
+        auto = self.ensure_voice_started()
+        if auto.get("error"):
+            raise StudyNotReady(auto["error"])
+
+        def ready() -> bool:
+            snap = self.voice_snapshot()
+            state = snap["state"]
+            job = self.jobs.get(auto["job_id"]) if auto.get("job_id") else None
+            if job and job.error:
+                raise StudyNotReady(job.error)
+            if state in ("off", "error") and "voice" not in self.jobs.running():
+                raise StudyNotReady(snap.get("reason") or "Voice stopped during setup. Retry Start.")
+            if state == "ready" and snap.get("host_connected", True) and not snap.get("queued"):
+                if snap.get("muted"):
+                    raise StudyNotReady("Unmute voice before starting the trial.")
+                gaze = snap.get("gaze") or {}
+                mode = self.ctx.settings.gaze_mode
+                if gaze.get("mode", mode) != mode:
+                    raise StudyNotReady("The gaze mode hasn't changed. Restart voice and retry.")
+                if mode == "on" and gaze.get("live") is False:
+                    raise StudyNotReady(gaze.get("problem") or "Gaze isn't ready. Check the selected gaze source.")
+                return True
+            return False
+
+        unity.verify(scene, ready)
 
     def voice_call(self, method: str, *args):
         if self.voice is None:
@@ -990,8 +1045,34 @@ class _Handler(BaseHTTPRequestHandler):
             return {"ok": False, "error": "Unexpected reply from Unity bridge."}
         return reply
 
+    def _study_unity(self) -> StudyUnity:
+        if not port_open("127.0.0.1", BRIDGE_PORT):
+            raise StudyNotReady("Unity isn't connected. Open the study project in Unity and retry.")
+        return StudyUnity(bridge_request, vr=self.center.app_mode == "test_3d")
+
+    def _prepare_study_room(self, trial: dict, *, start: bool = False, recording: bool = False) -> dict:
+        unity = self._study_unity()
+        scene = trial["scene_path"]
+        # Manual recording in a running trial must never change its room or restart Play.
+        if recording and trial["status"] == "running":
+            self.center.verify_study_ready(unity, scene)
+            return {"ok": True, "scene": scene}
+        # Browsing the second block must not erase an earlier trial's work. Apply its
+        # protocol reset only when actually starting the new attempt, before timing.
+        reset = start and trial["block_index"] >= 2
+        result = unity.prepare(scene, reset=reset, reconnect=not (start or recording))
+        self.center.switch_practice(False)
+        if trial["modality"] in ("voice_only", "voice_gaze"):
+            mode = MODALITY_META[trial["modality"]]["gaze_mode"]
+            if mode != self.center.ctx.settings.gaze_mode:
+                self.center.update_settings({"gaze_mode": mode})
+        if start or recording:
+            self.center.verify_study_ready(unity, scene)
+        return result
+
     def _study_post(self, path: str, body: dict) -> None:
         study = self.center.study
+        testing = self.center.app_mode in ("test_2d", "test_3d")
         try:
             if path == "/api/study/scene":
                 task_id = body.get("task_id")
@@ -1000,7 +1081,35 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._error(400, "Send {\"task_id\": \"W0\"|\"T1\"|\"T2\"|\"T3\"|\"T4\"|\"current\"}")
                 reset = bool(body.get("reset", False))
                 only_if_different = bool(body.get("only_if_different", False))
-                reply = self._open_study_scene(base_id if task_id != "current" else "current", reset=reset, only_if_different=only_if_different)
+                sess = study.snapshot()["session"]
+                if testing and sess and (sess["active_task_id"] or sess["recording_task_id"]):
+                    raise ValueError("Finish the running trial and stop recording before changing scenes.")
+                if testing and base_id == "W0":
+                    self.center.switch_practice(True)
+                    reply = self._study_unity().prepare(TASK_BY_ID["W0"]["scene_path"], reset=reset, reconnect=True)
+                    if not reset:
+                        reply["voice_auto"] = self.center.ensure_voice_started()
+                elif testing and sess and not sess["ended_at"]:
+                    if reset:
+                        scene = TASK_BY_ID[base_id]["scene_path"] if base_id in TASK_BY_ID else ""
+                        reply = self._study_unity().prepare(scene, reset=True)
+                    else:
+                        selected = body.get("trial_key") or task_id
+                        if not isinstance(selected, str):
+                            raise ValueError("Choose a valid trial.")
+                        trial = study.prepare_trial(selected)
+                        if trial["task_id"] != base_id:
+                            raise ValueError("The trial and room don't match.")
+                        leaving_practice = self.center.practice
+                        reply = self._prepare_study_room(trial)
+                        if leaving_practice:
+                            reply["voice_auto"] = self.center.ensure_voice_started()
+                elif testing and not reset and base_id in TASK_BY_ID:
+                    if self.center.practice and self.center.voice is not None:
+                        self.center.voice_stop()
+                    reply = self._study_unity().prepare(TASK_BY_ID[base_id]["scene_path"], reconnect=True)
+                else:
+                    reply = self._open_study_scene(task_id, reset=reset, only_if_different=only_if_different)
                 scene_path = TASK_BY_ID[base_id]["scene_path"] if base_id in TASK_BY_ID else reply.get("scene", "")
                 if not reply.get("ok"):
                     status = 503 if reply.get("offline") else 400
@@ -1015,7 +1124,15 @@ class _Handler(BaseHTTPRequestHandler):
                 open_task_id = body.get("open_task_id") or "W0"
                 if not isinstance(open_task_id, str) or open_task_id not in TASK_BY_ID:
                     return self._error(400, "open_task_id must be one of W0, T1, T2, T3, T4")
-                reply = self._reset_all_study_scenes(open_task_id)
+                sess = study.snapshot()["session"]
+                if testing and sess and not sess["ended_at"]:
+                    if sess["active_task_id"] or sess["recording_task_id"]:
+                        raise ValueError("Finish the running trial and stop recording before resetting scenes.")
+                    if open_task_id == "W0":
+                        self.center.switch_practice(True)
+                    reply = self._study_unity().prepare(TASK_BY_ID[open_task_id]["scene_path"], reset_all=True)
+                else:
+                    reply = self._reset_all_study_scenes(open_task_id)
                 if not reply.get("ok"):
                     status = 503 if reply.get("offline") else 400
                     return self._json(status, {"ok": False, "open_task_id": open_task_id, **reply})
@@ -1032,10 +1149,10 @@ class _Handler(BaseHTTPRequestHandler):
                 if action == "end":
                     snap = study.end_session()
                     if self.center.app_mode in ("test_2d", "test_3d"):
-                        try:
+                        if self.center.practice:
                             self.center.voice_stop()
-                        except Exception:  # noqa: BLE001
-                            pass
+                        else:
+                            self.center.switch_practice(True)
                     return self._json(200, snap)
                 if action in ("update", "withdraw"):
                     update_kwargs = {
@@ -1060,6 +1177,15 @@ class _Handler(BaseHTTPRequestHandler):
                     if action == "withdraw" and "withdrawn" not in update_kwargs:
                         update_kwargs["withdrawn"] = True
                     return self._json(200, study.update_session(**update_kwargs))
+                current = study.snapshot()["session"]
+                if current and current["ended_at"] is None:
+                    raise ValueError("End the current participant session before starting another.")
+                initial = body.get("initial_trial_key")
+                block, room = split_trial_key(initial) if isinstance(initial, str) else (None, "")
+                plan = MODALITY_PLANS.get(body.get("modality_plan") or "both_voice_first", {})
+                if initial is not None and (room not in TASK_BY_ID or not TASK_BY_ID[room]["scored"]
+                                            or (block and block not in plan.get("blocks", ()))):
+                    raise ValueError("Choose a valid initial study room.")
                 start_kwargs: dict = {}
                 for k in ("modality_plan", "experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version"):
                     if k in body and body[k] is not None:
@@ -1084,8 +1210,15 @@ class _Handler(BaseHTTPRequestHandler):
                         self.center.update_settings({"gaze_mode": sess["gaze_mode"]})
                     except ValueError:
                         pass
-                if self.center.app_mode in ("test_2d", "test_3d"):
-                    snap = dict(snap)
+                if testing:
+                    # Start voice after Play reloads the bridge so its first ping is reliable.
+                    # Keep the participant form recoverable if the headset isn't connected.
+                    try:
+                        scene_auto = self._prepare_study_room(study.prepare_trial(initial or sess["trial_order"][0]))
+                    except (StudyNotReady, OSError, ValueError) as exc:
+                        scene_auto = {"ok": False, "error": str(exc)}
+                    snap = study.snapshot()
+                    snap["scene_auto"] = scene_auto
                     snap["voice_auto"] = self.center.ensure_voice_started()
                 return self._json(200, snap)
             if path == "/api/study/task":
@@ -1111,34 +1244,16 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                     if k in body
                 }
+                if testing and action in ("start", "reset"):
+                    trial = study.prepare_trial(task_id, modality=task_kwargs.pop("modality", None), reset=action == "reset")
+                    task_id = trial["trial_key"]
+                    if action == "start":
+                        self._prepare_study_room(trial, start=True)
                 snap = study.task_action(action, task_id, **task_kwargs)
-                sess = snap.get("session") or {}
-                active_key = sess.get("active_task_id") or task_id
-                trial_view = (sess.get("trials") or {}).get(active_key)
-                if trial_view is None:
-                    _, base_id = split_trial_key(task_id)
-                else:
-                    base_id = trial_view["task_id"]
-                if action == "start":
-                    # Automatically switch live Gaze OFF for voice_only trials and ON for voice_gaze trials!
-                    if trial_view and trial_view.get("modality") in ("voice_only", "voice_gaze"):
-                        want_gaze = MODALITY_META[trial_view["modality"]]["gaze_mode"]
-                        if want_gaze != self.center.ctx.settings.gaze_mode:
-                            try:
-                                self.center.update_settings({"gaze_mode": want_gaze})
-                            except ValueError:
-                                pass
-                    # Reset the room to pristine automatically when starting a second modality block on the same room.
-                    need_fresh = bool(trial_view and int(trial_view.get("block_index", 0)) >= 2)
-                    try:
-                        self._open_study_scene(base_id, reset=need_fresh, only_if_different=not need_fresh)
-                    except Exception:  # noqa: BLE001 - never block trial timing if Unity is offline
-                        pass
-                elif action == "reset":
-                    try:
-                        self._open_study_scene(base_id, reset=True, only_if_different=False)
-                    except Exception:  # noqa: BLE001
-                        pass
+                if testing and action == "reset":
+                    # Resetting a running trial stops its recorder before the scene changes.
+                    self._study_unity().prepare(trial["scene_path"], reset=True)
+                    snap = study.snapshot()
                 return self._json(200, snap)
             if path == "/api/study/recording":
                 action = body.get("action")
@@ -1148,7 +1263,13 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._error(400, "Send {\"action\": \"start\"|\"stop\"}")
                 if task_id is not None and not isinstance(task_id, str):
                     return self._error(400, "task_id must be text")
+                if testing and action == "start":
+                    trial = study.prepare_trial(task_id, modality=modality, recording=True)
+                    self._prepare_study_room(trial, recording=True)
+                    task_id, modality = trial["trial_key"], None
                 return self._json(200, study.recording_action(action, task_id=task_id, modality=modality))
+        except (StudyNotReady, OSError) as exc:
+            return self._error(503, str(exc))
         except ValueError as exc:
             return self._error(400, str(exc))
         return self._error(404, "Not found")
@@ -1169,7 +1290,18 @@ class _Handler(BaseHTTPRequestHandler):
             body = self._parse_json(raw)
             if body is None:
                 return self._error(400, "Send a JSON object")
-            return self._study_post(path, body)
+            # Notes and scoring can come from an input's blur just before a button click.
+            # They are already serialized by StudyTracker and must not consume that click.
+            if (path == "/api/study/task" and body.get("action") == "adjust") or (
+                path == "/api/study/session" and body.get("action") == "update"
+            ):
+                return self._study_post(path, body)
+            if not self.center.study_transition.acquire(blocking=False):
+                return self._error(409, "A study operation is in progress. Wait for it to finish.")
+            try:
+                return self._study_post(path, body)
+            finally:
+                self.center.study_transition.release()
         if path.startswith("/api/mlagents/"):
             body = self._parse_json(raw)
             if body is None:
@@ -1229,8 +1361,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # On Windows, address reuse can silently send warm-up and recording requests
+    # to different dashboards listening on the very same port.
+    allow_reuse_address = sys.platform != "win32"
 
     def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         # HTTPServer resolves the bound address with getfqdn(), which can block
         # on a machine's DNS configuration. This local API needs only its address.
         TCPServer.server_bind(self)

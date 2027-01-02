@@ -461,23 +461,38 @@ function syncStudyTimer() {
 }
 
 async function studyPost(path, body) {
+  if (S.studySceneBusy) return null;
+  const begin = path === "/api/study/session" && !body.action;
+  const preparing = begin || body.action === "start" || body.action === "reset";
   S.studyError = null;
-  S.studyNotice = null;
+  S.studyNotice = preparing
+    ? (appMode() === "test_3d" ? "Preparing Unity and VR. Put on the connected headset…" : "Preparing Unity and voice…")
+    : null;
+  if (preparing) {
+    S.studySceneBusy = true;
+    renderStudy();
+    renderVoice();
+  }
   let response;
   try {
     response = await send("POST", path, body);
   } catch {
     S.studyError = "Couldn't reach the control center.";
-    renderStudy();
-    return null;
+  } finally {
+    if (preparing) {
+      S.studySceneBusy = false;
+      S.studyNotice = null;
+      renderVoice();
+    }
   }
-  if (!response.ok) {
-    S.studyError = (response.data && response.data.error) || `Request failed (HTTP ${response.status}).`;
+  if (!response?.ok) {
+    if (response) S.studyError = response.data?.error || `Request failed (HTTP ${response.status}).`;
     renderStudy();
     return null;
   }
   S.study = response.data;
   if (S.state) S.state.study = response.data;
+  if (response.data.scene_auto) showStudyRoom(response.data.scene_auto);
   const voiceAuto = response.data && response.data.voice_auto;
   if (voiceAuto) {
     if (voiceAuto.error) S.voiceError = voiceAuto.error;
@@ -486,6 +501,52 @@ async function studyPost(path, body) {
   renderStudy();
   renderVoice();
   return response.data;
+}
+
+function showStudyRoom(data) {
+  if (data.error) {
+    S.studyError = data.error;
+  } else if (appMode() === "test_3d" && !data.active) {
+    S.studyNotice = "Unity is in Play mode. Connect Quest Link and put on the headset before starting the trial.";
+  } else {
+    const file = (data.scene || data.scene_path || "").split("/").pop();
+    S.studyNotice = `${file} loaded${data.active ? " in VR" : ""}.`;
+  }
+}
+
+async function selectStudyTask(block, key) {
+  const session = studyState()?.session;
+  if (S.studySceneBusy || session?.active_task_id || session?.recording_task_id) return;
+  const taskId = key.split(":").pop();
+  S.studySceneBusy = true;
+  S.studyError = null;
+  S.studyNotice = `Loading ${taskId}${appMode() === "test_3d" ? " in VR" : ""}…`;
+  renderStudy();
+  renderVoice();
+  try {
+    const response = await send("POST", "/api/study/scene", {
+      task_id: taskId, trial_key: key, only_if_different: true,
+    });
+    S.studyNotice = null;
+    if (!response.ok) {
+      S.studyError = response.data?.error || `Couldn't open ${taskId}.`;
+      return;
+    }
+    S.studySelectedBlock = block;
+    S.studySelectedTask = key;
+    showStudyRoom(response.data);
+    if (response.data.voice_auto) {
+      S.voiceError = response.data.voice_auto.error || null;
+      if (S.voiceError) S.studyError = S.voiceError;
+    }
+  } catch {
+    S.studyNotice = null;
+    S.studyError = "Couldn't reach the control center.";
+  } finally {
+    S.studySceneBusy = false;
+    renderStudy();
+    renderVoice();
+  }
 }
 
 async function resetStudyScene(taskId, label) {
@@ -502,6 +563,9 @@ async function resetStudyScene(taskId, label) {
     } else {
       const file = ((data.scene_path || data.scene || "") + "").split("/").pop();
       const name = label || taskId;
+      if (taskId === "W0") S.studySelectedBlock = "warmup";
+      else if (S.studySelectedBlock === "warmup") S.studySelectedBlock = studyState()?.session?.modality_blocks?.[0] || "voice_only";
+      S.studySelectedTask = taskId === "W0" ? "W0" : `${S.studySelectedBlock}:${taskId}`;
       S.studyNotice = data.queued
         ? `✓ Exiting Play mode to reset ${name}${file ? ` (${file})` : ""} to pristine…`
         : `✓ Reset ${name}${file ? ` (${file})` : ""} to pristine.`;
@@ -529,6 +593,7 @@ async function resetAllStudyScenes(openTaskId = "W0") {
       const file = ((data.scene || "") + "").split("/").pop();
       const count = data.reset_count || 0;
       S.studySelectedTask = openTaskId;
+      if (openTaskId === "W0") S.studySelectedBlock = "warmup";
       S.studyNotice = data.queued
         ? `✓ Exiting Play mode to reset all scenes to pristine for the next participant…`
         : `✓ Reset all ${count} scenes to pristine for the next participant${file ? ` (opened ${file})` : ""}.`;
@@ -544,6 +609,53 @@ async function resetAllStudyScenes(openTaskId = "W0") {
 function studySessionActive() {
   const sess = studyState()?.session;
   return Boolean(sess && !sess.ended_at);
+}
+
+function renderWarmup(panel, task, nextBlock, nextKey, session) {
+  const busy = S.studySceneBusy;
+  const v = voice();
+  const inPractice = v.practice && voiceOn(v);
+  const leave = async () => {
+    if (busy) return;
+    if (session) return selectStudyTask(nextBlock, nextKey);
+    // Show setup without putting the participant in a scored room before registration.
+    S.studySceneBusy = true;
+    renderStudy();
+    try {
+      if (inPractice || jobRunning("voice")) {
+        const response = await send("POST", "/api/voice/stop", {});
+        if (!response.ok) throw new Error(response.data?.error || "Couldn't stop practice.");
+      }
+      S.studySelectedBlock = nextBlock;
+      S.studySelectedTask = nextKey;
+      S.studyError = S.studyNotice = S.voiceError = null;
+    } catch (err) {
+      S.studyError = err.message;
+    } finally {
+      S.studySceneBusy = false;
+      renderStudy();
+      renderVoice();
+    }
+  };
+  panel.setAttribute("aria-busy", String(busy));
+  panel.append(h("div", { class: "study-active" },
+    h("div", { class: "study-active-copy" },
+      h("p", { class: "study-active-title", text: task.title }),
+      h("p", { class: "study-active-goal", text: task.goal }),
+      h("p", { class: "study-active-check", text: "No participant ID, timer or recording. Take your time." }))),
+    h("div", { class: "study-btn-row" },
+      h("button", {
+        class: "key key-primary", type: "button", disabled: busy || inPractice,
+        "data-focus-key": "study-practice", onclick: () => selectStudyTask("warmup", "W0"),
+      }, busy ? "Preparing…" : inPractice ? "Warm-up active" : "Start warm-up"),
+      h("button", { class: "key", type: "button", disabled: busy, "data-focus-key": "study-continue", onclick: leave },
+        session ? "Return to study" : "Continue to study setup"),
+      session ? h("button", {
+        class: "key", type: "button", disabled: busy,
+        onclick: () => studyPost("/api/study/session", { action: "end" }),
+      }, "End & save") : null));
+  if (S.studyError) panel.append(h("p", { class: "study-error", text: S.studyError }));
+  else if (S.studyNotice) panel.append(h("p", { class: "study-notice", text: S.studyNotice }));
 }
 
 function renderStudy() {
@@ -566,14 +678,15 @@ function renderStudy() {
       return;
     }
     const session = st.session;
+    const roomLocked = Boolean(S.studySceneBusy || session?.active_task_id || session?.recording_task_id);
     const tasks = st.tasks || [];
     const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
     const orders = st.orders || [["T1", "T2", "T3", "T4"]];
     const modalityPlans = st.modality_plans || [
-      { id: "both_voice_first", label: "Both: Voice Only → Voice + Gaze (8 trials + W0)", blocks: ["voice_only", "voice_gaze"] },
-      { id: "both_gaze_first", label: "Both: Voice + Gaze → Voice Only (8 trials + W0)", blocks: ["voice_gaze", "voice_only"] },
-      { id: "voice_only", label: "Voice Only run only (4 trials + W0)", blocks: ["voice_only"] },
-      { id: "voice_gaze", label: "Voice + Gaze run only (4 trials + W0)", blocks: ["voice_gaze"] },
+      { id: "both_voice_first", label: "Both: Voice Only → Voice + Gaze (8 trials)", blocks: ["voice_only", "voice_gaze"] },
+      { id: "both_gaze_first", label: "Both: Voice + Gaze → Voice Only (8 trials)", blocks: ["voice_gaze", "voice_only"] },
+      { id: "voice_only", label: "Voice Only (4 trials)", blocks: ["voice_only"] },
+      { id: "voice_gaze", label: "Voice + Gaze (4 trials)", blocks: ["voice_gaze"] },
     ];
     const modalityMeta = st.modality_meta || {
       warmup: { label: "Warm-Up", short: "Warm-Up", gaze_mode: "on" },
@@ -582,20 +695,22 @@ function renderStudy() {
     };
     const defaults = st.defaults || {};
     const is3d = appMode() === "test_3d";
-    const activePlan = modalityPlans.find((p) => p.id === (session ? session.modality_plan : S.studyDraft.modality_plan)) || modalityPlans[0];
-    const blocks = session ? (session.modality_blocks || ["voice_only", "voice_gaze"]) : (activePlan.blocks || ["voice_only", "voice_gaze"]);
-    const scoredOrder = session ? session.task_order : orders[S.studyDraft.order_index || 0];
+    const liveSession = session && !session.ended_at ? session : null;
+    const activePlan = modalityPlans.find((p) => p.id === (liveSession?.modality_plan || S.studyDraft.modality_plan)) || modalityPlans[0];
+    const blocks = liveSession?.modality_blocks || activePlan.blocks || ["voice_only", "voice_gaze"];
+    const scoredOrder = liveSession?.task_order || orders[S.studyDraft.order_index || 0];
 
     const availableBlocks = ["warmup", ...blocks];
+    if (liveSession && !S.studySelectedTask && !voice().practice) {
+      S.studySelectedBlock = blocks[0];
+    }
     if (!availableBlocks.includes(S.studySelectedBlock)) {
       S.studySelectedBlock = blocks[0] || "warmup";
     }
-    if (session && session.active_task_id && session.trials[session.active_task_id]) {
-      const runningTrial = session.trials[session.active_task_id];
-      if (!S.studySelectedTask || !session.trials[S.studySelectedTask]) {
-        S.studySelectedTask = session.active_task_id;
-        S.studySelectedBlock = runningTrial.modality || "warmup";
-      }
+    const lockedKey = session?.active_task_id || session?.recording_task_id;
+    if (lockedKey && session.trials[lockedKey]) {
+      S.studySelectedTask = lockedKey;
+      S.studySelectedBlock = session.trials[lockedKey].modality || "warmup";
     }
     const keysForBlock = (blk) => (blk === "warmup" ? ["W0"] : scoredOrder.map((tid) => `${blk}:${tid}`));
     const currentBlockKeys = keysForBlock(S.studySelectedBlock);
@@ -603,6 +718,11 @@ function renderStudy() {
       S.studySelectedTask = currentBlockKeys[0] || "W0";
     }
     const baseTaskIdOf = (tkey) => (tkey && tkey.includes(":") ? tkey.split(":")[1] : tkey);
+    if (S.studySelectedTask === "W0") {
+      $("study-note").textContent = "W0 · Free practice";
+      renderWarmup(panel, byId.W0, blocks[0], keysForBlock(blocks[0])[0], liveSession);
+      return;
+    }
 
     // Top bar: participant setup or active session summary + exports
     if (!session || session.ended_at) {
@@ -704,7 +824,9 @@ function renderStudy() {
         class: "study-form-grid",
         onsubmit: async (e) => {
           e.preventDefault();
+          if (S.studySceneBusy) return;
           const payload = {
+            initial_trial_key: S.studySelectedTask,
             participant_id: S.studyDraft.participant_id.trim(),
             experience: S.studyDraft.experience,
             order_index: Number(S.studyDraft.order_index),
@@ -716,12 +838,7 @@ function renderStudy() {
           };
           if (S.studyDraft.device_2d.trim()) payload.device_2d = S.studyDraft.device_2d.trim();
           if (S.studyDraft.device_3d.trim()) payload.device_3d = S.studyDraft.device_3d.trim();
-          const snap = await studyPost("/api/study/session", payload);
-          if (snap && snap.session) {
-            S.studySelectedBlock = "warmup";
-            S.studySelectedTask = "W0";
-            renderStudy();
-          }
+          await studyPost("/api/study/session", payload);
         },
       },
       h("div", { class: "study-form-row" },
@@ -733,8 +850,9 @@ function renderStudy() {
         h("button", {
           class: "key key-primary",
           type: "submit",
+          disabled: S.studySceneBusy,
           "data-focus-key": "study-start",
-          title: "Start participant session and turn voice on automatically",
+          title: is3d ? "Open the selected room, enter VR and turn voice on" : "Open the selected room and turn voice on",
         }, "Start session & voice")),
       h("div", { class: "study-form-row" },
         h("label", { class: "study-field" }, h("span", { text: "Experimenter" }), experimenterInput),
@@ -773,7 +891,7 @@ function renderStudy() {
         "data-focus-key": "study-reset-all-scenes",
         title: "Restore W0 and T1–T4 from pristine backups for the next participant",
         onclick: () => resetAllStudyScenes("W0"),
-      }, S.studySceneBusy ? "Resetting…" : "Reset all scenes"));
+      }, "Reset all scenes"));
       if (session && session.ended_at) {
         actions.append(
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Export Trials CSV"),
@@ -814,6 +932,7 @@ function renderStudy() {
             class: "key",
             type: "button",
             "data-focus-key": "study-gaze-toggle",
+            disabled: S.studySceneBusy,
             title: liveGazeOn ? "Switch to Without Gaze (voice only)" : "Switch to With Gaze (liquid focus reticle on)",
             onclick: () => saveSetting("gaze_mode", liveGazeOn ? "off" : "on"),
           }, liveGazeOn ? "Gaze: ON" : "Gaze: OFF"),
@@ -834,18 +953,25 @@ function renderStudy() {
           h("button", {
             class: "key",
             type: "button",
-            disabled: S.studySceneBusy || null,
+            disabled: roomLocked,
             "data-focus-key": "study-reset-all-scenes",
             title: "Restore W0 and T1–T4 from pristine backups for the next participant",
             onclick: () => resetAllStudyScenes("W0"),
-          }, S.studySceneBusy ? "Resetting…" : "Reset all scenes"),
+          }, "Reset all scenes"),
           h("a", { class: "key", href: "/api/study/export.csv", download: "gazevoice_study_trials.csv" }, "Trials CSV"),
           h("a", { class: "key", href: "/api/study/export_goals.csv", download: "gazevoice_study_goals.csv" }, "Goals CSV"),
           h("button", {
             class: "key",
             type: "button",
             "data-focus-key": "study-end",
-            onclick: () => studyPost("/api/study/session", { action: "end" }),
+            disabled: S.studySceneBusy,
+            onclick: async () => {
+              if (await studyPost("/api/study/session", { action: "end" })) {
+                S.studySelectedBlock = "warmup";
+                S.studySelectedTask = "W0";
+                renderStudy();
+              }
+            },
           }, "End & save"))));
       if (session.csv_path || st.studies_dir) {
         panel.append(h("p", {
@@ -866,11 +992,11 @@ function renderStudy() {
         const meta = modalityMeta[blk] || { label: blk, short: blk, gaze_mode: "on" };
         const selected = S.studySelectedBlock === blk;
         const blkKeys = keysForBlock(blk);
-        const doneCount = session
+        const doneCount = liveSession
           ? blkKeys.filter((k) => session.trials[k] && ["passed", "partial", "failed"].includes(session.trials[k].status)).length
           : 0;
         const anyRunning = session && blkKeys.includes(session.active_task_id);
-        const badge = blk === "warmup" ? "W0 · Warm-Up" : `Block ${idx} · ${meta.label}`;
+        const badge = blk === "warmup" ? "W0 · Free practice" : `Block ${idx} · ${meta.label}`;
         return h("button", {
           class: "study-block-btn",
           type: "button",
@@ -879,18 +1005,12 @@ function renderStudy() {
           "data-selected": String(selected),
           "data-modality": blk,
           "data-focus-key": `study-block-${blk}`,
-          onclick: () => {
-            S.studySelectedBlock = blk;
-            S.studySelectedTask = blkKeys[0];
-            if (blk === "voice_only" || blk === "voice_gaze") {
-              saveSetting("gaze_mode", meta.gaze_mode);
-            }
-            renderStudy();
-          },
+          disabled: roomLocked,
+          onclick: () => selectStudyTask(blk, blkKeys[0]),
         },
         h("span", { class: "led", "data-led": anyRunning ? "rec" : (doneCount === blkKeys.length && blkKeys.length > 0 ? "live" : "off"), "aria-hidden": "true" }),
         h("span", { class: "study-block-label", text: badge }),
-        h("span", { class: "study-block-count", text: `${doneCount}/${blkKeys.length}` }));
+        blk === "warmup" ? null : h("span", { class: "study-block-count", text: `${doneCount}/${blkKeys.length}` }));
       }));
     panel.append(blockTabs);
 
@@ -900,7 +1020,7 @@ function renderStudy() {
         const tid = baseTaskIdOf(tkey);
         const task = byId[tid];
         if (!task) return null;
-        const trial = session ? session.trials[tkey] : null;
+        const trial = liveSession ? liveSession.trials[tkey] : null;
         const status = trial ? trial.status : "pending";
         const selected = S.studySelectedTask === tkey;
         const goalText = trial ? `${trial.goal_success_count}/${trial.goal_total} goals` : `${(task.goals || []).length} goals`;
@@ -912,7 +1032,8 @@ function renderStudy() {
           "aria-selected": String(selected),
           "data-selected": String(selected),
           "data-focus-key": `study-task-${tkey}`,
-          onclick: () => { S.studySelectedTask = tkey; renderStudy(); },
+          disabled: roomLocked,
+          onclick: () => selectStudyTask(S.studySelectedBlock, tkey),
         },
         h("div", { class: "study-task-top" },
           h("span", { class: "study-task-code", text: `${task.id} · ${modTag}` }),
@@ -931,7 +1052,7 @@ function renderStudy() {
       resetIds.map((tid) => h("button", {
         class: "key key-quiet",
         type: "button",
-        disabled: S.studySceneBusy || null,
+        disabled: roomLocked,
         "data-focus-key": `study-reset-scene-${tid}`,
         title: `Restore ${tid} (${(byId[tid].scene_path || "").split("/").pop()}) from pristine backup and open it`,
         onclick: () => resetStudyScene(tid, tid),
@@ -939,7 +1060,7 @@ function renderStudy() {
       h("button", {
         class: "key",
         type: "button",
-        disabled: S.studySceneBusy || null,
+        disabled: roomLocked,
         "data-focus-key": "study-reset-all-bar",
         title: "Restore all scenes (W0, T1–T4) from pristine backups before starting the next block or participant",
         onclick: () => resetAllStudyScenes("W0"),
@@ -948,7 +1069,7 @@ function renderStudy() {
     // Selected task readout + live timing breakdown
     const activeBaseId = baseTaskIdOf(S.studySelectedTask);
     const activeTask = byId[activeBaseId] || tasks[0];
-    const activeTrial = session && S.studySelectedTask ? session.trials[S.studySelectedTask] : null;
+    const activeTrial = liveSession && S.studySelectedTask ? liveSession.trials[S.studySelectedTask] : null;
     const activeTrialKey = activeTrial ? (activeTrial.trial_key || S.studySelectedTask) : S.studySelectedTask;
     const activeModMeta = modalityMeta[S.studySelectedBlock] || modalityMeta.warmup;
     if (activeTask) {
@@ -972,7 +1093,7 @@ function renderStudy() {
             h("button", {
               class: "key key-quiet",
               type: "button",
-              disabled: S.studySceneBusy || null,
+              disabled: roomLocked,
               "data-focus-key": "study-load-scene",
               title: "Restore this task's pristine Unity scene and open it",
               onclick: () => resetStudyScene(activeTask.id, activeTask.id),
@@ -993,39 +1114,44 @@ function renderStudy() {
           h("button", {
             class: "key key-primary",
             type: "button",
-            disabled: running || otherRunning || null,
+            disabled: roomLocked,
             title: otherRunning ? `Finish or reset ${session.active_task_id} first` : `Starts timer and sets Gaze ${activeModMeta.gaze_mode.toUpperCase()}`,
             "data-focus-key": "study-task-start",
             onclick: () => studyPost("/api/study/task", { action: "start", trial_key: activeTrialKey, task_id: activeTrial.task_id }),
-          }, running ? "Running…" : `Start (${activeModMeta.short})`),
+          }, running ? "Running…" : S.studySceneBusy ? "Preparing…" : `Start (${activeModMeta.short})`),
           h("button", {
             class: "key",
             type: "button",
             "data-focus-key": "study-task-pass",
+            disabled: S.studySceneBusy,
             onclick: () => studyPost("/api/study/task", { action: "complete", trial_key: activeTrialKey, task_id: activeTrial.task_id }),
           }, "Mark pass"),
           h("button", {
             class: "key",
             type: "button",
             "data-focus-key": "study-task-partial",
+            disabled: S.studySceneBusy,
             onclick: () => studyPost("/api/study/task", { action: "partial", trial_key: activeTrialKey, task_id: activeTrial.task_id }),
           }, "Partial"),
           h("button", {
             class: "key",
             type: "button",
             "data-focus-key": "study-task-fail",
+            disabled: S.studySceneBusy,
             onclick: () => studyPost("/api/study/task", { action: "fail", trial_key: activeTrialKey, task_id: activeTrial.task_id }),
           }, "Mark fail"),
           h("button", {
             class: "key key-quiet",
             type: "button",
             "data-focus-key": "study-task-reset",
+            disabled: S.studySceneBusy,
             onclick: () => studyPost("/api/study/task", { action: "reset", trial_key: activeTrialKey, task_id: activeTrial.task_id }),
           }, "Reset trial + scene"),
           st.recording_available ? h("button", {
             class: recActive ? "key study-rec-btn" : "key",
             type: "button",
             "data-focus-key": "study-rec-toggle",
+            disabled: S.studySceneBusy,
             onclick: () => studyPost("/api/study/recording", {
               action: recActive ? "stop" : "start",
               trial_key: activeTrialKey,
@@ -1240,6 +1366,10 @@ function renderStudy() {
         h("span", {}, "Stops: ", h("strong", { text: String(sm.total_stops) })),
         h("span", {}, "Errors: ", h("strong", { text: String(sm.total_errors ?? sm.total_wrong_edits) })),
         h("span", {}, "Gaze fb: ", h("strong", { text: String(sm.total_gaze_fallbacks || 0) }))));
+    }
+    panel.setAttribute("aria-busy", String(S.studySceneBusy));
+    if (S.studySceneBusy) {
+      for (const control of panel.querySelectorAll("input, select, textarea, button")) control.disabled = true;
     }
   });
   syncStudyTimer();
@@ -1732,10 +1862,13 @@ function renderVoice() {
     const vr = v.vr ?? S.state?.settings?.voice_host === "unity_vr";
     const handsFree = v.hands_free ?? (vr || S.state?.settings?.hands_free !== false);
     const muted = Boolean(v.muted);
+    const practice = isTesting() && S.studySelectedTask === "W0";
     const hostName = vr ? "Unity VR" : v.host === "unity" ? "Unity" : "Blender";
     const word = v.state === "editing" ? `Working in ${hostName}…` : muted && v.state === "ready" ? "Listening paused" : defaultWord;
     const gazeOff = (S.state?.settings?.gaze_mode || "on") === "off";
-    if (handsFree) {
+    if (practice) {
+      $("voice-note").textContent = "Navigation practice uses local speech recognition. No audio or transcripts are saved.";
+    } else if (handsFree) {
       $("voice-note").textContent = appMode() === "test_2d"
         ? (gazeOff
           ? "2D Testing (Unity Desktop · Without Gaze): voice-only editing in Unity — gaze reticle and gaze targeting are off."
@@ -1743,7 +1876,7 @@ function renderVoice() {
         : appMode() === "test_3d"
           ? (gazeOff
             ? "3D Testing (Unity VR · Without Gaze): voice-only editing in VR — gaze reticle and gaze targeting are off."
-            : "3D Testing (Unity VR · With Gaze): press Enter VR, put the headset on, look at the target, and speak naturally. No controller button needed. Edits stay saved in Unity.")
+            : "VR starts automatically. Put on the headset, look at the target and speak naturally. Edits stay saved in Unity.")
           : vr
             ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally — no controller button needed. Edits made while playing are kept."
             : `Hands-free in ${hostName}: just speak naturally — no button needed. GazeVoice ignores chatter and sends real commands automatically.`;
@@ -1755,7 +1888,7 @@ function renderVoice() {
         : appMode() === "test_3d"
           ? (gazeOff
             ? "3D Testing (Unity VR · Without Gaze): voice-only editing in VR — gaze reticle and gaze targeting are off."
-            : "3D Testing (Unity VR · With Gaze): press Enter VR, put the headset on, look at the target, and speak naturally. Edits stay saved in Unity.")
+            : "VR starts automatically. Put on the headset, look at the target and speak naturally. Edits stay saved in Unity.")
           : vr
             ? "Press Play in Unity and put the headset on. Look where you mean and just speak naturally. Edits made while playing are kept."
             : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
@@ -1769,17 +1902,21 @@ function renderVoice() {
     const testing = isTesting();
     const sessionLive = studySessionActive();
     if (!reason && v.state === "off") {
-      reason = testing && !sessionLive
+      reason = practice ? "Choose Start warm-up to try voice navigation." : testing && !sessionLive
         ? "Voice starts automatically when you click Start session & voice above."
         : `Turn voice on to start talking to ${hostName}.`;
     }
     if (v.state === "ready" && (v.host_connected ?? v.blender_connected) === false) reason = `${hostName} isn't connected. Voice picks up again when it's back.`;
+    if (on && (v.speech_device || v.router?.device)) {
+      reason = [reason, v.speech_device && "Speech " + v.speech_device.toUpperCase(),
+        v.router?.device && "Router " + v.router.device.toUpperCase()].filter(Boolean).join(" · ");
+    }
 
     const keys = h("div", { class: "voice-keys" });
     if (!on) {
       const missing = v.missing || [];
       const starting = startingJob || v.state === "starting";
-      if (!testing || sessionLive || starting) {
+      if (!testing || (sessionLive && !practice) || starting) {
         const startLabel = starting ? "Starting…" : testing ? "Restart voice" : "Start voice";
         keys.append(h("button", {
           class: "key key-primary",
@@ -1798,7 +1935,7 @@ function renderVoice() {
     } else {
       keys.append(
         handsFree ? muteKey(v) : talkKey(),
-        h("button", { class: "key", type: "button", "data-focus-key": "voice-undo", onclick: () => voicePost("undo") }, "Undo last"),
+        practice ? null : h("button", { class: "key", type: "button", "data-focus-key": "voice-undo", onclick: () => voicePost("undo") }, "Undo last"),
         h("button", { class: "key", type: "button", "data-focus-key": "voice-stop", onclick: () => voicePost("stop") }, "Stop voice"));
     }
     box.append(h("div", { class: "transport-top" },
@@ -1816,6 +1953,7 @@ function renderVoice() {
         missing.map((m) => h("li", { text: `○ ${m}` }))));
     }
     if (S.voiceError) box.append(h("p", { class: "voice-note", "data-tone": "warn", text: S.voiceError }));
+    if (practice) return;
     if (v.needs_restart) {
       box.append(h("p", { class: "voice-note", "data-tone": "warn", text: "Settings changed. Stop and start voice to use them." }));
     }
@@ -1844,7 +1982,7 @@ function renderVoice() {
           (vr || v.host === "unity" || S.state?.settings?.voice_host === "unity") ? h("button", {
             class: "key key-quiet",
             type: "button",
-            disabled: S.studySceneBusy || null,
+            disabled: S.studySceneBusy || studyState()?.session?.active_task_id || studyState()?.session?.recording_task_id || null,
             "data-focus-key": "voice-reset-scene",
             title: "Restore the open Unity scene to its pristine backup",
             onclick: async () => {
@@ -2306,12 +2444,12 @@ function renderRouting() {
       ? [h("p", { class: "route-note", "data-tone": "warn", text: "Parakeet is English-only. Switch Speech engine to SenseVoice or Whisper for Chinese + English bilingual support." })]
       : []),
     routeRow("Fast intent router", "fast_router", settings.fast_router !== false,
-      [[true, "On (Laya System 1 / fast tools)"], [false, "Off (always use LLM)"]]),
+      [[true, "On (local rules + optional Laya)"], [false, "Off (always use LLM)"]]),
     ...(settings.fast_router !== false
       ? [h("p", {
         class: "route-note",
         text: component("router")?.health === "ready"
-          ? "Laya Multilingual (322M System 1) is ready: semantically filters chatter/gibberish and gates direct Unity tool calls in EN + 中文."
+          ? "Simple Unity commands run locally. Laya checks possible side talk. Complex or unclear edits go to the editing AI."
           : "Install Laya Intent Router in the rack above (~644 MB, EN + 中文) for neural System 1 routing; uses lightweight local rules until installed.",
       })]
       : []),
@@ -2919,6 +3057,7 @@ function connectEvents() {
     const wasOn = voiceOn();
     S.voice = { ...voice(), ...data };
     if (voiceOn() !== wasOn) S.voice.missing = [];
+    if (isTesting() && S.studySelectedTask === "W0") renderStudy();
     renderVoice();
   });
   source.addEventListener("voice.command", (event) => {

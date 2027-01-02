@@ -18,6 +18,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Callable, Sequence
 
 POINTING_WORDS = ("this", "that", "these", "those", "it", "them", "here", "there")
+# Unity reports transform.root for every hit. These are organizational parents,
+# never the "whole object" a participant is referring to.
+SCENE_CONTAINER_RE = re.compile(
+    r"^(?:rooms?|environment|architecture|lighting|signage|walls|floors|ceilings|props|exterior.*|perimeter.*|trimandaccents|atmospherefx|(?:w0|t[1-9])_[a-z0-9_]+)$",
+    re.IGNORECASE,
+)
 # Simplified + Traditional Chinese pointing words (longest forms first for greedy matching).
 ZH_PLACE_WORDS = (
     "这里", "这儿", "这边", "这块儿", "这块", "这处", "此处",

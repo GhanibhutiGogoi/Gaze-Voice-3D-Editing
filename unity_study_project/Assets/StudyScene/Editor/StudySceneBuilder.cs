@@ -533,36 +533,6 @@ public static class StudySceneBuilder
 
         // Clean floor zone in front so participants can comfortably test "walk there" / "走到那里".
         CreateSolidBox("Practice_FloorZone", new Vector3(0f, 0.008f, -0.35f), new Vector3(2.60f, 0.016f, 1.35f), matRug, root, true);
-
-        // Simple, clean display bench with 3 unmistakable, generously spaced practice shapes (0.85 m spacing).
-        Material matPlatform = GetOrMakeMat("Mat_Practice_Platform", "Travertine", new Color(0.90f, 0.88f, 0.84f), 0.24f, 0f, Vector2.one, 0.25f);
-        GameObject platform = CreateSolidBox("Practice_Platform", new Vector3(0f, 0.36f, 1.15f), new Vector3(2.50f, 0.72f, 0.68f), matPlatform, root, true);
-        float topY = GetTopY(platform);
-
-        Material matCube = GetOrMakeMat("Mat_Practice_Cube", "Ceramic_Glaze", new Color(0.80f, 0.43f, 0.31f), 0.45f, 0f, Vector2.one, 0.16f);
-        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", "Ceramic_Glaze", new Color(0.24f, 0.50f, 0.58f), 0.72f, 0.04f, Vector2.one, 0.14f);
-        Material matCylinder = GetOrMakeMat("Mat_Practice_Cylinder", "Ceramic_Glaze", new Color(0.93f, 0.90f, 0.85f), 0.52f, 0f, Vector2.one, 0.14f);
-
-        GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        cube.name = "Practice_Cube";
-        cube.transform.SetParent(root, false);
-        cube.transform.localScale = new Vector3(0.30f, 0.30f, 0.30f);
-        cube.transform.position = new Vector3(-0.85f, topY + 0.15f, 1.15f);
-        cube.GetComponent<Renderer>().sharedMaterial = matCube;
-
-        GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        sphere.name = "Practice_Sphere";
-        sphere.transform.SetParent(root, false);
-        sphere.transform.localScale = new Vector3(0.32f, 0.32f, 0.32f);
-        sphere.transform.position = new Vector3(0.0f, topY + 0.16f, 1.15f);
-        sphere.GetComponent<Renderer>().sharedMaterial = matSphere;
-
-        GameObject cylinder = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        cylinder.name = "Practice_Cylinder";
-        cylinder.transform.SetParent(root, false);
-        cylinder.transform.localScale = new Vector3(0.26f, 0.19f, 0.26f);
-        cylinder.transform.position = new Vector3(0.85f, topY + 0.19f, 1.15f);
-        cylinder.GetComponent<Renderer>().sharedMaterial = matCylinder;
     }
 
     static void PopulateStandaloneT1(Transform root, Transform signageRoot, Transform lightingRoot,

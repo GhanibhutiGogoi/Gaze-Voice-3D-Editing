@@ -50,6 +50,28 @@ class SenseVoiceWorkerTest(unittest.TestCase):
         self.assertEqual(args.engine, "sensevoice")
         self.assertTrue(args.download_only)
 
+    def test_selected_language_is_loaded_before_first_command(self):
+        with mock.patch.dict(sys.modules, {"sherpa_onnx": mock.Mock()}), \
+                mock.patch.object(speech_worker, "_resolve_sensevoice_files", return_value=("model", "tokens")), \
+                mock.patch.object(speech_worker.SenseVoiceEngine, "_get_recognizer") as load:
+            speech_worker.SenseVoiceEngine("cached-model", language="en")
+            load.assert_called_once_with("en")
+
+    def test_whisper_finds_dlls_in_optional_cuda_environment_without_pathext(self):
+        runtime = SimpleNamespace(get_cuda_device_count=lambda: 1, get_supported_compute_types=lambda device: {"float16"})
+        with tempfile.TemporaryDirectory() as tmp:
+            libs = Path(tmp) / "laya-cuda" / "Lib" / "site-packages" / "torch" / "lib"
+            libs.mkdir(parents=True)
+            (libs / "cublas64_12.dll").touch()
+            with mock.patch.dict(sys.modules, {"ctranslate2": runtime}), mock.patch.object(sys, "platform", "win32"), \
+                    mock.patch.object(sys, "prefix", str(Path(tmp) / "speech")), \
+                    mock.patch.dict(os.environ, {"PATH": "", "GAZEVOICE_DEVICE": "auto", "PATHEXT": ".EXE"}):
+                self.assertFalse(speech_worker._whisper_cuda_available())
+                (libs / "cudnn64_9.dll").touch()
+                self.assertTrue(speech_worker._whisper_cuda_available())
+                os.environ["GAZEVOICE_DEVICE"] = "cpu"
+                self.assertFalse(speech_worker._whisper_cuda_available())
+
     def test_sensevoice_tokens_to_words_merges_english_and_preserves_cjk_timestamps(self):
         tokens = ["<|zh|>", "<|NEUTRAL|>", "<|Speech|>", "<|withitn|>", "把", "这", "个", "变", "成", "▁red"]
         timestamps = [0.0, 0.0, 0.0, 0.0, 0.10, 0.25, 0.40, 0.55, 0.70, 0.90]
@@ -262,6 +284,15 @@ class Tier0GateTest(unittest.TestCase):
         self.assertGreater(simple["simple_edit"], simple["ignore"])
         zh_chatter = clf.score("你能听见我说话吗麦克风开了吗")
         self.assertGreater(zh_chatter["ignore"], zh_chatter["simple_edit"])
+
+    def test_uncertain_side_talk_and_domain_commands_are_never_silently_dropped(self):
+        uncertain = LayaVerdict(0.29, "ignore", 0.71, {"ignore": 0.71})
+        ignore = LayaVerdict(0.01, "ignore", 0.99, {"ignore": 0.99})
+        self.assertEqual(classify_utterance("a little more please", laya_verdict=uncertain).tier, "llm")
+        self.assertEqual(classify_utterance("a little more please", hands_free=False, laya_verdict=ignore).tier, "llm")
+        self.assertEqual(classify_utterance("Can you undo your changes?", laya_verdict=ignore).reason, "meta_or_choice")
+        for text in ("把这个变蓝", "turn left", "create a lamp"):
+            self.assertEqual(classify_utterance(text, laya_verdict=ignore).reason, "domain_signal")
 
 
 class Tier1DirectPlannerTest(unittest.TestCase):
@@ -493,6 +524,93 @@ class Tier1DirectPlannerTest(unittest.TestCase):
         self.assertEqual(d.tier, "llm")
         self.assertIn("multi_submesh", d.reason)
 
+    def test_incomplete_or_contradictory_requests_never_partially_execute(self):
+        focus = self._gaze_focus()
+        for text in (
+            "delete this and move the other one", "delete this if you can", "select this or that",
+            "make this red and that chair blue", "make this light dusty red", "make this not red",
+            "make this red and make that blue", "make this red and rotate that 90 degrees",
+            "walk forward three steps", "往前走两步",
+            "make this bigger and then delete it", "make this bigger and turn it red and rotate it 90 degrees",
+            "rotate this left vase 90 degrees", "delete this sofa", "rotate this vase to 90 degrees",
+            "rotate this counterclockwise 90 degrees clockwise", "turn left 0 degrees",
+            "把这个椅子改成蓝色", "删除这个和那个", "把左边的花瓶和椅子改成蓝色", "不要把这个改成红色",
+        ):
+            with self.subTest(text=text):
+                plan = plan_direct_unity_action(text, focus, ["Vase_Middle", "Chair"], gaze_mode="on")
+                self.assertEqual(plan.tier, "llm", plan)
+                self.assertFalse(plan.steps)
+
+    def test_study_phrasings_preserve_amount_and_target(self):
+        for text in ("make this vase one point five times taller", "make this 1.5 x taller",
+                     "make this one and a half times taller", "make this 50% taller", "把这个花瓶拉高一点五倍"):
+            with self.subTest(text=text):
+                d = plan_direct_unity_action(text, self._gaze_focus(), gaze_mode="on")
+                self.assertEqual(d.tier, "direct", d)
+                self.assertEqual(d.steps[0].arguments["multiplier"], [1, 1.5, 1])
+        d = plan_direct_unity_action("rotate this around 90 degrees", self._gaze_focus(), gaze_mode="on")
+        self.assertEqual(d.steps[0].arguments["delta"], [0, 90, 0])
+        for text in ("back up", "go back", "move me back"):
+            d = plan_direct_unity_action(text, None)
+            self.assertEqual(d.steps[0].arguments["direction"], "back")
+        focus = self._gaze_focus(name="default (in Sofa_Cushion_Left)", piece={
+            "object": "Rooms", "object_uid": 99,
+            "path": "Rooms/T2_Sofa/ModularSofa/Sofa_Cushion_Left/default",
+        })
+        self.assertEqual(plan_direct_unity_action("make this sofa yellow", focus, gaze_mode="on").tier, "llm")
+        for text in ("make this seat cushion yellow", "把这个坐垫改成黄色"):
+            d = plan_direct_unity_action(text, focus, gaze_mode="on")
+            self.assertEqual(d.tier, "direct", d)
+            self.assertEqual(d.target_uid, 42)
+
+    def test_weak_gaze_and_containers_never_get_direct_edits(self):
+        focus = self._gaze_focus()
+        top = focus["gaze"]["targets"][0]["candidates"]
+        top[0]["score"] = 0.2
+        self.assertEqual(plan_direct_unity_action("delete this", focus, gaze_mode="on").tier, "llm")
+        top[0]["score"] = 0.61
+        top.append({"uid": 22, "name": "Vase_Left", "score": 0.39})
+        self.assertEqual(plan_direct_unity_action("rotate this 90 degrees", focus, gaze_mode="on").tier, "llm")
+        for name in ("Rooms", "T1_Vases", "Architecture"):
+            self.assertEqual(plan_direct_unity_action("delete this", self._gaze_focus(name=name), gaze_mode="on").tier, "llm")
+            self.assertEqual(plan_direct_unity_action("delete this", {"selected_ids": [42], "selected": [name]}).tier, "llm")
+            self.assertEqual(plan_direct_unity_action(f"delete {name}", None, [name]).tier, "llm")
+
+    def test_nested_room_container_never_promotes_transform_to_rooms_root(self):
+        # Regression: looking at Rooms/T1_Vases/Vase_Middle/default must rotate Vase_Middle, NEVER Rooms!
+        focus = self._gaze_focus(
+            uid=5497558171609,
+            name="default (in Vase_Middle)",
+            piece={
+                "object": "Rooms",
+                "object_uid": 5497558171986,
+                "path": "Rooms/T1_Vases/Vase_Middle/default",
+                "material": "Mat_Vase_Middle",
+            },
+        )
+        d = plan_direct_unity_action(
+            "Can you rotate this vase for like 90 degrees.",
+            focus,
+            ["Rooms", "T1_Vases", "Vase_Middle", "Vase_Left", "default"],
+            gaze_mode="on",
+        )
+        self.assertEqual(d.tier, "direct", d)
+        self.assertIsNone(d.target_uid)
+        self.assertEqual(d.target_query, "Vase_Middle")
+        self.assertEqual(d.target_name, "Vase_Middle")
+        self.assertEqual(d.steps[0].kind, "rotate")
+        self.assertEqual(d.steps[0].arguments["delta"], [0.0, 90.0, 0.0])
+
+        # If immediate parent isn't uniquely resolvable in scene_names, escalate safely instead of touching Rooms.
+        esc = plan_direct_unity_action(
+            "rotate this 90 degrees",
+            focus,
+            ["Rooms", "Vase_Middle", "Vase_Middle"],
+            gaze_mode="on",
+        )
+        self.assertEqual(esc.tier, "llm")
+        self.assertIn("nested_prefab_target", esc.reason)
+
 
 class DirectUnityBridge(VRBridge):
     """VRBridge extended with real Unity fixed-tool handlers for direct execution tests."""
@@ -511,6 +629,8 @@ class DirectUnityBridge(VRBridge):
         self.fail_color_error: str | None = None
 
     def request(self, req, timeout=None):
+        if req["cmd"] == "scene_names":
+            return {"ok": True, "names": list(dict.fromkeys(o["name"] for o in self.objects))}
         if req["cmd"] == "tool":
             name, args = req["name"], dict(req.get("arguments") or {})
             self.tool_calls.append((name, args))
@@ -610,6 +730,41 @@ class FastRouterVoiceServiceTest(VoiceTestBase):
         self.assertTrue(s.fast_router)
         self.assertFalse(update_settings(s, {"fast_router": False}).fast_router)
         self.assertEqual(update_settings(s, {"stt_engine": "sensevoice"}).stt_engine, "sensevoice")
+
+    def test_nested_vase_and_undo_rehearsal(self):
+        self.bridge.samples = looking(88, "default", (1, 1, 1), parent="Vase_Middle", root="Rooms", root_uid=99,
+                                      path="Rooms/T1_Vases/Vase_Middle/default")
+        self.bridge.objects[1].update(name="default", parent="Vase_Middle")
+        self.stt = FakeStt(["Can you rotate this vase for like 90 degrees.", "Go back.", "Do your changes, it's wrong."],
+                           words=[{"text": "this", "start": 0.4, "end": 0.6}])
+        self.build(host="unity", vr=True, gaze_mode="on", fast_router=True).start()
+        self.assertEqual(self.speak()["route"], "fast_direct")
+        self.assertEqual(self.bridge.tool_calls[-1], ("transform_object", {"target": 42, "rotation": [0, 100, 0]}))
+        self.assertEqual(self.speak()["route_reason"], "direct:walk_dir")
+        self.assertEqual(self.bridge.undos, 0)
+        self.assertEqual(self.speak()["kind"], "undo")
+        self.assertEqual(self.bridge.undos, 1)
+        self.assertFalse(self.refiner.sent or self.editor.sent)
+
+    def test_named_cushion_without_gaze_colors_only_its_renderer(self):
+        self.bridge.objects[0].update(name="Sofa_Cushion_Left", parent="ModularSofa")
+        self.bridge.objects[1].update(name="default", parent="Sofa_Cushion_Left")
+        self.bridge.details[42].update(name="Sofa_Cushion_Left", components=["Transform"])
+        self.stt = FakeStt(["paint the left cushion red"])
+        self.build(host="unity", vr=True, gaze_mode="off", fast_router=True).start()
+        self.assertEqual(self.speak()["route"], "fast_direct")
+        self.assertEqual(self.bridge.tool_calls[-1], ("set_color", {"target": 88, "color": "#D32F2F"}))
+        self.assertFalse(self.refiner.sent or self.editor.sent)
+
+    def test_stale_nested_gaze_does_not_transform_a_replacement_parent(self):
+        self.bridge.samples = looking(1234, "default", (1, 1, 1), parent="Vase_Middle", root="Rooms", root_uid=99,
+                                      path="Rooms/T1_Vases/Vase_Middle/default")
+        self.stt = FakeStt(["rotate this vase 90 degrees"], words=[{"text": "this", "start": 0.4, "end": 0.6}])
+        self.build(host="unity", vr=True, gaze_mode="on", fast_router=True).start()
+        rec = self.speak()
+        self.assertEqual(rec["stage"], "failed")
+        self.assertEqual(self.bridge.tool_calls, [("get_scene_objects", {})])
+        self.assertFalse(self.refiner.sent or self.editor.sent)
 
         t = TempCtx(which={"ffmpeg": "/usr/bin/ffmpeg", "uv": "/usr/bin/uv"})
         self.addCleanup(t.cleanup)
@@ -829,28 +984,33 @@ class LayaEndToEndVoiceTest(VoiceTestBase):
         self.assertEqual(svc.snapshot()["router"]["backend"], "laya")
         return svc
 
-    def test_laya_approves_direct_edit_and_vetoes_complex_edit(self):
+    def test_rules_handle_clear_edits_and_laya_checks_unfamiliar_speech(self):
         words = [{"text": "make", "start": 0.1, "end": 0.3}, {"text": "this", "start": 0.4, "end": 0.6}, {"text": "red", "start": 0.7, "end": 0.9}]
-        self.stt = FakeStt(["make this red", "make this antique red"], words=words)
-        self._start_with_laya()
+        self.stt = FakeStt(["make this red", "make this antique red", "antique patina please"], words=words)
+        svc = self._start_with_laya()
 
-        # 1) Simple command -> Laya approves -> direct Unity set_color (0 LLM calls!)
+        # No neural inference on a known command.
         rec1 = self.speak()
         self.assertEqual(rec1["stage"], "done", rec1["error"])
-        self.assertEqual(rec1["route"], "laya_direct")
-        self.assertEqual(rec1["model"], "laya-multilingual")
-        self.assertEqual(rec1["laya"]["intent"], "simple_edit")
+        self.assertEqual(rec1["route"], "fast_direct")
+        self.assertEqual(rec1["model"], "fast-router")
+        self.assertIsNone(rec1["laya"])
         self.assertEqual(self.refiner.sent, [])
         self.assertEqual(self.editor.sent, [])
         self.assertEqual(self.bridge.tool_calls, [("set_color", {"target": 42, "color": "#D32F2F"})])
 
-        # 2) Nuanced "antique red" -> Laya predicts complex_llm -> vetoes Tier 1 -> full LLM runs!
+        # The complex guard routes directly to the full pipeline.
         rec2 = self.speak()
         self.assertEqual(rec2["stage"], "done", rec2["error"])
         self.assertEqual(rec2["route"], "llm")
-        self.assertEqual(rec2["laya"]["intent"], "complex_llm")
+        self.assertIsNone(rec2["laya"])
+        self.assertEqual(rec2["route_reason"], "complex_guard")
         self.assertEqual(len(self.refiner.sent), 1)
         self.assertEqual(len(self.editor.sent), 1)
+        self.assertEqual(svc.snapshot()["router"]["device"], "cpu-fake")
+        rec3 = self.speak()
+        self.assertEqual(rec3["laya"]["intent"], "complex_llm")
+        self.assertEqual(rec3["route"], "llm")
 
 
 if __name__ == "__main__":

@@ -439,6 +439,37 @@ class VoiceTestBase(unittest.TestCase):
         return next(r for r in self.service.recent if r["id"] == public["id"])
 
 
+class WarmupVoiceTest(VoiceTestBase):
+    def test_navigation_only_no_files_history_events_or_brains(self):
+        self.stt.texts = ["walk forward"]
+        moves = []
+        request = self.bridge.request
+
+        def capture(req, *args, **kwargs):
+            if req["cmd"] == "tool":
+                moves.append(req)
+                return {"ok": True}
+            return request(req, *args, **kwargs)
+
+        self.bridge.request = capture
+        service = self.build(host="unity", practice=True, fast_router=True)
+        service.start()
+        service.ptt("down", 1002.0)
+        service.ptt("up", 1003.0)
+        wait_for(lambda: len(moves) == 1)
+        self.assertIsInstance(self.stt.calls[0][0], bytes)
+        service.say("Make this blue")
+        service.undo()
+        service.say("Walk back")
+        wait_for(lambda: len(moves) == 2 and service.state == "ready")
+        self.assertEqual([m["name"] for m in moves], ["walk_to", "walk_to"])
+        self.assertEqual([m["arguments"]["direction"] for m in moves], ["forward", "back"])
+        self.assertFalse(self.bridge.undos)
+        self.assertEqual(self.editors_made, 0)
+        self.assertFalse(service.snapshot()["recent"])
+        self.assertFalse(any(Path(self.tmp.name).iterdir()))
+
+
 class UnityReloadTest(VoiceTestBase):
     def test_unity_reloading_scripts_still_leaves_one_undo_step(self):
         self.bridge = ReloadingBridge()

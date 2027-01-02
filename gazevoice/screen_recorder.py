@@ -410,7 +410,8 @@ class _WindowsWindowCapturer:
     def start(self, wait_seconds: float = 1.5) -> bool:
         self._thread = threading.Thread(target=self._run, daemon=True, name="study-unity-window-cap")
         self._thread.start()
-        self._ready.wait(timeout=wait_seconds)
+        if not self._ready.wait(timeout=wait_seconds):
+            self.error = "Timed out waiting for the first Unity window frame."
         return not self.error
 
     def stop(self, timeout: float = 4.0) -> None:
@@ -684,6 +685,8 @@ class _WindowsWindowCapturer:
             if not self._ready.is_set():
                 self.error = str(exc)
         finally:
+            if not has_frame and not self.error:
+                self.error = "Unity window capture ended before the first frame."
             self._ready.set()
             if pipe is not None:
                 try:
@@ -949,6 +952,12 @@ class ScreenRecorder:
             out["compression"] = dict(self._state.get("compression") or {})
             return out
 
+    @property
+    def started_at(self) -> float | None:
+        """Epoch seconds for the active capture, before the FFmpeg startup check."""
+        with self._lock:
+            return self._start_t
+
     def start(
         self,
         out_dir: Path,
@@ -999,6 +1008,7 @@ class ScreenRecorder:
             compressed_path = out_dir / f"{stem}.mp4"
             proc: subprocess.Popen | None = None
             capturer: _WindowsWindowCapturer | None = None
+            start_t: float | None = None
             err = ""
 
             if windows and self._resolve_region is None:
@@ -1019,6 +1029,9 @@ class ScreenRecorder:
                         p = platforms.spawn(platforms.command_argv(pipe_argv), **_spawn_kwargs(pipe_stdin=True))
                         cap = _WindowsWindowCapturer(hwnd, dst_w, dst_h, cfg.fps, p)
                         if cap.start():
+                            # The first Unity frame is available. The following
+                            # process check runs while frames are already flowing.
+                            start_t = clock()
                             deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
                             while time.monotonic() < deadline:
                                 if p.poll() is not None:
@@ -1052,7 +1065,7 @@ class ScreenRecorder:
                 def try_launch(
                     region_rect: tuple[int, int, int, int] | None,
                     win_crop: tuple[int, int, int, int] | None,
-                ) -> tuple[subprocess.Popen | None, str]:
+                ) -> tuple[subprocess.Popen | None, float | None, str]:
                     argv = build_capture_argv(
                         ffmpeg_bin,
                         raw_path,
@@ -1067,27 +1080,27 @@ class ScreenRecorder:
                     try:
                         p = platforms.spawn(platforms.command_argv(argv), **_spawn_kwargs(pipe_stdin=True))
                     except OSError as exc:
-                        return None, f"Couldn't start ffmpeg screen recording: {exc}"
+                        return None, None, f"Couldn't start ffmpeg screen recording: {exc}"
+                    launched_at = clock()
                     deadline = time.monotonic() + _STARTUP_CHECK_SECONDS
                     while time.monotonic() < deadline:
                         if p.poll() is not None:
                             stderr_bytes = p.stderr.read() if p.stderr is not None else b""
                             _close_pipes(p)
-                            return None, _friendly_capture_error(
+                            return None, None, _friendly_capture_error(
                                 stderr_bytes.decode("utf-8", errors="replace"), windows=windows,
                             )
                         time.sleep(0.05)
-                    return p, ""
+                    return p, launched_at, ""
 
-                proc, err = try_launch(win_region, mac_crop)
+                proc, start_t, err = try_launch(win_region, mac_crop)
                 if proc is None and (win_region is not None or mac_crop is not None):
-                    proc, err = try_launch(None, None)
+                    proc, start_t, err = try_launch(None, None)
             if proc is None:
                 self._state["status"] = "error"
                 self._state["error"] = err
                 return self.status()
 
-            start_t = clock()
             self._proc = proc
             self._capturer = capturer
             self._ffmpeg_bin = ffmpeg_bin
@@ -1128,6 +1141,8 @@ class ScreenRecorder:
         proc = self._proc
         if proc is None:
             return self.status()
+        # Finalizing the container and joining the capture thread can take seconds.
+        end_t = clock()
         capturer = self._capturer
         self._capturer = None
         raw_path = self._raw_path
@@ -1135,6 +1150,7 @@ class ScreenRecorder:
         ffmpeg_bin = self._ffmpeg_bin
         cfg = self._config
         start_t = self._start_t
+        self._start_t = None
         self._proc = None
 
         if capturer is not None:
@@ -1144,7 +1160,6 @@ class ScreenRecorder:
             _graceful_stop_process(proc)
         _close_pipes(proc)
 
-        end_t = clock()
         duration_s = round(max(0.0, end_t - start_t), 2) if start_t is not None else None
         raw_size_mb = _file_size_mb(raw_path) if raw_path is not None else None
         self._state["unity_screen_recording_end_ts"] = _iso_ts(end_t)

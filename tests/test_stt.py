@@ -45,6 +45,11 @@ class SpeechServiceTest(unittest.TestCase):
         self.assertIn("seconds", second)
         self.assertTrue(self.service.alive)
 
+    def test_practice_accepts_in_memory_pcm_without_an_audio_file(self):
+        self.service.start(timeout=20)
+        self.assertEqual(self.service.transcribe(b"\0\0" * 16000)["text"], "make this twice as tall")
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [self.audio])
+
     def test_bad_audio_raises_readable_error(self):
         self.service.start(timeout=20)
         with self.assertRaises(SpeechError) as caught:

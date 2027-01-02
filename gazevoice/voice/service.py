@@ -275,13 +275,15 @@ class VoiceService:
         hands_free: bool | None = None,
         language: str = "auto",
         fast_router: bool = False,
+        practice: bool = False,
     ):
         self.logs_dir = Path(logs_dir)
         self.bus = bus
         self.factories = factories
         self.engine = engine
         self.language = language
-        self.fast_router = bool(fast_router)
+        self.practice = practice
+        self.fast_router = bool(fast_router) and not practice
         self.brain = brain
         self.host = host
         self.vr = vr  # Unity VR: Unity plays to a headset, hands-free voice and eye/head gaze
@@ -349,6 +351,8 @@ class VoiceService:
                 "reason": self.reason,
                 "brain": self.brain,
                 "engine": self.engine,
+                "speech_device": getattr(self._stt, "device", ""),
+                "practice": self.practice,
                 "host": self.host,
                 "vr": self.vr,
                 "hands_free": self.hands_free,
@@ -478,6 +482,8 @@ class VoiceService:
         return applied
 
     def _idle_hint(self) -> str:
+        if self.practice and not self._muted:
+            return 'Practice · Say “Walk forward” or “Walk back”'
         if self.hands_free:
             if self._muted:
                 return "Listening paused · resume in dashboard"
@@ -585,10 +591,11 @@ class VoiceService:
         self._step(run, "Loading speech-to-text (the first time takes a while)…")
         stt = self._attach(run, "_stt", self.factories.stt())
         stt.start()
-        self._step(run, f"Starting the brain and connecting it to {self.host_label}…")
-        sessions = [self._attach(run, "_refiner", self.factories.refiner()),
-                    self._attach(run, "_editor", self.factories.editor())]
-        self._start_sessions(sessions)
+        if not self.practice:
+            self._step(run, f"Starting the brain and connecting it to {self.host_label}…")
+            sessions = [self._attach(run, "_refiner", self.factories.refiner()),
+                        self._attach(run, "_editor", self.factories.editor())]
+            self._start_sessions(sessions)
         self._step(run, "Checking the microphone…")
         if mic.heard_only_silence():
             raise MicError(SILENCE_HELP)
@@ -1004,6 +1011,7 @@ class VoiceService:
             "provider": None,  # the API provider it ran on, if any
             "effort": None,
             "audio": None,
+            "speech_device": "",
             "refine_error": None,
             "refiner_reply": None,
             "gaze": None,  # what the pointing words referred to, when gaze was asked
@@ -1019,6 +1027,8 @@ class VoiceService:
             "_t1": 0.0,
             "_stop": False,
         }
+        if self.practice:
+            return record
         with self._lock:
             if len(self.recent) == self.recent.maxlen:  # this one pushes the oldest off the list, and its pictures go too
                 self._sent_pictures.drop(self.recent[0]["id"])
@@ -1041,9 +1051,12 @@ class VoiceService:
         return self.logs_dir / "commands" / record["id"]
 
     def _update(self, record: dict) -> None:
-        self.bus.publish("voice.command", self._public(record))
+        if not self.practice:
+            self.bus.publish("voice.command", self._public(record))
 
     def _save(self, record: dict) -> None:
+        if self.practice:
+            return
         try:
             folder = self._record_dir(record)
             folder.mkdir(parents=True, exist_ok=True)
@@ -1053,6 +1066,8 @@ class VoiceService:
 
     def _capture_context(self, record: dict) -> None:
         """What was in focus when the command was spoken (selection now; gaze later)."""
+        if self.practice:
+            return
         if self.host == "unity" and record["source"] == "voice" and self._gaze is not None and self.gaze_mode != "off":
             view = self._bridge_call({"cmd": "gaze_view"})
             record["_gaze_view"] = view.get("viewport_id") if view and view.get("ok") else None
@@ -1429,8 +1444,11 @@ class VoiceService:
             self._fail(record, SILENCE_HELP)
             return
         auto = bool(record.get("_auto"))
-        audio = write_wav(self._record_dir(record) / "audio.wav", pcm)
-        record["audio"] = str(audio)
+        if self.practice:
+            audio = pcm
+        else:
+            audio = write_wav(self._record_dir(record) / "audio.wav", pcm)
+            record["audio"] = str(audio)
         record["stage"] = "transcribing"
         self._update(record)
         if not (auto and self._edit_stage is not None):
@@ -1454,6 +1472,7 @@ class VoiceService:
             self._fail(record, str(exc))
             return
         record["timings"]["stt"] = round(time.monotonic() - began, 2)
+        record["speech_device"] = getattr(stt, "device", "")
         record["heard"] = (result.get("text") or "").strip()
         record["words"] = result.get("words") or []
         if not record["heard"]:
@@ -1462,7 +1481,10 @@ class VoiceService:
                 return
             self._fail(record, "Didn't catch that. Hold the key while you speak.")
             return
-        meta = meta_command(record["heard"])
+        if self.practice:
+            self._route(record, run)
+            return
+        meta = meta_command(record["heard"], vr=self.vr)
         with self._lock:
             in_choice = self._choice is not None and choice_number(record["heard"]) is not None
         if not meta and not in_choice:
@@ -1475,7 +1497,9 @@ class VoiceService:
                     hands_free=auto,
                     deterministic_only=True,
                 )
-                if pre_gate.tier == "ignore":
+                if pre_gate.tier == "ignore" or (self.host == "unity" and pre_gate.reason == "domain_signal"):
+                    # No neural round trip when speech is clearly about the scene.
+                    # The planner still has to resolve the entire request against fresh gaze.
                     gate = pre_gate
                 else:
                     router = self._router
@@ -1539,7 +1563,11 @@ class VoiceService:
         return fresh
 
     def _route(self, record: dict, run: _Run) -> None:
-        meta = meta_command(record["heard"])
+        if self.practice:
+            # No history commands, cloud fallback or scene edits during orientation.
+            run.edit_q.put(record)
+            return
+        meta = meta_command(record["heard"], vr=self.vr)
         if meta == "stop":
             self._meta("stop", record, run)
             return
@@ -2186,6 +2214,7 @@ class VoiceService:
         target_parent: str | None = None
         needs_parent_check = any(step.kind == "move_to_point" for step in decision.steps)
 
+        color_uid = None
         if decision.needs_target:
             if target_uid is not None:
                 gaze_targets = ((record.get("focus") or {}).get("gaze") or {}).get("targets") or []
@@ -2215,6 +2244,28 @@ class VoiceService:
                 target_uid = matches[0]["id"]
                 target_name = str(matches[0].get("name") or target_name)
                 target_parent = matches[0].get("parent")
+                children = [o for o in objects if isinstance(o, dict) and o.get("parent") == target_name]
+                if decision.use_whole_object:
+                    # The parent was inferred from a hit on a generic child. It
+                    # must still own that exact child when the queued edit runs.
+                    targets = ((record.get("focus") or {}).get("gaze") or {}).get("targets") or []
+                    child_ids = {o.get("id") for o in children}
+                    if not targets or any(t["candidates"][0]["uid"] not in child_ids for t in targets):
+                        self._fail(record, "The gaze target changed. Point at it and speak again.")
+                        return True
+                if any(s.kind == "set_color" for s in decision.steps) and children:
+                    # In the study assets the named Transform owns one mesh called
+                    # "default". Only descend through this unambiguous layout.
+                    if len(children) != 1 or children[0].get("name") != "default":
+                        return False
+                    color_uid = children[0].get("id")
+                    if not isinstance(color_uid, int):
+                        return False
+                    parent_info = self._bridge_call(
+                        {"cmd": "tool", "name": "get_object_details", "arguments": {"target": target_uid}}
+                    )
+                    if not parent_info or parent_info.get("components") != ["Transform"]:
+                        return False
             else:
                 return False
 
@@ -2280,7 +2331,7 @@ class VoiceService:
                     tool_args["target"] = target_uid
             elif step.kind == "set_color":
                 tool_name = "set_color"
-                tool_args = {"target": target_uid, "color": step.arguments["color"]}
+                tool_args = {"target": color_uid if color_uid is not None else target_uid, "color": step.arguments["color"]}
             elif step.kind == "rotate":
                 dx, dy, dz = step.arguments["delta"]
                 cur_rot = [
@@ -2358,6 +2409,13 @@ class VoiceService:
         return True
 
     def _edit(self, record: dict, run: _Run) -> None:
+        if self.practice:
+            decision = plan_direct_unity_action(record["heard"], None)
+            if decision.reason in ("direct:walk_dir", "direct:walk_turn"):
+                if self._execute_direct_unity(record, decision, run):
+                    return
+            self._done(record, self._idle_hint(), "idle")
+            return
         if record["kind"] in ("undo", "redo"):
             self._meta(record["kind"], record, run)
             return
@@ -2414,20 +2472,13 @@ class VoiceService:
         else:
             if self.fast_router and self.host == "unity":
                 route_began = time.monotonic()
-                verdict = record.get("_laya")
-                router = self._router
-                if verdict is None and router is not None and getattr(router, "alive", False):
-                    verdict = router.classify(record["heard"], scene_objects=record["names"], hands_free=False)
-                    if verdict is not None:
-                        record["_laya"] = verdict
-                        record["laya"] = verdict.to_dict()
+                # Typed requests have no open-mic side talk to classify.
                 decision = plan_direct_unity_action(
                     record["heard"],
                     record["focus"],
                     record["names"],
                     gaze_mode="off",
                     notice=record["_notice"],
-                    laya_verdict=verdict,
                 )
                 record["timings"]["route"] = round(time.monotonic() - route_began, 3)
                 if decision.tier == "direct":

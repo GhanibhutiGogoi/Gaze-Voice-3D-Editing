@@ -115,13 +115,13 @@ public class StudyTaskSideHud : MonoBehaviour
                     "Speak naturally · Say \"Undo\" anytime");
             default:
                 return new TaskCard(
-                    "WARM-UP · PRACTICE",
-                    "Try Voice Editing & Walking",
-                    "1. Change the sphere color (\"Make this blue\")\n" +
-                    "2. Rotate or scale the cube (\"Rotate 45°\")\n" +
-                    "3. Say \"Undo\" to revert · Try \"Walk there\"",
-                    "热身练习：改球颜色 · 旋转/缩放方块 · 说“撤销” · 试说“走到那里”",
-                    "Not scored · Take your time to get comfortable");
+                    "WARM-UP · FREE PRACTICE",
+                    "Explore the room",
+                    "Look around at your own pace.\n" +
+                    "Say \"Walk forward\" to reach the rug.\n" +
+                    "Say \"Walk back\" to return.",
+                    "自由热身：环顾四周。说“向前走”到地毯上，再说“向后走”返回。",
+                    "No timer or recording · Take your time");
         }
     }
 

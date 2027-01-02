@@ -70,7 +70,8 @@ def _step_missing(states, step: str, label: str, source: str | None, settings: S
 
 
 def voice_readiness(
-    states: Mapping[str, ComponentState], sources: Mapping[str, str | None] | str | None, settings: Settings | None = None
+    states: Mapping[str, ComponentState], sources: Mapping[str, str | None] | str | None, settings: Settings | None = None,
+    *, practice: bool = False,
 ) -> list[str]:
     """What has to be fixed before voice can start, in plain words. Empty means ready."""
     from ..workflow import as_sources
@@ -95,7 +96,7 @@ def voice_readiness(
             missing.append(f"{label} is still being checked.")
         elif state.health not in good:
             missing.append(f"{label}: {state.summary}")
-        if cid == "speech":
+        if cid == "speech" and not practice:
             for step, step_label in STEP_LABELS:
                 line = _step_missing(states, step, step_label, sources[step], settings)
                 if line:
@@ -104,7 +105,7 @@ def voice_readiness(
 
 
 def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: KeyStore | None = None,
-                control_url: str | None = None, logs_dir: Path | None = None) -> VoiceService:
+                control_url: str | None = None, logs_dir: Path | None = None, *, practice: bool = False) -> VoiceService:
     """A VoiceService wired to the selected editor host, mic, speech engine and brains.
 
     `control_url` is where the dashboard is. Unity's built-in MCP server uses it to reach ML-Agents training.
@@ -257,7 +258,7 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         elif laya_installed(paths):
             laya_unit = LayaRouter(ctx)
             router = lambda: LayaService(
-                laya_unit.python,
+                laya_unit.runtime_python,
                 LAYA_WORKER,
                 LAYA_MODEL,
                 env={"HF_HUB_OFFLINE": "1", "USE_TF": "0"},
@@ -267,7 +268,8 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         bridge=bridge_factory,
         mic=mic,
         # The model was downloaded when speech-to-text was installed; loading it never needs the network.
-        stt=lambda: SpeechService(speech.python, WORKER, engine.key, engine.model, env={"HF_HUB_OFFLINE": "1"}),
+        stt=lambda: SpeechService(speech.python, WORKER, engine.key, engine.model,
+                                  env={"HF_HUB_OFFLINE": "1"}, language=settings.stt_language),
         refiner=refiner,
         editor=editor,
         gaze=gaze,
@@ -276,9 +278,10 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr and settings.gaze_source == "camera" else None,
         router=router,
     )
-    return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key, brain=sources["editor"], host=host, vr=vr,
+    return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key,
+                        brain="local" if practice else sources["editor"], host=host, vr=vr, practice=practice,
                         gaze_mode=gaze_mode, gaze_source=settings.gaze_source,
                         camera=ctx.camera if gaze is camera_gaze else None, overlay=ctx.camera,
                         hands_free=True if vr else settings.hands_free,
                         language=settings.stt_language,
-                        fast_router=settings.fast_router)
+                        fast_router=settings.fast_router and not practice)

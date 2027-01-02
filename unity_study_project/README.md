@@ -8,7 +8,7 @@ All rooms open onto a sunlit central courtyard featuring a cedar pergola, reflec
 
 | Room | Task ID | Purpose | Key Target Objects |
 | --- | --- | --- | --- |
-| **W0 (South)** | `W0` | Welcome & Warm-Up (Not Scored) | `Practice_Pedestal`, `Practice_Sphere`, `Practice_Sculpture`, `Practice_Bowl`, `Sign_W0_Welcome`, `Sign_W0_Task` |
+| **W0** | `W0` | Unrecorded navigation practice | Look around and use “Walk forward” and “Walk back” near `Practice_FloorZone`. |
 | **T1 (SW)** | `T1` | Rotate & Resize Only the Middle Vase | `Credenza`, `Vase_Left`, `Vase_Middle` (twin-handle porcelain), `Vase_Right`, `Sign_T1_Instructions` |
 | **T2 (NW)** | `T2` | Recolor Modular Sofa Cushions & Frame | `ModularSofa` (`Sofa_Frame`, `Sofa_Cushion_Left`, `Sofa_Cushion_Middle`, `Sofa_Cushion_Right`), `Sign_T2_Instructions` |
 | **T3 (NE)** | `T3` | Move Both Beige Chairs to Coffee Table | `CoffeeTable`, `LivingRug`, `Chair_Beige_1`, `Chair_Blue_1`, `Chair_Beige_2`, `Chair_Blue_2`, `Sign_T3_Instructions` |

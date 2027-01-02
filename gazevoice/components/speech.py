@@ -40,7 +40,7 @@ SENSEVOICE_ENGINE = EngineSpec(
 )
 FASTER_WHISPER_ENGINE = EngineSpec(
     "faster-whisper",
-    "Whisper small (CPU int8)",
+    "Whisper small (CUDA or CPU)",
     "faster-whisper",
     "faster_whisper",
     "Systran/faster-whisper-small",
@@ -74,7 +74,7 @@ def engine_choices() -> list[list[str]]:
         ]
     return [
         ["sensevoice", "SenseVoice (Fast EN+中文)"],
-        ["whisper", "Whisper small (CPU)"],
+        ["whisper", "Whisper small (CUDA or CPU)"],
     ]
 
 
@@ -287,5 +287,7 @@ class Speech(Component):
         except (ValueError, IndexError):
             detail = " ".join((result.stderr or result.stdout).split())[-300:]
             raise JobError(f"Transcription failed: {detail or f'exit {result.returncode}'}") from None
+        if reply.get("device"):
+            job.log(f"Speech device: {reply['device']}")
         job.log(f"Heard: “{reply.get('text', '')}” in {reply.get('seconds')} s (model load {reply.get('load_seconds')} s)")
         return {"text": reply.get("text", ""), "seconds": reply.get("seconds"), "load_seconds": reply.get("load_seconds")}

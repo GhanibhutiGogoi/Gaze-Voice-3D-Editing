@@ -66,22 +66,22 @@ MODALITIES = ("voice_only", "voice_gaze")
 MODALITY_PLANS: dict[str, dict[str, Any]] = {
     "both_voice_first": {
         "id": "both_voice_first",
-        "label": "Both: Voice Only → Voice + Gaze (8 trials + W0)",
+        "label": "Both: Voice Only → Voice + Gaze (8 trials)",
         "blocks": ("voice_only", "voice_gaze"),
     },
     "both_gaze_first": {
         "id": "both_gaze_first",
-        "label": "Both: Voice + Gaze → Voice Only (8 trials + W0)",
+        "label": "Both: Voice + Gaze → Voice Only (8 trials)",
         "blocks": ("voice_gaze", "voice_only"),
     },
     "voice_only": {
         "id": "voice_only",
-        "label": "Voice Only run only (4 trials + W0)",
+        "label": "Voice Only run only (4 trials)",
         "blocks": ("voice_only",),
     },
     "voice_gaze": {
         "id": "voice_gaze",
-        "label": "Voice + Gaze run only (4 trials + W0)",
+        "label": "Voice + Gaze run only (4 trials)",
         "blocks": ("voice_gaze",),
     },
 }
@@ -120,39 +120,11 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "room_id": "W0_WarmUp",
         "scene_path": "Assets/Scenes/GazeVoice VR.unity",
         "short": "Warm-Up",
-        "title": "Practice Color, Transform, Undo & Walking (Not Scored)",
+        "title": "Get comfortable moving around",
         "scored": False,
-        "goal": "Practice on the 3 clean shapes: change the sphere's color, rotate or resize the cube, say 'Undo', and try 'Walk there'.",
-        "acceptance": "Confirm voice, gaze (when enabled), Undo, and walking feel comfortable before starting T1-T4.",
-        "goals": (
-            {
-                "goal_id": "W0_G1",
-                "goal_type": "color",
-                "target_object_id": "Practice_Sphere",
-                "target_part_id": "",
-                "target_property": "material.color",
-                "target_value": "requested_color",
-                "tolerance": "qualitative",
-            },
-            {
-                "goal_id": "W0_G2",
-                "goal_type": "transform",
-                "target_object_id": "Practice_Cube",
-                "target_part_id": "",
-                "target_property": "transform",
-                "target_value": "rotated_or_scaled",
-                "tolerance": "qualitative",
-            },
-            {
-                "goal_id": "W0_G3",
-                "goal_type": "undo",
-                "target_object_id": "Practice_Sphere",
-                "target_part_id": "",
-                "target_property": "history.undo",
-                "target_value": "reverted",
-                "tolerance": "exact",
-            },
-        ),
+        "goal": "Look around the room. Say “Walk forward” to reach the rug, then “Walk back” to return.",
+        "acceptance": "Continue when you feel comfortable. Take as long as you like.",
+        "goals": (),
     },
     {
         "id": "T1",
@@ -792,6 +764,7 @@ class StudyTracker:
             "scored": trial["scored"],
             "status": trial["status"],
             "completion_status": trial["status"],
+            "attempt_count": trial["attempt_count"],
             "started_at": trial["started_at"],
             "finished_at": trial["finished_at"],
             "trial_start_ts": _iso_ts(trial["started_at"]),
@@ -872,6 +845,8 @@ class StudyTracker:
     def _resolve_trial_key_locked(self, key_or_task: str, modality: str | None = None) -> str:
         s = self._session
         assert s is not None
+        if split_trial_key(key_or_task)[1] == "W0" or modality == "warmup":
+            raise ValueError("Warm-up is for practice only. Choose T1–T4 to time or record a trial.")
         if modality is not None:
             if modality not in ("warmup", *MODALITIES):
                 raise ValueError(f"Unknown modality: {modality}")
@@ -902,6 +877,21 @@ class StudyTracker:
             if cand in s["trials"]:
                 return cand
         raise ValueError(f"Unknown task_id: {key_or_task}")
+
+    def prepare_trial(self, task_id: str | None, *, modality: str | None = None,
+                      recording: bool = False, reset: bool = False) -> dict[str, Any]:
+        """Resolve a dashboard selection without starting a clock or changing the scene."""
+        with self._lock:
+            s = self._session
+            if s is None or s["ended_at"] is not None:
+                raise ValueError("Start a participant session first.")
+            key = self._resolve_trial_key_locked(task_id or s["active_task_id"] or "", modality)
+            active = s["active_task_id"]
+            if active and not ((recording or reset) and active == key):
+                raise ValueError(f"Finish or reset {active} before switching rooms or starting another trial.")
+            if self._recording_task_id and not (reset and self._recording_task_id == key):
+                raise ValueError("Stop the current screen recording first.")
+            return self._trial_view(s["trials"][key], self.clock())
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -1022,23 +1012,9 @@ class StudyTracker:
             csv_path = self.studies_dir / f"{session_id}_trials.csv"
             goals_csv_path = self.studies_dir / f"{session_id}_goals.csv"
             task_order = list(LATIN_SQUARE_ORDERS[order_index])
-            ordered_rooms = ["W0", *task_order]
-            room_sequence = "->".join(TASK_BY_ID[tid]["room_id"] for tid in ordered_rooms)
-
-            trial_order: list[str] = ["W0"]
-            trials: dict[str, dict[str, Any]] = {
-                "W0": _fresh_trial(
-                    TASK_BY_ID["W0"],
-                    trial_key="W0",
-                    modality="warmup",
-                    block_index=0,
-                    gaze_mode=eff_gaze_mode,
-                    trial_index=0,
-                    log_file=str(json_path),
-                    scored_by=exp_id,
-                    compression=compression,
-                )
-            }
+            room_sequence = "->".join(TASK_BY_ID[tid]["room_id"] for tid in task_order)
+            trial_order: list[str] = []
+            trials: dict[str, dict[str, Any]] = {}
             t_idx = 1
             for block_idx, mod in enumerate(modality_blocks, start=1):
                 mod_gaze = MODALITY_META[mod]["gaze_mode"]
@@ -1163,10 +1139,6 @@ class StudyTracker:
                 if gaze_mode not in ("off", "shadow", "on"):
                     raise ValueError("gaze_mode must be off, shadow or on.")
                 s["gaze_mode"] = gaze_mode
-                w0 = s["trials"].get("W0")
-                if w0 is not None and w0["status"] in ("pending", "running"):
-                    w0["gaze_mode"] = gaze_mode
-                    w0["gaze_enabled"] = gaze_mode != "off"
             self._persist_locked(write_csv=True, update_master=bool(s["ended_at"]))
             snap = self.snapshot()
         self._publish()
@@ -1219,17 +1191,17 @@ class StudyTracker:
             self._recording_task_id = None
             return
         s = self._session
-        session_id = s["id"]
         trial = s["trials"][task_id]
         self._recording_task_id = None
+        expected = trial["recording"]
 
         def _on_compressed(updated: dict[str, Any]) -> None:
             with self._lock:
-                cur = self._session
-                if cur is None or cur["id"] != session_id:
+                # A reset or a new attempt may have replaced the recording while ffmpeg ran.
+                if self._session is not s or s["trials"][task_id] is not trial or trial["recording"] is not expected:
                     return
-                cur["trials"][task_id]["recording"] = updated
-                self._persist_locked(write_csv=True, update_master=bool(cur["ended_at"]))
+                trial["recording"] = updated
+                self._persist_locked(write_csv=True, update_master=bool(s["ended_at"]))
             self._publish()
 
         try:
@@ -1242,7 +1214,8 @@ class StudyTracker:
             rec_state = dict(trial["recording"])
             rec_state["status"] = "error"
             rec_state["error"] = f"Couldn't stop screen recording: {exc}"
-        trial["recording"] = rec_state
+        if trial["recording"] is expected:
+            trial["recording"] = expected = rec_state
 
     def recording_action(self, action: str, task_id: str | None = None, *, modality: str | None = None) -> dict[str, Any]:
         """Manually start or stop screen recording for a trial without changing trial timing."""
@@ -1251,13 +1224,12 @@ class StudyTracker:
                 raise ValueError("Start a participant session first.")
             raw_target = task_id or self._recording_task_id or self._session["active_task_id"]
             if not raw_target:
-                raise ValueError("Specify a valid trial_key or task_id (W0, T1, T2, T3, or T4).")
+                raise ValueError("Specify a valid trial_key or task_id (T1, T2, T3, or T4).")
             target = self._resolve_trial_key_locked(raw_target, modality=modality)
             if action == "start":
+                self.prepare_trial(target, recording=True)
                 if self._recorder is None:
                     raise ValueError("Screen recorder is unavailable in this environment.")
-                if self._recording_task_id and self._recording_task_id != target:
-                    self._stop_recording_locked(self._recording_task_id, compress=True)
                 self._start_recording_locked(target)
             elif action == "stop":
                 self._stop_recording_locked(self._recording_task_id or target, compress=True)
@@ -1323,25 +1295,25 @@ class StudyTracker:
             base_task_id = trial["task_id"]
             now = self.clock()
             if action == "start":
-                if s["active_task_id"] and s["active_task_id"] != tkey:
-                    raise ValueError(f"Finish or reset {s['active_task_id']} before starting {tkey}.")
+                self.prepare_trial(tkey)
                 trial["status"] = "running"
                 trial["started_at"] = now
                 trial["finished_at"] = None
                 trial["elapsed_s"] = 0.0
                 trial["attempt_count"] = int(trial.get("attempt_count", 0)) + 1
-                if trial["modality"] in ("voice_only", "voice_gaze"):
-                    mod_gaze = MODALITY_META[trial["modality"]]["gaze_mode"]
-                    trial["gaze_mode"] = mod_gaze
-                    trial["gaze_enabled"] = mod_gaze != "off"
-                    s["gaze_mode"] = mod_gaze
-                else:
-                    # Warm-up records whatever live gaze mode the experimenter currently chose.
-                    trial["gaze_mode"] = s.get("gaze_mode", "on")
-                    trial["gaze_enabled"] = trial["gaze_mode"] != "off"
+                mod_gaze = MODALITY_META[trial["modality"]]["gaze_mode"]
+                trial["gaze_mode"] = mod_gaze
+                trial["gaze_enabled"] = mod_gaze != "off"
+                s["gaze_mode"] = mod_gaze
                 s["active_task_id"] = tkey
                 if s["record_screen"] and self._recorder is not None:
                     self._start_recording_locked(tkey)
+                    capture_start = getattr(self._recorder, "started_at", None)
+                    if self._recording_task_id == tkey and isinstance(capture_start, (float, int)):
+                        trial["started_at"] = capture_start
+                    elif self._recording_task_id is None:
+                        # Failed recorder probes shouldn't count as participant time either.
+                        trial["started_at"] = self.clock()
             elif action in ("complete", "partial", "fail"):
                 if trial["status"] == "running" and trial["started_at"] is not None:
                     trial["elapsed_s"] = max(0.0, now - float(trial["started_at"]))
@@ -1414,6 +1386,9 @@ class StudyTracker:
             if self._session is None or self._session["active_task_id"] is None:
                 return
             trial = self._session["trials"][self._session["active_task_id"]]
+            created = record.get("created")
+            if isinstance(created, (int, float)) and created < trial["started_at"]:
+                return  # A delayed update from setup or a previous trial.
             if cmd_id not in trial["command_ids"]:
                 trial["command_ids"].append(cmd_id)
             stage = record.get("stage")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from ..jobs import Job, JobError
@@ -39,6 +40,17 @@ class LayaRouter(Component):
     @property
     def python(self) -> Path:
         return venv_executable(self.venv)
+
+    @property
+    def runtime_python(self) -> Path:
+        """Prefer the optional CUDA installation without replacing the standard environment."""
+        cuda = self.paths.venvs / "laya-cuda"
+        packages = cuda / "Lib" / "site-packages"
+        if (is_windows() and os.environ.get("GAZEVOICE_DEVICE", "").lower() != "cpu"
+                and venv_executable(cuda).is_file() and (packages / "laya").is_dir()
+                and (packages / "torch" / "lib" / "torch_cuda.dll").is_file()):
+            return venv_executable(cuda)
+        return self.python
 
     def _install_action(self) -> ActionSpec:
         return ActionSpec(
@@ -184,7 +196,7 @@ class LayaRouter(Component):
     def action_test(self, job: Job) -> dict:
         job.log(f"Running Laya Multilingual ({LAYA_MODEL}) on EN + 中文 test utterances…")
         result = self.runner.run(
-            [str(self.python), str(WORKER), "--model", LAYA_MODEL, "--test"],
+            [str(self.runtime_python), str(WORKER), "--model", LAYA_MODEL, "--test"],
             timeout=180,
             env={"HF_HUB_OFFLINE": "1", "USE_TF": "0"},
         )

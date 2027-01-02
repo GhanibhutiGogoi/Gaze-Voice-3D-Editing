@@ -52,7 +52,7 @@ GazeVoice strips `GEMINI_API_KEY` / `GOOGLE_API_KEY` when running Antigravity (`
 
 The control center needs Python 3.12 or newer on macOS (Apple silicon) or Windows 10/11 (x64). Nothing gets installed just to open it.
 
-The operating system is detected automatically. Routing shows the detected system and actual speech engine; no OS setting is required. Windows uses local faster-whisper (small, CPU int8). Apple silicon keeps Parakeet / Whisper on MLX. Intel Macs also select faster-whisper, but have not been validated.
+Routing detects the operating system and shows the speech engine. Windows defaults to SenseVoice Small on CPU and also supports Whisper small on CUDA or CPU. Apple silicon supports Parakeet and Whisper on MLX. Intel Macs use the portable engines and have not been validated.
 
 | Integration | macOS | Windows |
 |---|---|---|
@@ -74,7 +74,7 @@ Every unit shows its real state on this computer. Nothing installs, records audi
 2. **Blender MCP add-on:** *Install add-on* downloads Blender Lab's official add-on (v1.0.3). After installing, quit Blender and *Launch* it again.
 3. **Blender MCP server:** *Install server* downloads Blender Lab's server and installs its packages with `uv`. *Test* lists its tools and, if Blender is open, reads the scene.
 4. **GazeVoice Bridge:** *Install add-on* adds our small Blender add-on (v0.3.5). It gives Blender the hold-to-talk key and a GazeVoice tab in the sidebar, shares your selection, shows a status line in the viewport, and for gaze says what's under a point in the viewport, draws a ring and numbered labels, and shows a see-through bubble where you're looking (see [The marker](#the-marker)). If you installed an older version, the unit says *Update add-on*. Restart Blender after installing or updating.
-5. **Speech-to-text:** *Install* sets up Parakeet / Whisper on Apple silicon, or faster-whisper on Windows in its own Python environment and downloads the model. *Test* transcribes a clip generated locally by the operating system.
+5. **Speech-to-text:** Choose an engine in Routing. *Install* sets it up in a private Python environment and downloads the model. *Test* transcribes a clip generated locally by the operating system.
 6. **Microphone:** *Test* records 3 seconds. If it hears silence, allow desktop apps in Windows Settings > Privacy & security > Microphone, or allow the app you started GazeVoice from in macOS System Settings › Privacy & Security › Microphone.
 7. **Claude Code / Codex / Gemini (Antigravity):** detected automatically, using whatever login they already have. GazeVoice never asks for an API key for these three. For Gemini, install the Antigravity CLI (`agy`) from [antigravity.google](https://antigravity.google) and run `agy login` once to sign in with Google (GazeVoice strips `GEMINI_API_KEY` / `GOOGLE_API_KEY` so it always uses your Google subscription). *Test* and *Connect to Blender* each spend a little of your plan.
 8. **DeepSeek, Qwen or a custom API** (optional): see [Use DeepSeek, Qwen or another API](#use-deepseek-qwen-or-another-api).
@@ -210,6 +210,25 @@ On an M4 MacBook Air, measured outside Blender:
 Real edits take longer with bigger models.
 
 ## Talk to Unity in VR
+
+### Fast commands and GPU checks
+
+With **Fast intent router** enabled, Unity handles clear edits and navigation locally. Each request uses the current scene and gaze or selection. Saying “make this red” again after looking elsewhere can change a different object. In VR, “go back” moves backward and “undo” undoes the last edit. The optional Laya classifier screens possible side talk. Unclear targets, unsupported combinations and complex requests go to the configured cleanup and editing models.
+
+When voice is on, the dashboard shows the active devices. **Router CUDA** means the local Laya worker is using the GPU. **Speech CPU** is expected for SenseVoice. To use GPU transcription, choose **Whisper small** in Routing and restart voice. Whisper attempts CUDA FP16 and falls back to CPU INT8 if the runtime fails. Keep the same speech engine, language and routing settings across study conditions. The local device setting does not control remote models.
+
+For a fresh Windows NVIDIA installation, first install Laya and the desired speech engine in the dashboard. The following PowerShell commands install the optional CUDA runtime alongside the regular Laya environment. They require a compatible NVIDIA driver and several GB of disk space. Skip this setup if the dashboard already shows **Router CUDA**.
+
+```powershell
+$homeDir = if ($env:GAZEVOICE_HOME) { $env:GAZEVOICE_HOME } else { "$env:LOCALAPPDATA\GazeVoice" }
+$venvs = Join-Path $homeDir "venvs"
+uv venv --python "$venvs\laya\Scripts\python.exe" "$venvs\laya-cuda"
+uv pip install --python "$venvs\laya-cuda\Scripts\python.exe" --index https://download.pytorch.org/whl/cu128 "torch==2.11.0+cu128" "laya==0.7.1"
+```
+
+Restart GazeVoice after installation. To force CPU for one PowerShell session, set `$env:GAZEVOICE_DEVICE = "cpu"` before launch. Remove the override with `Remove-Item Env:GAZEVOICE_DEVICE`. The Laya and Speech **Test** actions report the device used for inference.
+
+### Headset setup
 
 Unity VR is a third host, next to Blender and Unity. Unity plays the scene to a PC VR headset, and you edit it while you're standing in it. It's built for a **Meta Quest Pro over Meta Quest Link on Windows**, and uses the headset's eye tracking for "here" and "this".
 
@@ -427,10 +446,16 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 | Group A · 2D Testing | `python3 -m gazevoice test-2d` (or `--mode test-2d` / `gazevoice-test-2d`) | Unity Desktop (`unity`) + Study Bench (toggle **With Gaze** / **Without Gaze**, Mouse or Camera 2D liquid-glass focus reticle) |
 | Group B · 3D Testing | `python3 -m gazevoice test-3d` (or `--mode test-3d` / `gazevoice-test-3d`) | Unity VR (`unity_vr`) + Study Bench (toggle **With Gaze** / **Without Gaze**) |
 
-Each testing dashboard adds a **Study bench** panel above Voice with:
+Both testing dashboards have a **Study bench** above Voice.
 
-- Participant setup: participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4` plus practice `W0`), experimenter/observer IDs, 2D/3D device labels, and optional screen/audio recording toggles. Clicking **Start session & voice** automatically starts voice (no separate **Start voice** click needed), and **End & save** automatically stops voice.
-- Live trial metrics: elapsed time (no limit), `active_user_time_s` vs `ai_wait_time_s`, mean command latency, automatic command/undo/spoken-stop/model-retry/gaze-fallback attribution, and per-task ground-truth **sub-goal checklists** (`W0` + `T1`–`T4`).
+Open the study project in Unity and keep the Editor running. For 3D, connect Quest Link and put on the headset. **Start warm-up** opens W0 without a participant ID. Look around, say “Walk forward” to reach the rug, then “Walk back” to return. Practice uses local speech recognition in memory. W0 has no timer, screen recording, saved voice clips, command history or trial rows.
+
+Choose **Continue to study setup** to leave or skip practice. Enter the participant details and click **Start session & voice**. This opens the selected study room and enters VR automatically in 3D. Selecting a block or task loads that room immediately. Finish or reset the current trial before changing rooms.
+
+Press **Start** on the selected trial to begin timing. The dashboard waits for the correct scene, voice and, in 3D, active headset rendering before timing or capturing the screen. If setup fails, check the displayed error and retry. No attempt is counted during setup. The second block still restores the pristine room at trial start, before recording. Browsing a room alone does not reset it.
+
+- Participant setup includes participant ID, 3D experience (`novice` / `experienced`), 4×4 Latin-Square task order (`T1`–`T4`), experimenter and observer IDs, device labels, and optional screen and audio recording. **End & save** stops voice automatically.
+- Live trial metrics include elapsed time, `active_user_time_s` and `ai_wait_time_s`, mean command latency, automatic command, undo, spoken stop, model retry and gaze fallback counts, and **sub-goal checklists** for `T1`–`T4`.
 - Scoring & session control: `Mark pass` / `Partial` / `Mark fail` / `Reset`, error/retry/repair steppers (`wrong_object_edit_count`, `unintended_change_count`, `wrong_attribute_or_value`), `Rescue` / `Tech failure` flags, notes, and a collapsible **Session control & withdrawal** drawer.
 - Cross-platform Unity screen recording: Windows (`gdigrab`) and macOS (`avfoundation` with dynamic screen discovery), compressed in the background with `ffmpeg` (`h264` / `libx264`, CRF `28`, `medium`, `1280×720`, `30 fps`, `yuv420p`, audio `none` or optional `aac 64k`, `+faststart`).
 - Exports directly in the repository under `study_data/` (override with `GAZEVOICE_STUDIES_DIR`): session `.json`, per-session `_trials.csv` and `_goals.csv`, master `study_trials_master.csv` and `study_goals_master.csv`, screen recordings in `study_data/recordings/`, spoken command logs/audio in `study_data/commands/`, plus HTTP downloads at `GET /api/study/export.csv` and `GET /api/study/export_goals.csv`.

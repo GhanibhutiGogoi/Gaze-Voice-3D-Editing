@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from .gaze import clean_description
+from .gaze import SCENE_CONTAINER_RE, clean_description
 
 PROMPTS = Path(__file__).parent / "prompts"
 EDITOR_PROMPT = PROMPTS / "editor.md"
@@ -23,24 +23,31 @@ TRAINING_LINE = "Training:"  # how the host's notice starts while a training run
 STOP_TRAINING = "Stop training"
 
 # Said before or after an instant command, these don't change it: "no, wait, stop it right now".
-_LEAD_IN = r"(?:no+|nope|oh|oops|wait|hold on|hang on|hey|okay|ok|uh+|um+|er+|ah+|so|please|just|blender)"
-_TRAILER = r"(?:now|right now|there|right there|please|thanks|thank you|already|immediately|blender)"
+_LEAD_IN = r"(?:no+|nope|oh|oops|wait|hold on|hang on|hey|okay|ok|uh+|um+|er+|ah+|so|please|just|can you|could you|would you|will you|blender|unity)"
+_TRAILER = r"(?:now|right now|there|right there|please|thanks|thank you|already|immediately|blender|unity|as well)"
+_UNDO_REASON = r"\s+(?:please\s+)?(?:(?:that(?:'s| is)?|it(?:'s| is)?|is)\s+)?(?:wrong|not right|a mistake|mistake|bad|messed up)"
 _META = {
-    "undo": re.compile(r"^(?:undo|undo (?:that|it|this|last|the last (?:one|thing|change))|take (?:that|it) back|go back)$"),
-    "redo": re.compile(r"^(?:redo|redo (?:that|it))$"),
+    "undo": re.compile(
+        rf"^(?:undo|undo (?:that|it|this|last|the last (?:one|thing|change|changes|edit|step)|(?:your|the|my|all)\s+(?:last\s+)?changes?)"
+        rf"|revert (?:that|it|this|the last (?:one|change|changes)|(?:your|the|my)\s+(?:last\s+)?changes?)"
+        rf"|take (?:that|it) back|go back)(?:{_UNDO_REASON})?$"
+    ),
+    "redo": re.compile(r"^(?:redo|redo (?:that|it|this|the last (?:one|change|changes)))$"),
     "stop": re.compile(
         r"^(?:stop|stop (?:that|it|this|everything)|cancel|cancel (?:that|it|this)|never ?mind|abort|halt"
         r"|wait|hold on|hang on)$"
     ),
 }
 # Chinese meta commands (Simplified & Traditional).
-_ZH_LEAD_IN = re.compile(r"^(?:哎|诶|喂|嗯|哦|啊|噢|那个|那個|请|請|帮我|幫我|先)+")
-_ZH_TRAILER = re.compile(r"(?:一下|吧|呀|啊|了|嘛|呢)+$")
+_ZH_LEAD_IN = re.compile(r"^(?:哎|诶|喂|嗯|哦|啊|噢|那个|那個|请|請|帮我|幫我|麻烦|麻煩|可以|能不能|先)+")
+_ZH_TRAILER = re.compile(r"(?:一下|吧|呀|啊|了|嘛|呢|好吗|可以吗|吗|嗎)+$")
 _ZH_META = {
     "undo": frozenset({
         "撤销", "撤回", "撤消", "撤銷", "退回", "回退",
         "撤销上一步", "撤回上一步", "取消上一步", "恢复上一步", "恢復上一步",
         "撤销刚才的", "撤回刚才的", "撤銷剛才的", "撤回剛才的",
+        "撤销修改", "撤回修改", "撤销刚才的修改", "撤回刚才的修改",
+        "撤销你的修改", "撤回你的修改", "把刚才的撤销", "撤销刚刚的",
     }),
     "redo": frozenset({"重做", "恢复", "恢復", "重做上一步", "再做一次"}),
     "stop": frozenset({
@@ -131,9 +138,17 @@ def _strip_zh_wrappers(text: str) -> str:
     return cleaned
 
 
-def meta_command(text: str) -> str | None:
+def meta_command(text: str, *, vr: bool = False) -> str | None:
     """"undo" / "redo" / "stop" when the whole utterance is just that; None otherwise."""
-    said = _normalize(text)
+    said = _normalize(text.replace("’", "'"))
+    if vr:
+        # In a headset "go back" is locomotion. Keep explicit undo/redo separate.
+        if said == "go back":
+            return None
+        # SenseVoice sometimes clips the initial "un". Require the correction
+        # as well as the specific phrase so a plain "do your changes" isn't undo.
+        if re.fullmatch(rf"do your changes?{_UNDO_REASON}", said):
+            return "undo"
     for kind, pattern in _META.items():
         if said and pattern.match(said):
             return kind
@@ -272,7 +287,9 @@ def _gaze_detail(target: dict) -> str:
     details = []
     if piece.get("part"):
         details.append(f"part: {piece['part']}")
-    if piece.get("object"):
+    if SCENE_CONTAINER_RE.fullmatch(str(piece.get("object") or "")):
+        details.append("scene container above the hit is not an edit target; use the named object in the path")
+    elif piece.get("object"):
         share = piece.get("object_share")
         details.append(f"a part of {piece['object']} (whole object's instance ID {piece.get('object_uid')}"
                        f"{f', {round(share * 100)}% of the look' if isinstance(share, (int, float)) else ''})")

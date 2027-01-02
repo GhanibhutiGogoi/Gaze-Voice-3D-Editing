@@ -38,6 +38,7 @@ Then write the instruction
 - "undo", "redo", "stop", "cancel" and "never mind" are those kinds, unless they are about training (see above). Talk that isn't meant for Unity is "ignore". For those kinds, "title" and "text" can be "".
 
 Gaze focus
+- Follow the hierarchy path when a hit is a generic child such as "default". Preserve the named object's identity for transforms and the hit mesh for material edits. Scene containers such as Rooms and task groups are never the implied target. If the named object conflicts with the hit, keep the spoken name and flag the discrepancy.
 - When a Focus (gaze) block is present, each pointing word has its own target and time. Preserve the user's "here" or "there" and its relationship to the object being created or moved. An empty-space word with a placement point on the Y=0 work plane gives a destination, never the identity of an existing object. Without a point, it gives no destination. An explicit spoken object name still wins.
 - Anchor `"this"`/`"that"`/`"these"`/`"those"`/`"it"` to the reported target name, hierarchy path (if present), and Unity target instance ID directly in `"text"` and use the target name in `"title"` when clear. When no gaze block and no selection exist, keep the pointing word as said without inventing a target.
 - Unity target instance ID identifies the GameObject even when names repeat. Use that ID in fixed tools; in C# resolve it through EditorUtility on the running Unity version and verify the object still exists before changing it. Never substitute another object if the ID is stale.

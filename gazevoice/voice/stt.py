@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..platforms import KILL, command_argv, process_options, signal_process_tree, spawn
 from ..speech_worker import failure_message
 
+import base64
 import collections
 import itertools
 import json
@@ -23,8 +24,10 @@ class SpeechError(Exception):
 
 
 class SpeechService:
-    def __init__(self, python: Path, worker: Path, engine: str, model: str, env: Mapping[str, str] | None = None):
-        self.argv = [str(python), str(worker), "--serve", "--engine", engine, "--model", model]
+    def __init__(self, python: Path, worker: Path, engine: str, model: str, env: Mapping[str, str] | None = None,
+                 *, language: str = "auto"):
+        self.argv = [str(python), str(worker), "--serve", "--engine", engine, "--model", model, "--language", language]
+        self.device = ""
         self.env = dict(os.environ, **(env or {}))
         self.proc: subprocess.Popen | None = None
         self._lines: queue.Queue[str] = queue.Queue()
@@ -67,6 +70,7 @@ class SpeechService:
         if not reply.get("ready"):
             self.stop()
             raise SpeechError(f"Speech-to-text didn't start: {reply}")
+        self.device = reply.get("device") or ""
         return float(reply.get("load_seconds") or 0)
 
     def _read_stdout(self) -> None:
@@ -101,13 +105,18 @@ class SpeechService:
                 except ValueError:
                     continue
 
-    def transcribe(self, audio: Path, prompt: str | None = None, language: str | None = None,
+    def transcribe(self, audio: Path | bytes, prompt: str | None = None, language: str | None = None,
                    timeout: float = 60.0) -> dict:
         with self._lock:
             if not self.alive:
                 raise SpeechError(f"Speech-to-text isn't running: {self._stderr_tail()}")
             rid = next(self._ids)
-            request = {"id": rid, "audio": str(audio)}
+            request = {"id": rid}
+            if isinstance(audio, bytes):
+                # Warm-up audio stays in memory on both sides of the worker pipe.
+                request["pcm16"] = base64.b64encode(audio).decode("ascii")
+            else:
+                request["audio"] = str(audio)
             if prompt:
                 request["prompt"] = prompt
             if language in ("en", "zh"):
@@ -124,6 +133,7 @@ class SpeechService:
                     break
         if "error" in reply:
             raise SpeechError(f"Transcription failed: {reply['error']}")
+        self.device = reply.get("device") or self.device
         return reply
 
     def stop(self) -> None:

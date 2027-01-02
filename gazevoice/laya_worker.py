@@ -42,7 +42,7 @@ ROUTING_QUESTIONS: dict[str, dict[str, Any]] = {
         "type": "choice",
         "instructions": "Is `request` an intentional command to edit a 3D scene or move/walk in it?",
         "criteria": {
-            "yes": "a command to edit, move, color, resize, rotate, delete, create, or walk in the 3D scene",
+            "yes": "a command to edit, move, color, resize, rotate, delete, undo, create, or walk in the 3D scene",
             "no": "casual chat, thinking aloud, filler words, questions to a person, or comments about hardware",
         },
     },
@@ -190,6 +190,8 @@ def parse_laya_result(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _pick_device() -> str:
+    if os.environ.get("GAZEVOICE_DEVICE", "").lower() == "cpu":
+        return "cpu"
     import torch
 
     if torch.cuda.is_available():
@@ -217,6 +219,7 @@ class LayaEngine:
         self.agent = laya.load(source, device=self.device, vegaml=False)
         # Warm up tokenizer + model kernels once during startup so the first user command is instant.
         self.classify("make this red")
+        self.device = str(getattr(self.agent, "device", self.device)).split(":")[0]
 
     def classify(
         self,

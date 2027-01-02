@@ -104,6 +104,11 @@ class ServerStartupTest(unittest.TestCase):
 
 
 class ServerTest(unittest.TestCase):
+    def test_only_one_dashboard_can_own_the_study_port(self):
+        with self.assertRaises(OSError):
+            with make_server(self.center, port=self.port):
+                pass
+
     def setUp(self):
         self.t = TempCtx()
         Okay.release = None

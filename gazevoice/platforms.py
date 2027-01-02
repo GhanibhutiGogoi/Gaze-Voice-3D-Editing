@@ -102,8 +102,12 @@ def find_executable(name: str) -> str | None:
     if found or Path(name).name != name:
         return found
     if is_windows():
+        # Try WinGet's links first for tools such as the microphone's ffmpeg,
+        # even when the running dashboard inherited an older PATH.
+        found = shutil.which(name, path=str(app_data("Microsoft", "WinGet", "Links")))
+        if found:
+            return found
         extra_dirs = (
-            app_data("Microsoft", "WinGet", "Links"),
             app_data("agy", "bin"),
             Path.home() / ".gemini" / "bin",
         )

@@ -1,4 +1,4 @@
-"""Transcribe speech with a local MLX engine. Runs inside GazeVoice's own speech venv.
+"""Transcribe speech with a local engine. Runs inside GazeVoice's own speech venv.
 
 One-shot (the dashboard's Test key):
     python speech_worker.py --engine parakeet --model mlx-community/parakeet-tdt-0.6b-v2 --audio cmd.wav
@@ -17,6 +17,7 @@ GAZEVOICE_FAKE_ENGINE=1 swaps in a canned engine (tests); =fail makes loading fa
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -40,6 +41,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--download-only", action="store_true")
     parser.add_argument("--force-download", action="store_true")
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--language", choices=["auto", "en", "zh"], default="auto")
     args = parser.parse_args(argv)
     if not (args.download_only or args.serve or args.audio):
         parser.error("--audio is required unless --download-only or --serve")
@@ -354,7 +356,9 @@ def _resolve_sensevoice_files(model: str) -> tuple[Path, Path]:
 class SenseVoiceEngine:
     """Fast non-autoregressive bilingual EN + 中文 (plus JA/KO/YUE) STT via sherpa-onnx SenseVoiceSmall INT8."""
 
-    def __init__(self, model: str):
+    device = "cpu"
+
+    def __init__(self, model: str, language: str = "auto"):
         import sherpa_onnx
 
         self.sherpa_onnx = sherpa_onnx
@@ -363,7 +367,7 @@ class SenseVoiceEngine:
         self._tokens_path = str(tokens_path)
         self._threads = min(4, max(1, os.cpu_count() or 2))
         self._recognizers: dict[str, object] = {}
-        self._get_recognizer("auto")
+        self._get_recognizer(language)
 
     def _get_recognizer(self, language: str):
         lang = language if language in ("auto", "en", "zh", "yue", "ja", "ko") else "auto"
@@ -381,7 +385,7 @@ class SenseVoiceEngine:
         return rec
 
     def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
-        sample_rate, samples = _read_wav_float32(audio)
+        sample_rate, samples = _read_wav_float32(audio) if isinstance(audio, (str, Path)) else (16000, audio)
         if len(samples) == 0:
             return {"text": "", "words": []}
         duration = float(len(samples)) / float(max(1, sample_rate))
@@ -399,13 +403,58 @@ class SenseVoiceEngine:
         return {"text": text, "words": words}
 
 
+def _whisper_cuda_available() -> bool:
+    """Check before loading a model. A visible GPU alone doesn't guarantee CUDA libraries."""
+    if os.environ.get("GAZEVOICE_DEVICE", "").lower() == "cpu":
+        return False
+    if sys.platform == "win32":
+        # The optional sibling PyTorch environment already bundles the CUDA 12
+        # runtime. Expose it only to the speech subprocess, without importing torch.
+        libs = Path(sys.prefix).parent / "laya-cuda" / "Lib" / "site-packages" / "torch" / "lib"
+        if libs.is_dir():
+            os.environ["PATH"] = str(libs) + os.pathsep + os.environ.get("PATH", "")
+        # shutil.which uses PATHEXT on Windows and may skip non-executable DLLs.
+        dirs = [Path(d.strip('"')) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+        if not all(any((d / name).is_file() for d in dirs) for name in ("cublas64_12.dll", "cudnn64_9.dll")):
+            return False
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0 and "float16" in ctranslate2.get_supported_compute_types("cuda")
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return False
+
+
 class FasterWhisperEngine:
     def __init__(self, model: str):
+        self._source = model
+        self.device = "cuda" if _whisper_cuda_available() else "cpu"
+        try:
+            self._load()
+        except (RuntimeError, OSError, ValueError) as exc:
+            self._fallback(exc)
+
+    def _load(self):
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(model, device="cpu", compute_type="int8",
+        self.model = WhisperModel(self._source, device=self.device,
+                                  compute_type="float16" if self.device == "cuda" else "int8",
                                   local_files_only=os.environ.get("HF_HUB_OFFLINE") == "1")
 
+    def _fallback(self, exc: Exception):
+        if self.device != "cuda":
+            raise exc
+        print(f"Whisper CUDA unavailable, continuing on CPU: {exc}", file=sys.stderr)
+        self.device = "cpu"
+        self._load()
+
     def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
+        try:
+            return self._decode(audio, prompt, language)
+        except (RuntimeError, OSError) as exc:
+            # Some native libraries are first used during lazy segment iteration.
+            self._fallback(exc)
+            return self._decode(audio, prompt, language)
+
+    def _decode(self, audio, prompt, language) -> dict:
         segments, _ = self.model.transcribe(
             audio,
             language=language or None,
@@ -456,17 +505,17 @@ class FakeEngine:
             raise RuntimeError("could not load the model (fake failure)")
 
     def transcribe(self, audio: str, prompt: str | None = None, language: str | None = None) -> dict:
-        if not Path(audio).exists():
+        if isinstance(audio, (str, Path)) and not Path(audio).exists():
             raise FileNotFoundError(f"No such audio file: {audio}")
         words = [("make", 0.1, 0.3), ("this", 0.4, 0.6), ("twice", 0.7, 0.9), ("as", 0.95, 1.0), ("tall", 1.05, 1.3)]
         return {"text": "make this twice as tall", "words": [{"text": w, "start": s, "end": e} for w, s, e in words]}
 
 
-def load_engine(engine: str, model: str):
+def load_engine(engine: str, model: str, language: str = "auto"):
     if os.environ.get("GAZEVOICE_FAKE_ENGINE"):
         return FakeEngine(model)
     if engine == "sensevoice":
-        return SenseVoiceEngine(model)
+        return SenseVoiceEngine(model, language)
     if engine == "faster-whisper":
         return FasterWhisperEngine(model)
     return ParakeetEngine(model) if engine == "parakeet" else WhisperEngine(model)
@@ -477,8 +526,13 @@ def serve(args: argparse.Namespace) -> int:
     replies = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1, encoding="utf-8")
     sys.stdout = sys.stderr
     started = time.monotonic()
-    engine = load_engine(args.engine, args.model)
-    replies.write(json.dumps({"ready": True, "load_seconds": round(time.monotonic() - started, 2)}) + "\n")
+    engine = load_engine(args.engine, args.model, args.language)
+    if isinstance(engine, FasterWhisperEngine):
+        # Exercise the decoder (including CUDA kernels) before opening the mic.
+        import numpy as np
+        engine.transcribe(np.zeros(16000, dtype=np.float32), language="en")
+    replies.write(json.dumps({"ready": True, "device": getattr(engine, "device", ""),
+                              "load_seconds": round(time.monotonic() - started, 2)}) + "\n")
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -491,8 +545,16 @@ def serve(args: argparse.Namespace) -> int:
             continue
         began = time.monotonic()
         try:
-            result = engine.transcribe(request["audio"], request.get("prompt"), request.get("language"))
-            reply = {"id": rid, **result, "seconds": round(time.monotonic() - began, 2)}
+            if "pcm16" in request:
+                audio = base64.b64decode(request["pcm16"], validate=True)
+                if not isinstance(engine, FakeEngine):
+                    import numpy as np
+                    audio = np.frombuffer(audio, dtype="<i2").astype(np.float32) / 32768.0
+            else:
+                audio = request["audio"]
+            result = engine.transcribe(audio, request.get("prompt"), request.get("language"))
+            reply = {"id": rid, **result, "device": getattr(engine, "device", ""),
+                     "seconds": round(time.monotonic() - began, 2)}
         except Exception as exc:  # noqa: BLE001 - report, keep serving
             reply = {"id": rid, "error": f"{type(exc).__name__}: {exc}"}
         replies.write(json.dumps(reply) + "\n")
@@ -517,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({
         "text": result["text"],
         "words": result["words"],
+        "device": getattr(engine, "device", ""),
         "seconds": round(done - loaded, 2),
         "load_seconds": round(loaded - started, 2),
     }))

@@ -187,6 +187,33 @@ class PlatformContractTest(unittest.TestCase):
             self.assertEqual(runner.stream(["custom.cmd"], lines.append), 126)
             self.assertIn("unsupported shim", lines[0])
 
+    def test_whisper_cuda_retries_lazy_failure_once_and_stays_on_cpu(self):
+        def segments():
+            raise RuntimeError("out of GPU memory")
+            yield
+
+        gpu, cpu = mock.Mock(), mock.Mock()
+        gpu.transcribe.return_value = (segments(), None)
+        cpu.transcribe.return_value = ([SimpleNamespace(text=" undo", words=[], start=0.1, end=0.5)], None)
+        factory = mock.Mock(side_effect=[gpu, cpu])
+        with mock.patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=factory)}), \
+                mock.patch("gazevoice.speech_worker._whisper_cuda_available", return_value=True):
+            engine = FasterWhisperEngine("model")
+            self.assertEqual(engine.device, "cuda")
+            self.assertEqual(engine.transcribe("test.wav", language="en")["text"], "undo")
+            self.assertEqual(engine.device, "cpu")
+            self.assertEqual(engine.transcribe("next.wav")["text"], "undo")
+        self.assertEqual([(c.kwargs["device"], c.kwargs["compute_type"]) for c in factory.call_args_list],
+                         [("cuda", "float16"), ("cpu", "int8")])
+        self.assertEqual(cpu.transcribe.call_args_list[0].kwargs["language"], "en")
+        self.assertEqual(gpu.transcribe.call_count, 1)
+
+    def test_whisper_falls_back_if_cuda_cannot_load(self):
+        factory = mock.Mock(side_effect=[RuntimeError("missing CUDA library"), mock.Mock()])
+        with mock.patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=factory)}), \
+                mock.patch("gazevoice.speech_worker._whisper_cuda_available", return_value=True):
+            self.assertEqual(FasterWhisperEngine("model").device, "cpu")
+
     def test_faster_whisper_cpu_timestamps_and_offline_mode(self):
         word = SimpleNamespace(word=" this", start=0.12345, end=0.56789)
         segment = SimpleNamespace(text=" this", words=[word])
@@ -194,7 +221,7 @@ class PlatformContractTest(unittest.TestCase):
         model.transcribe.return_value = (iter([segment]), None)
         factory = mock.Mock(return_value=model)
         with mock.patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=factory)}), mock.patch.dict(
-            os.environ, {"HF_HUB_OFFLINE": "1"}):
+            os.environ, {"HF_HUB_OFFLINE": "1", "GAZEVOICE_DEVICE": "cpu"}):
             engine = FasterWhisperEngine("local-model")
             self.assertEqual(engine.transcribe("test.wav", "cube"),
                              {"text": "this", "words": [{"text": "this", "start": 0.123, "end": 0.568}]})

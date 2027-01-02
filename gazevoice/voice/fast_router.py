@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, Sequence
 
 from .commands import choice_number, is_ambient_noise, meta_command
-from .gaze import POINTING_WORDS, ZH_OBJECT_WORDS, ZH_PLACE_WORDS
+from .gaze import CONFIDENT_GAP, CONFIDENT_SCORE, POINTING_WORDS, SCENE_CONTAINER_RE, ZH_OBJECT_WORDS, ZH_PLACE_WORDS
 from .laya_client import LayaVerdict
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -319,7 +319,7 @@ _EN_DOMAIN_SIGNAL = re.compile(
     r"\b(?:make|change|set|turn|paint|color|colour|recolor|move|put|place|shift|push|pull|raise|lower|lift|drop"
     r"|rotate|spin|flip|tilt|scale|resize|shrink|grow|enlarge|expand|stretch|widen|narrow|shorten|lengthen"
     r"|taller|shorter|bigger|larger|smaller|wider|thicker|thinner|higher|closer|farther|further"
-    r"|delete|remove|erase|destroy|clear|duplicate|copy|clone|select|pick|highlight|focus|reset|align|arrange|flank"
+    r"|delete|remove|erase|destroy|clear|duplicate|copy|clone|select|pick|highlight|focus|reset|undo|redo|revert|changes|fix|align|arrange|flank"
     r"|create|add|build|spawn|generate|insert|group|ungroup|attach|detach|parent|hide|show|rename"
     r"|walk|go|step|come|approach|enter|leave|head|take\s+me|bring\s+me|straight|forward|back|backward|left|right|up|down|around"
     r"|degrees?|deg|meters?|metres?|cm|percent|twice|double|half|triple"
@@ -334,7 +334,7 @@ _EN_DOMAIN_SIGNAL = re.compile(
 _ZH_DOMAIN_SIGNAL = re.compile(
     r"(?:把|将|变|改|换|涂|染|上色|颜色|调色|移|搬|放|摆|挪|推|拉|抬|升|降|落"
     r"|转|旋|翻|歪|斜|缩|放|大|小|高|矮|宽|窄|长|短|厚|薄|倍|一半|度|米|厘米"
-    r"|删|去|移掉|清|复制|拷贝|克隆|选|挑|创建|新建|生成|添加|建|做|加|隐藏|显示|重命名|对齐|排列|面向|朝向"
+    r"|删|去|移掉|清|复制|拷贝|克隆|选|挑|撤销|撤回|重做|恢复|还原|改错|弄错|创建|新建|生成|添加|建|做|加|隐藏|显示|重命名|对齐|排列|面向|朝向"
     r"|走|去|过|来|前|后|退|进|左|右|上|下|近|远|转身|回头"
     r"|红|蓝|绿|黄|白|黑|灰|米|棕|褐|木|橙|橘|紫|粉|青|金|银|暖|深|浅"
     r"|花瓶|沙发|坐垫|靠垫|椅子|桌|茶几|书桌|台灯|灯|碗|架|地毯|墙|地|门|窗|植物|树|房间|物体|模型|材质|脚本|训练)"
@@ -462,30 +462,21 @@ def classify_utterance(
     if _matches_chatter(stripped):
         return RouteDecision("ignore", "chatter_pattern", 0.96)
 
-    if deterministic_only:
-        return RouteDecision("llm", "pass_precheck", 0.5)
-
     has_domain = bool(_EN_DOMAIN_SIGNAL.search(stripped) or _ZH_DOMAIN_SIGNAL.search(stripped)) or _mentions_scene_object(
         stripped, scene_names
     )
+    if has_domain:
+        return RouteDecision("llm", "domain_signal", 1.0)
+    if deterministic_only:
+        return RouteDecision("llm", "pass_precheck", 0.5)
 
     # Primary neural System 1 path: trust Laya's calibrated probabilities for open-ended side-talk,
     # while never letting a low `is_command` score silently drop an utterance with explicit 3D terms.
     if laya_verdict is not None:
         ignore_prob = float(laya_verdict.probabilities.get("ignore", max(0.0, 1.0 - laya_verdict.is_command)))
-        if not has_domain:
-            if hands_free:
-                if (laya_verdict.intent == "ignore" or laya_verdict.is_command <= 0.45) and ignore_prob >= 0.55:
-                    return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
-            else:
-                # Push-to-talk: require higher certainty before dropping an explicit button-held utterance.
-                if laya_verdict.intent == "ignore" and laya_verdict.is_command <= 0.15 and ignore_prob >= 0.85:
-                    return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
+        if hands_free and laya_verdict.intent == "ignore" and laya_verdict.is_command <= 0.10 and ignore_prob >= 0.90:
+            return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
         return RouteDecision("llm", f"laya:{laya_verdict.intent}", round(laya_verdict.intent_confidence, 4))
-
-    # If ANY domain verb/color/object/direction or scene object name appears, NEVER ignore!
-    if has_domain:
-        return RouteDecision("llm", "domain_signal", 1.0)
 
     # In push-to-talk mode, only drop explicit hallucinations/gibberish/chatter patterns above.
     if not hands_free:
@@ -636,7 +627,7 @@ _COMPLEX_EN_RE = re.compile(
     r"|looks?\s+like|like\s+a\b|brushed|polished|antique|vintage|rusty|shiny|transparent|translucent|frosted|reflective|finish|styled?"
     r"|lighting|shadow|sun|skybox|ambient|emission|glow|bloom|physics|gravity|rigidbody|collider|animate|animation|continuously"
     r"|train|training|ml-?agents|play\s+mode|save\s+scene|export|import|package"
-    r"|instead|except|unless|don't|do\s+not|without|rename|call\s+it"
+    r"|instead|except|unless|don['’]?t|not|never|without|rename|call\s+it|but|or|if|until"
     r"|what\s+is|how\s+many|describe|tell\s+me|list\s+all)\b",
     re.IGNORECASE,
 )
@@ -646,7 +637,7 @@ _COMPLEX_ZH_RE = re.compile(
     r"|面向|朝向|对着|正对|两边|两侧|旁边|后面|前面|上面|下面|之间|对齐|排列|整齐|摆放|布局|对称|均匀"
     r"|所有|全部|两个|两把|三个|几个|每一|一起|都变成|都改成|全都"
     r"|脚本|(?:材质|材質)(?!(?:颜色|色彩)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为))|纹理|贴图|金属|粗糙|光泽|哑光|木头|木质|玻璃|大理石|陶瓷|布料|皮革|看起来像|做旧|复古|拉丝|抛光|透明|反光|风格|灯光|光照|阴影|天空盒|发光|物理|重力|碰撞|动画|一直转"
-    r"|训练|播放模式|保存场景|重命名|不要|除了|除非|如果|有多少|是什么)"
+    r"|训练|播放模式|保存场景|重命名|不要|别|不想|除了|除非|如果|有多少|是什么|这些|那些|它们|這些|它們)"
 )
 
 # English & Chinese number parsing helpers.
@@ -733,8 +724,8 @@ _ZH_OBJECT_ALIASES: dict[str, tuple[str, ...]] = {
     "坐垫": ("cushion", "seat", "pillow"),
     "靠垫": ("cushion", "pillow"),
     "椅子": ("chair",),
-    "咖啡桌": ("coffee", "table"),
-    "茶几": ("coffee", "table"),
+    "咖啡桌": ("coffeetable",),
+    "茶几": ("coffeetable",),
     "书桌": ("desk",),
     "桌子": ("table", "desk"),
     "台灯": ("lamp",),
@@ -774,7 +765,8 @@ def _match_unique_scene_name(phrase: str, scene_names: Sequence[str]) -> str | N
         return None
     clean = phrase.strip().lower()
     clean = re.sub(r"^(?:the|a|an|this|that)\s+", "", clean).strip()
-    clean = re.sub(r"^(?:这个|那个|这把|那把|这张|那张|这只|那只|这盏|那盏|把|将)", "", clean).strip()
+    clean = re.sub(r"\bseat\s+cushion\b", "cushion", clean)
+    clean = re.sub(r"^(?:这|那|這)[个個把张張只隻盏盞件座]?|^(?:把|将)", "", clean).strip()
     clean = re.sub(r"(?:的)?(?:颜色|色彩|大小|尺寸|高度|位置)$", "", clean).strip()
     if not clean or clean in ("one", "thing", "object", "it", "this", "that", "物体", "东西", "它"):
         return None
@@ -788,16 +780,18 @@ def _match_unique_scene_name(phrase: str, scene_names: Sequence[str]) -> str | N
     # 2. Tokenized match (supporting Chinese object nouns & left/right/middle qualifiers)
     required_groups: list[tuple[str, ...]] = []
     if _CJK_RE.search(clean):
-        for zh_mod, aliases in _POSITION_MODIFIERS.items():
-            if _CJK_RE.search(zh_mod) and zh_mod in clean:
-                required_groups.append(aliases)
+        for zh_mod in sorted(_POSITION_MODIFIERS, key=len, reverse=True):
+            if clean.startswith(zh_mod):
+                required_groups.append(_POSITION_MODIFIERS[zh_mod])
+                clean = clean[len(zh_mod):].removeprefix("的")
                 break
-        for zh_noun, aliases in _ZH_OBJECT_ALIASES.items():
-            if zh_noun in clean:
-                required_groups.append(aliases)
-                break
+        if clean not in _ZH_OBJECT_ALIASES:
+            return None
+        required_groups.append(_ZH_OBJECT_ALIASES[clean])
     else:
-        words = [w for w in re.findall(r"[a-z0-9]+", clean) if w not in ("the", "of", "in", "on", "color", "colour")]
+        if not re.fullmatch(r"[a-z0-9 _-]+", clean):
+            return None
+        words = re.findall(r"[a-z0-9]+", clean)
         for w in words:
             if w in _POSITION_MODIFIERS:
                 required_groups.append(_POSITION_MODIFIERS[w])
@@ -810,15 +804,27 @@ def _match_unique_scene_name(phrase: str, scene_names: Sequence[str]) -> str | N
     matches = []
     for name in scene_names:
         name_tokens = set(re.findall(r"[a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()))
-        name_flat = name.lower()
+        name_flat = re.sub(r"[\s_\-]+", "", name.lower())
         ok = True
         for group in required_groups:
-            if not any(alias in name_tokens or alias in name_flat for alias in group):
+            if not any(alias in name_tokens or alias == name_flat for alias in group):
                 ok = False
                 break
         if ok:
             matches.append(name)
     return matches[0] if len(matches) == 1 else None
+
+
+_GENERIC_MESH_NAME_RE = re.compile(r"^(?:default|mesh|model|body|geo|geometry|group\d*|object_?\d*)$", re.IGNORECASE)
+
+
+def _clear_hit(target: dict) -> bool:
+    """A direct edit needs a clear winner, including when most rays miss."""
+    candidates = target.get("candidates") or []
+    if not candidates or not isinstance(candidates[0].get("uid"), int):
+        return False
+    score = candidates[0].get("score", 0.0)
+    return score >= CONFIDENT_SCORE and all(score - c.get("score", 0.0) >= CONFIDENT_GAP for c in candidates[1:])
 
 
 def _extract_gaze_target(
@@ -827,14 +833,17 @@ def _extract_gaze_target(
     gaze_mode: str,
     action_kind: str,
     heard: str,
-) -> tuple[int | None, str, bool, str | None]:
-    """Return (uid, name, use_whole_object, escalation_reason) from gaze or active selection.
+    scene_names: Sequence[str] = (),
+) -> tuple[int | None, str, str, bool, str | None]:
+    """Return (uid, name, query_name, use_whole_object, escalation_reason) from gaze or active selection.
 
     `escalation_reason` is non-None if Tier 1 must hand off to Tier 2 LLM (e.g. multiple targets or multi-submesh).
     """
     focus = focus or {}
     gaze = focus.get("gaze") if gaze_mode == "on" else None
     targets = (gaze or {}).get("targets") or []
+    if any(not _clear_hit(t) for t in targets):
+        return None, "", "", False, "ambiguous_gaze"
     if len(targets) > 1:
         unique_uids = {
             t["candidates"][0].get("uid")
@@ -842,42 +851,62 @@ def _extract_gaze_target(
             if t.get("candidates")
         }
         if len(unique_uids) != 1:
-            return None, "", False, "multi_gaze_target"
+            return None, "", "", False, "multi_gaze_target"
     if len(targets) >= 1:
         target = targets[0]
         cands = target.get("candidates") or []
         if not cands:
-            return None, "", False, "no_candidate"
+            return None, "", "", False, "no_candidate"
         top = cands[0]
         uid = top.get("uid")
         name = str(top.get("name") or "")
         piece = target.get("piece") or {}
         # Multi-submesh color edits need targeted sharedMaterials[submesh] in C# (Tier 2 LLM).
         if action_kind == "set_color" and isinstance(piece.get("submeshes"), int) and piece["submeshes"] > 1:
-            return None, "", False, "multi_submesh_color"
+            return None, "", "", False, "multi_submesh_color"
         whole = False
         obj_uid = piece.get("object_uid")
-        obj_name = piece.get("object")
+        obj_name = str(piece.get("object") or "")
+        path = str(piece.get("path") or "")
+        segments = [seg for seg in path.split("/") if seg]
         if isinstance(obj_uid, int) and obj_uid != uid:
             wants_whole = bool(_WHOLE_OBJECT_RE.search(heard))
             wants_part = bool(_PART_WORDS_RE.search(heard))
             if action_kind in ("rotate", "scale", "move_rel", "move_to_point", "delete_object", "duplicate_object"):
                 if not wants_part:
-                    uid = obj_uid
-                    name = str(obj_name or name)
-                    whole = True
+                    is_container_root = bool(SCENE_CONTAINER_RE.match(obj_name)) or len(segments) > 2
+                    if is_container_root:
+                        # Never promote to a top-level scene/room container like "Rooms" (which would
+                        # rotate/scale/delete the whole room!). Instead, if the hit leaf is a generic
+                        # child mesh (e.g. "Rooms/T1_Vases/Vase_Middle/default"), target its immediate
+                        # semantic parent ("Vase_Middle") when unique in the scene.
+                        if len(segments) >= 2:
+                            parent_seg, leaf_seg = segments[-2], segments[-1]
+                            leaf_is_generic = bool(_GENERIC_MESH_NAME_RE.match(leaf_seg))
+                            if (leaf_is_generic or wants_whole) and not SCENE_CONTAINER_RE.match(parent_seg):
+                                exact_parents = [n for n in scene_names if n.lower() == parent_seg.lower()]
+                                if len(exact_parents) == 1:
+                                    return None, exact_parents[0], exact_parents[0], True, None
+                                return None, "", "", True, "nested_prefab_target"
+                        if wants_whole or _GENERIC_MESH_NAME_RE.fullmatch(name.split(" (in ")[0]):
+                            return None, "", "", True, "nested_prefab_target"
+                    else:
+                        if wants_whole or _GENERIC_MESH_NAME_RE.fullmatch(name.split(" (in ")[0]):
+                            uid = obj_uid
+                            name = obj_name or name
+                            whole = True
             elif action_kind == "set_color" and wants_whole:
                 # Whole-object color on a multi-part prefab needs recursive child renderers → Tier 2 LLM!
-                return None, "", True, "whole_prefab_color"
-        return (int(uid) if isinstance(uid, int) else None), name, whole, None
+                return None, "", "", True, "whole_prefab_color"
+        return (int(uid) if isinstance(uid, int) else None), name, "", whole, None
 
     # No gaze target: use active selection only when exactly 1 object is selected.
     selected_ids = focus.get("selected_ids") or []
     selected_names = focus.get("selected") or []
     if len(selected_ids) == 1 and isinstance(selected_ids[0], int):
         name = str(selected_names[0]) if selected_names else ""
-        return selected_ids[0], name, False, None
-    return None, "", False, None
+        return selected_ids[0], name, "", False, None
+    return None, "", "", False, None
 
 
 def _extract_gaze_point(focus: dict | None, *, gaze_mode: str) -> tuple[list[float] | None, str]:
@@ -907,7 +936,7 @@ def _clean_lead_trail(text: str) -> str:
         s,
         flags=re.IGNORECASE,
     )
-    s = re.sub(r"^(?:请|請|帮我|幫我|麻烦|麻煩|我想|我要|给我|給我|现在|現在|先|那个|那個|可以|能不能|能否)+", "", s)
+    s = re.sub(r"^(?:请|請|帮我|幫我|麻烦|麻煩|我想|我要|给我|給我|现在|現在|先|可以|能不能|能否)+", "", s)
     s = re.sub(r"(?:[,\s]+(?:please|thanks|thank you|for me|now|right now))+$", "", s, flags=re.IGNORECASE)
     s = re.sub(r"(?:一下|吧|呀|啊|哦|呢|好吗|可以吗|吗|嗎)+$", "", s)
     return s.strip(" .!?。！？,，")
@@ -932,9 +961,13 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
     if en_turn:
         d = en_turn.group("dir")
         if d in ("around", "back"):
+            if en_turn.group("deg"):
+                return None
             deg = 180.0
         else:
-            mag = _parse_number(en_turn.group("deg") or "") or (45.0 if ("little" in low or "bit" in low) else 90.0)
+            mag = _parse_number(en_turn.group("deg")) if en_turn.group("deg") else (45.0 if ("little" in low or "bit" in low) else 90.0)
+            if mag is None:
+                return None
             deg = -abs(mag) if d == "left" else abs(mag)
         if not (5.0 <= abs(deg) <= 360.0):
             return None
@@ -951,7 +984,9 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
             deg = 180.0
             label = "Turn around"
         else:
-            mag = _parse_number(zh_turn.group("deg") or "") or 90.0
+            mag = _parse_number(zh_turn.group("deg")) if zh_turn.group("deg") else 90.0
+            if mag is None or not 5.0 <= mag <= 360.0:
+                return None
             deg = -abs(mag) if d == "左" else abs(mag)
             label = "Turn left" if d == "左" else "Turn right"
         step = ToolStep("walk_to", {"turn_degrees": deg}, label, mutates=False)
@@ -959,13 +994,13 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
 
     # 2. Relative directional walk (English & Chinese)
     en_dir = re.fullmatch(
-        r"(?:walk|go|move|step|head|come|back)\s+(?:a\s+(?:little\s+bit|little|bit)\s+)?"
+        r"(?:walk|go|move(?:\s+me)?|step|head|come)\s+(?:a\s+(?:little\s+bit|little|bit)\s+)?"
         r"(?:to\s+(?:the\s+)?)?"
         r"(?P<dir>straight(?:\s+ahead)?|forward|forwards|ahead|closer|back|backward|backwards|away|left|right|up|down)"
         r"(?:\s+(?:by\s+)?(?P<amt>\d+(?:\.\d+)?|half|one|two|three|four|five|a\s+little\s+bit|a\s+little|a\s+bit|one\s+step))?"
         r"(?:\s*(?P<unit>meters?|metres?|m|cm|steps?))?"
         r"(?:\s+a\s+(?:little\s+bit|little|bit))?",
-        low,
+        re.sub(r"^back up\b", "step back", low),
     )
     if en_dir and not _EN_DEMONSTRATIVE_OBJ_RE.search(low):
         raw_dir = re.sub(r"\s+", " ", en_dir.group("dir").strip())
@@ -978,6 +1013,8 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
         direction = dir_map[raw_dir]
         amt_raw = (en_dir.group("amt") or "").strip()
         unit = (en_dir.group("unit") or "").strip()
+        if unit.startswith("step") and amt_raw and amt_raw not in ("one", "1"):
+            return None
         if "little" in low or "bit" in low or "step" in amt_raw or unit.startswith("step"):
             dist = 1.0
         elif amt_raw:
@@ -1006,6 +1043,8 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
             direction = {"前": "forward", "后": "back", "後": "back", "左": "left", "右": "right", "上": "up", "下": "down"}[d]
         amt_raw = (zh_dir.group("amt") or "").strip()
         unit = (zh_dir.group("unit") or "").strip()
+        if unit == "步" and amt_raw not in ("一", "1"):
+            return None
         if amt_raw in ("一点", "一點", "一点点", "一步") or unit == "步":
             dist = 1.0
         elif amt_raw:
@@ -1045,14 +1084,22 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
         or bool(_ZH_DEMONSTRATIVE_OBJ_RE.fullmatch(dest))
     )
     if is_gaze_dest:
+        targets = ((focus or {}).get("gaze") or {}).get("targets") or []
+        if gaze_mode != "on" or any(not _clear_hit(t) for t in targets):
+            return None
         pt, surface = _extract_gaze_point(focus, gaze_mode=gaze_mode)
         if pt is not None:
             step = ToolStep("walk_to", {"position": pt}, f"Walk to {surface or 'point'}", mutates=False)
             return RouteDecision("direct", "direct:walk_gaze", 0.96, "Walk there", (step,))
-        uid, name, _, esc = _extract_gaze_target(focus, gaze_mode=gaze_mode, action_kind="walk_to", heard=clause)
-        if not esc and uid is not None:
-            step = ToolStep("walk_to", {"target": uid}, f"Walk to {name or 'target'}", mutates=False)
-            return RouteDecision("direct", "direct:walk_target", 0.94, f"Walk to {name}" if name else "Walk there", (step,), target_uid=uid, target_name=name)
+        uid, name, query, _, esc = _extract_gaze_target(
+            focus, gaze_mode=gaze_mode, action_kind="walk_to", heard=clause, scene_names=scene_names
+        )
+        if not esc and (uid is not None or query):
+            step = ToolStep("walk_to", {"target": uid} if uid is not None else {}, f"Walk to {name or 'target'}", mutates=False)
+            return RouteDecision(
+                "direct", "direct:walk_target", 0.94, f"Walk to {name}" if name else "Walk there",
+                (step,), target_uid=uid, target_name=name, target_query=query, needs_target=bool(query),
+            )
         return None  # No gaze point/target → let Tier 2 LLM handle gracefully
 
     # Named object walk ("walk to the coffee table", "走到咖啡桌")
@@ -1155,7 +1202,7 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
     en = re.fullmatch(
         rf"(?:rotate|turn|spin)\s+(?P<tgt>.+?)"
         rf"(?:\s+(?:(?:to\s+(?:the\s+)?)?(?P<dir1>clockwise|counter-?clockwise|anti-?clockwise|left|right|around)))?"
-        rf"(?:\s+(?:by\s+)?(?P<deg>{num_pat})(?:\s*(?:degrees?|deg|°))?)?"
+        rf"(?:\s+(?:(?:by|for)\s+)?(?:like\s+|about\s+|around\s+)?(?P<deg>{num_pat})(?:\s*(?:degrees?|deg|°))?)?"
         rf"(?:\s+(?:(?:to\s+(?:the\s+)?)?(?P<dir2>clockwise|counter-?clockwise|anti-?clockwise|left|right)))?"
         rf"(?:\s+(?P<qual>a\s+little\s+bit|a\s+little|a\s+bit|slightly))?"
         rf"(?:\s+(?:on|around|along)\s+(?:the\s+)?(?P<axis>[xyz])(?:\s+axis)?)?",
@@ -1168,7 +1215,9 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
         direction = (en.group("dir1") or en.group("dir2") or "").strip()
         deg_raw = (en.group("deg") or "").strip()
         qual = (en.group("qual") or "").strip()
-        if direction == "around":
+        if en.group("dir1") and en.group("dir2"):
+            return None
+        if direction == "around" and not deg_raw:
             delta = 180.0
         elif deg_raw:
             val = _parse_number(deg_raw)
@@ -1256,9 +1305,9 @@ def _parse_scale(clause: str) -> tuple[ToolStep, str] | None:
         mult = [round(val, 4)] * 3
         return ToolStep("scale", {"multiplier": mult}, f"Scale {val:.2g}x", mutates=True), tgt
 
-    factor_pat = r"\d+(?:\.\d+)?x?|(?:\d+(?:\.\d+)?|two|three|four|five|half)\s*times|twice|double|triple|half"
+    factor_pat = r"\d+(?:\.\d+)?(?:\s*x)?|(?:\d+(?:\.\d+)?|two|three|four|five|half)\s*times|twice|double|triple|half"
     en_explicit = re.fullmatch(
-        rf"(?:make|scale|resize|stretch|grow|shrink)\s+(?P<tgt>.+?)\s+"
+        rf"(?:make|scale|resize|stretch)\s+(?P<tgt>.+?)\s+"
         rf"(?:(?:by|to)\s+)?(?P<fac>{factor_pat})"
         rf"(?:\s+(?:as\s+)?(?P<dim>taller|tall|higher|high|shorter|wider|wide|thicker|bigger|big|larger|large|smaller|small|size|the\s+size))?",
         low,
@@ -1285,6 +1334,22 @@ def _parse_scale(clause: str) -> tuple[ToolStep, str] | None:
             mult = [val, val, val]
             desc = f"Scale {val:.2g}x"
         return ToolStep("scale", {"multiplier": mult}, desc, mutates=True), target_phrase
+
+    percent = re.fullmatch(
+        r"make\s+(?P<tgt>.+?)\s+(?P<percent>\d+(?:\.\d+)?|fifty)\s*(?:%|percent)\s+"
+        r"(?P<dim>taller|shorter|bigger|smaller|wider|narrower)", low
+    )
+    if percent:
+        amount = _parse_number(percent["percent"])
+        dim = percent["dim"]
+        if amount is None or not 0 < amount <= 100:
+            return None
+        factor = 1 + (-1 if dim in ("shorter", "smaller", "narrower") else 1) * amount / 100
+        if factor <= 0.05:
+            return None
+        axis = {"taller": 1, "shorter": 1, "wider": 0, "narrower": 0}.get(dim)
+        mult = [round(factor, 4) if axis is None or axis == i else 1.0 for i in range(3)]
+        return ToolStep("scale", {"multiplier": mult}, f"Make {amount:g}% {dim}"), percent["tgt"].strip()
 
     # English qualitative: "make this bigger", "make it slightly taller", "make it a little bit bigger"
     en_qual = re.fullmatch(
@@ -1504,21 +1569,42 @@ def _resolve_clause_target(
     # Explicit named object (not a bare pronoun): check unique scene name first!
     if not is_pronoun and not has_demonstrative:
         unique = _match_unique_scene_name(tp, scene_names)
-        if unique:
+        if unique and not SCENE_CONTAINER_RE.fullmatch(unique):
             return None, unique, unique, False, None
         return None, "", "", False, "unresolved_named_target"
 
     # Demonstrative ("this", "this vase", "这个", "这个花瓶") or bare omitted target ("改成红色")
-    uid, name, whole, esc = _extract_gaze_target(focus, gaze_mode=gaze_mode, action_kind=action_kind, heard=heard)
+    uid, name, query, whole, esc = _extract_gaze_target(
+        focus, gaze_mode=gaze_mode, action_kind=action_kind, heard=heard, scene_names=scene_names
+    )
     if esc:
         return None, "", "", whole, esc
-    if uid is not None:
-        return uid, name, "", whole, None
+    if uid is not None or query:
+        # A demonstrative does not license ignoring the rest of a target.
+        # "this left vase" must agree with the hit, and "this red and ..."
+        # must never be accepted as "this". Unity decorates mesh names with
+        # their parent, e.g. "default (in Sofa_Cushion_Left)".
+        leaf, _, parent = name.partition(" (in ")
+        semantic_name = parent.removesuffix(")") if parent and _GENERIC_MESH_NAME_RE.fullmatch(leaf) else leaf
+        if SCENE_CONTAINER_RE.fullmatch(semantic_name) or SCENE_CONTAINER_RE.fullmatch(leaf):
+            return None, "", "", whole, "scene_container"
+        if not is_pronoun and not _match_unique_scene_name(tp, [semantic_name]):
+            return None, "", "", whole, "target_mismatch"
+        if not is_pronoun:
+            # A part may contain its owner's name (Sofa_Cushion_Left under
+            # ModularSofa). "This sofa" cannot be narrowed to that one cushion.
+            targets = (((focus or {}).get("gaze") or {}).get("targets") or []) if gaze_mode == "on" else []
+            if targets:
+                path = str((targets[0].get("piece") or {}).get("path") or "").split("/")
+                ancestors = path[:path.index(semantic_name)] if semantic_name in path else []
+                if any(_match_unique_scene_name(tp, [ancestor]) for ancestor in ancestors):
+                    return None, "", "", whole, "ambiguous_ancestor"
+        return uid, name, query, whole, None
 
     # Demonstrative + noun ("this middle vase") when gaze is off: try unique scene name!
     if not is_pronoun:
         unique = _match_unique_scene_name(tp, scene_names)
-        if unique:
+        if unique and not SCENE_CONTAINER_RE.fullmatch(unique):
             return None, unique, unique, False, None
 
     return None, "", "", False, "no_target"
@@ -1588,7 +1674,10 @@ def plan_direct_unity_action(
         return RouteDecision("llm", "training_play_mode", 1.0)
 
     # 2. Clean 2-clause single-target combo (checked before single-clause so a conjunction isn't absorbed into a target name).
-    parts = [p.strip() for p in _COMPOUND_SPLIT_RE.split(raw) if p.strip()]
+    # Keep conjunctions inside spoken numbers out of the clause splitter.
+    raw = re.sub(r"\bone\s+(?:point\s+five|and\s+a\s+half)\b", "1.5", raw, flags=re.I)
+    raw = re.sub(r"\bone hundred and eighty\b", "180", raw, flags=re.I)
+    parts = _COMPOUND_SPLIT_RE.split(raw)
     if len(parts) == 2:
         first = _parse_single_object_clause(parts[0], focus, gaze_mode)
         second = _parse_single_object_clause(parts[1], focus, gaze_mode)
@@ -1596,12 +1685,11 @@ def plan_direct_unity_action(
             step1, tgt1 = first
             step2, tgt2 = second
             safe_combo_kinds = {"set_color", "rotate", "scale", "move_rel"}
-            if step1.kind in safe_combo_kinds and step2.kind in safe_combo_kinds:
+            if step1.kind in safe_combo_kinds and step2.kind in safe_combo_kinds and step1.kind != step2.kind:
                 # Second clause must refer to the same target (pronoun or omitted).
                 t2_same = (
                     not tgt2
-                    or bool(re.fullmatch(r"(?:this|that|it)", tgt2, re.I))
-                    or bool(_ZH_DEMONSTRATIVE_OBJ_RE.fullmatch(tgt2))
+                    or tgt2.lower() in ("it", "它", "牠")
                     or tgt2.lower() == tgt1.lower()
                 )
                 if t2_same:
@@ -1611,10 +1699,12 @@ def plan_direct_unity_action(
                         tgt1, primary_kind, raw, focus, scene_names, gaze_mode
                     )
                     # Check set_color multi-submesh guard if either step is set_color.
-                    if not esc and (step1.kind == "set_color" or step2.kind == "set_color"):
-                        _, _, _, color_esc = _extract_gaze_target(focus, gaze_mode=gaze_mode, action_kind="set_color", heard=raw)
-                        if color_esc:
-                            esc = color_esc
+                    if not esc and "set_color" in (step1.kind, step2.kind):
+                        color_uid, _, color_query, _, esc = _resolve_clause_target(
+                            tgt1, "set_color", raw, focus, scene_names, gaze_mode
+                        )
+                        if (color_uid, color_query) != (uid, query):
+                            esc = "different_render_target"
                     if not esc:
                         title = f"{step1.description} & {step2.description}" + (f" ({name})" if name else "")
                         return RouteDecision(
@@ -1629,6 +1719,9 @@ def plan_direct_unity_action(
                             needs_target=True,
                             use_whole_object=whole,
                         )
+
+    if len(parts) != 1:
+        return RouteDecision("llm", "unsupported_compound")
 
     # 3. Single-clause direct object command.
     single = _parse_single_object_clause(raw, focus, gaze_mode)
