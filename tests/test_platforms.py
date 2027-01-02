@@ -141,6 +141,17 @@ class PlatformContractTest(unittest.TestCase):
         self.assertEqual(microphone.parse_dshow_devices(listing, "audio"), [("@one", "Microphone"), ("@two", "Microphone")])
         self.assertEqual(microphone.parse_dshow_devices(listing, "video"), [("@video", "Camera")])
 
+    def test_windows_auto_mic_follows_default_capture_endpoint_guid(self):
+        devices = [
+            ("@device_cm_{33d9a762}\\wave_{11111111-1111-1111-1111-111111111111}", "Headset Microphone (Oculus Virtual Audio Device)"),
+            ("@device_cm_{33d9a762}\\wave_{804131EE-B28F-4CCE-9332-B0E5EDE0C5E1}", "Microphone Array (Realtek(R) Audio)"),
+        ]
+        with mock.patch.object(microphone, "_windows_default_mic_guid", return_value="{804131ee-b28f-4cce-9332-b0e5ede0c5e1}"):
+            self.assertEqual(
+                microphone.pick_device(devices, "", headset=True),
+                (devices[1][0], "Microphone Array (Realtek(R) Audio)", True),
+            )
+
     def test_windows_camera_auto_avoids_phone_and_virtual(self):
         with mock.patch.object(microphone, "is_windows", return_value=True):
             devices = [("0", "DroidCam phone"), ("1", "OBS Virtual Camera"), ("2", "Integrated Camera")]

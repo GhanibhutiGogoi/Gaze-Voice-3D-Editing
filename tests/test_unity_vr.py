@@ -151,11 +151,11 @@ class SettingsTest(unittest.TestCase):
 class HeadsetMicTest(unittest.TestCase):
     DEVICES = [("0", "Microphone Array (Realtek)"), ("1", "Headset Microphone (Oculus Virtual Audio Device)")]
 
-    def test_auto_picks_the_headsets_microphone_in_vr(self):
-        self.assertEqual(pick_device(self.DEVICES, "", headset=True), ("1", self.DEVICES[1][1], True))
+    def test_auto_uses_default_real_microphone_instead_of_virtual_headset_in_vr(self):
+        self.assertEqual(pick_device(self.DEVICES, "", headset=True), ("0", self.DEVICES[0][1], True))
 
     def test_a_chosen_microphone_still_wins(self):
-        self.assertEqual(pick_device(self.DEVICES, "0", headset=True)[0], "0")
+        self.assertEqual(pick_device(self.DEVICES, "1", headset=True)[0], "1")
 
 
 class VRBridge(FakeBridge):

@@ -94,19 +94,51 @@ def parse_video_devices(listing: str) -> list[tuple[str, str]]:
     return _devices_listed_under(listing, "video")
 
 
+def _windows_default_mic_guid() -> str | None:
+    """Endpoint GUID (e.g. '{804131ee-...}') of Windows's current default recording device, or None."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        winmm = ctypes.WinDLL("winmm")
+        winmm.waveInGetNumDevs.argtypes = []
+        winmm.waveInGetNumDevs.restype = wintypes.UINT
+        if winmm.waveInGetNumDevs() == 0:
+            return None
+        winmm.waveInMessage.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p]
+        winmm.waveInMessage.restype = wintypes.UINT
+        drv_query_id = 0x0800 + 17
+        drv_query_id_size = 0x0800 + 18
+        size = wintypes.DWORD(0)
+        if winmm.waveInMessage(0, drv_query_id_size, ctypes.byref(size), 0) != 0 or size.value < 4:
+            return None
+        buf = ctypes.create_unicode_buffer(size.value // 2 + 1)
+        if winmm.waveInMessage(0, drv_query_id, buf, size.value) != 0 or not buf.value:
+            return None
+        guid = buf.value.rsplit(".", 1)[-1].strip().lower()
+        return guid if guid.startswith("{") and guid.endswith("}") else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def pick_device(devices: list[tuple[str, str]], setting: str, headset: bool = False) -> tuple[str, str, bool] | None:
     """(index, name, chosen_automatically) for the setting; "" means auto. None if the index is gone.
 
-    Auto prefers the Mac's built-in microphone, then the first input that isn't a
-    virtual or meeting-app device (those often come first in AVFoundation's list).
-    With `headset` (Unity VR) it prefers the VR headset's own microphone first, which Link lists as a virtual device.
+    Auto follows the OS default microphone input on Windows (matched by WinMM endpoint GUID),
+    then prefers the Mac's built-in microphone, then the first input that isn't a virtual or
+    meeting-app device (those often come first in AVFoundation's list).
     """
+    del headset  # kept for caller compatibility; auto always respects the default microphone input
     names = dict(devices)
     if setting:
         return (setting, names[setting], False) if setting in names else None
-    for index, name in devices if headset else ():
-        if _HEADSET_MIC.search(name):
-            return index, name, True
+    default_guid = _windows_default_mic_guid()
+    if default_guid:
+        for index, name in devices:
+            if default_guid in index.lower():
+                return index, name, True
     for index, name in devices:
         if _BUILT_IN.search(name):
             return index, name, True

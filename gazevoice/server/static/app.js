@@ -2347,7 +2347,7 @@ function gazeRows(settings) {
 function vrGazeRows(settings) {
   return [
     routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off"], ["shadow", "Watch only"], ["on", "On"]]),
-    h("p", { class: "route-note", text: "In Unity VR, gaze comes from the headset: the Quest Pro's eye tracking, or where your head points when eye tracking is off. Unity VR has its own project, made from Unity's VR template, so your Unity project is left alone. Auto picks the headset's microphone." }),
+    h("p", { class: "route-note", text: "In Unity VR, gaze comes from the headset: the Quest Pro's eye tracking, or where your head points when eye tracking is off. Unity VR has its own project, made from Unity's VR template, so your Unity project is left alone. Auto uses your default microphone input." }),
   ];
 }
 
