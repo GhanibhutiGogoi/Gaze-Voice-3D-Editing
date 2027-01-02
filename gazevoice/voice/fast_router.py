@@ -290,7 +290,7 @@ _CHATTER_PATTERNS = (
         r"|what (?:am i|should i|do i) (?:supposed to|need to)? ?do(?: next)?"
         r"|what time is it|what day is it|how is it going|how's it going"
         r"|how does this work|how do i use this"
-        r"|(?:this|the) (?:headset|vr|goggles|screen|view|display) is (?:heavy|tight|loose|blurry|foggy|uncomfortable)"
+        r"|(?:this|the) (?:headset|vr|goggles|screen|view|display) is (?:(?:a bit|a little|so|too|really|very|quite|kind of)\s+)?(?:heavy|tight|loose|blurry|foggy|uncomfortable)"
         r"|my (?:eyes|head|neck) (?:hurt|feel tired|are tired)"
         r"|never ?mind|no worries|that's (?:fine|good|cool|nice|great|awesome|weird|interesting|better)"
         r"|oh (?:cool|nice|great|wow|my god|no|wait|okay|i see)"
@@ -414,6 +414,17 @@ def _mentions_scene_object(text: str, scene_names: Sequence[str]) -> bool:
     return False
 
 
+_CHATTER_CLAUSE_SPLIT_RE = re.compile(r"[,;，。！？!?]+")
+
+
+def _matches_chatter(text: str) -> bool:
+    """True when the whole utterance (or every clause of a compound utterance) is known chatter."""
+    if any(pat.match(text) for pat in _CHATTER_PATTERNS):
+        return True
+    parts = [p.strip() for p in _CHATTER_CLAUSE_SPLIT_RE.split(text) if p.strip()]
+    return len(parts) >= 2 and all(any(pat.match(p) for pat in _CHATTER_PATTERNS) for p in parts)
+
+
 def classify_utterance(
     text: str,
     *,
@@ -421,11 +432,14 @@ def classify_utterance(
     hands_free: bool = True,
     semantic_backend: SemanticClassifier | None = None,
     laya_verdict: LayaVerdict | None = None,
+    deterministic_only: bool = False,
 ) -> RouteDecision:
     """Tier-0 gatekeeper: reject hallucinations, gibberish, and non-command chatter.
 
-    When `laya_verdict` (from Laya Multilingual / Jev System 1) is supplied, its calibrated
-    probabilities make the semantic ignore/keep decision instead of relying on chatter heuristics.
+    Deterministic rules (hallucinations, gibberish, and explicit hardware/experiment chatter)
+    run first in <1 ms. When `laya_verdict` (from Laya Multilingual / Jev System 1) is supplied,
+    its calibrated probabilities catch open-ended non-3D conversation while explicit 3D domain
+    signals protect real commands from false drops.
 
     Returns:
       - RouteDecision(tier="ignore", ...) when the utterance is definitely NOT a 3D command.
@@ -445,26 +459,32 @@ def classify_utterance(
     if gibberish is not None:
         return RouteDecision("ignore", gibberish, 0.98)
 
-    # Primary neural System 1 path: trust Laya's calibrated probabilities for semantic chatter/gibberish.
+    if _matches_chatter(stripped):
+        return RouteDecision("ignore", "chatter_pattern", 0.96)
+
+    if deterministic_only:
+        return RouteDecision("llm", "pass_precheck", 0.5)
+
+    has_domain = bool(_EN_DOMAIN_SIGNAL.search(stripped) or _ZH_DOMAIN_SIGNAL.search(stripped)) or _mentions_scene_object(
+        stripped, scene_names
+    )
+
+    # Primary neural System 1 path: trust Laya's calibrated probabilities for open-ended side-talk,
+    # while never letting a low `is_command` score silently drop an utterance with explicit 3D terms.
     if laya_verdict is not None:
-        ignore_prob = float(laya_verdict.probabilities.get("ignore", laya_verdict.intent_confidence))
-        if hands_free:
-            if laya_verdict.intent == "ignore" and laya_verdict.is_command <= 0.35 and ignore_prob >= 0.65:
-                return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
-        else:
-            # Push-to-talk: require higher certainty before dropping an explicit button-held utterance.
-            if laya_verdict.intent == "ignore" and laya_verdict.is_command <= 0.15 and ignore_prob >= 0.85:
-                return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
+        ignore_prob = float(laya_verdict.probabilities.get("ignore", max(0.0, 1.0 - laya_verdict.is_command)))
+        if not has_domain:
+            if hands_free:
+                if (laya_verdict.intent == "ignore" or laya_verdict.is_command <= 0.45) and ignore_prob >= 0.55:
+                    return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
+            else:
+                # Push-to-talk: require higher certainty before dropping an explicit button-held utterance.
+                if laya_verdict.intent == "ignore" and laya_verdict.is_command <= 0.15 and ignore_prob >= 0.85:
+                    return RouteDecision("ignore", "laya_ignore", round(ignore_prob, 4))
         return RouteDecision("llm", f"laya:{laya_verdict.intent}", round(laya_verdict.intent_confidence, 4))
 
-    # Fallback (when Laya is not installed yet): deterministic chatter patterns + lightweight prototype scorer.
-    for pat in _CHATTER_PATTERNS:
-        if pat.match(stripped):
-            return RouteDecision("ignore", "chatter_pattern", 0.96)
-
     # If ANY domain verb/color/object/direction or scene object name appears, NEVER ignore!
-    has_domain = bool(_EN_DOMAIN_SIGNAL.search(stripped) or _ZH_DOMAIN_SIGNAL.search(stripped))
-    if has_domain or _mentions_scene_object(stripped, scene_names):
+    if has_domain:
         return RouteDecision("llm", "domain_signal", 1.0)
 
     # In push-to-talk mode, only drop explicit hallucinations/gibberish/chatter patterns above.
@@ -624,7 +644,7 @@ _COMPLEX_ZH_RE = re.compile(
     r"(?:创建|新建|生成|添加|放一个|加一个|做一个|建一个|摆一个|造一个"
     r"|面向|朝向|对着|正对|两边|两侧|旁边|后面|前面|上面|下面|之间|对齐|排列|整齐|摆放|布局|对称|均匀"
     r"|所有|全部|两个|两把|三个|几个|每一|一起|都变成|都改成|全都"
-    r"|脚本|材质|纹理|贴图|金属|粗糙|光泽|哑光|木头|木质|玻璃|大理石|陶瓷|布料|皮革|灯光|光照|阴影|天空盒|发光|物理|重力|碰撞|动画|一直转"
+    r"|脚本|(?:材质|材質)(?!(?:颜色|色彩)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为))|纹理|贴图|金属|粗糙|光泽|哑光|木头|木质|玻璃|大理石|陶瓷|布料|皮革|灯光|光照|阴影|天空盒|发光|物理|重力|碰撞|动画|一直转"
     r"|训练|播放模式|保存场景|重命名|不要|除了|除非|如果|有多少|是什么)"
 )
 
@@ -1056,23 +1076,25 @@ def _parse_color(clause: str) -> tuple[ToolStep, str] | None:
         color_label = color_hex
         # Extract target phrase before the hex color
         m = re.match(
-            r"^(?:make|change|set|turn|paint|color|colour|recolor)\s+(?P<tgt>.+?)\s*(?:color\s+)?(?:to\s+)?#[0-9a-fA-F]{6,8}$",
+            r"^(?:make|change|set|turn|paint|color|colour|recolor)\s+"
+            r"(?:(?:the\s+)?(?:(?:material\s+)?colou?r|material)\s+of\s+)?"
+            r"(?P<tgt>.+?)\s*(?:(?:material(?:\s+colou?r)?|colou?r)\s+)?(?:(?:to|into)\s+)?#[0-9a-fA-F]{6,8}$",
             s,
             re.IGNORECASE,
         )
         if m:
             target_phrase = m.group("tgt").strip()
         else:
-            zm = re.match(r"^(?:把|将)?(?P<tgt>.+?)(?:变成|改成|换成|涂成|设为)\s*#[0-9a-fA-F]{6,8}$", s)
+            zm = re.match(r"^(?:把|将|给)?(?P<tgt>.*?)(?:的)?(?:(?:材质|材質)?(?:颜色|色彩)|材质|材質)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为)\s*#[0-9a-fA-F]{6,8}$", s)
             if zm:
                 target_phrase = zm.group("tgt").strip()
             else:
                 return None
     else:
-        # English color command
+        # English color command (including "change [this/the] material [color] to red")
         en = re.fullmatch(
-            rf"(?:(?:make|turn|paint|color|colour|recolor)\s+(?P<tgt1>.+?)\s+(?:to\s+|into\s+)?(?P<c1>{_COLOR_EN_PATTERN})(?:\s+colou?r)?"
-            rf"|(?:change|set)\s+(?:the\s+)?(?:colou?r\s+of\s+)?(?P<tgt2>.+?)(?:\s+colou?r)?\s+(?:to|into)\s+(?P<c2>{_COLOR_EN_PATTERN})(?:\s+colou?r)?"
+            rf"(?:(?:make|turn|paint|color|colour|recolor)\s+(?P<tgt1>.+?)(?:\s+(?:material(?:\s+colou?r)?|colou?r))?\s+(?:to\s+|into\s+)?(?P<c1>{_COLOR_EN_PATTERN})(?:\s+colou?r)?"
+            rf"|(?:change|set)\s+(?:the\s+)?(?:(?:material\s+)?colou?r\s+of\s+|material\s+of\s+)?(?P<tgt2>.+?)(?:\s+(?:material(?:\s+colou?r)?|colou?r))?\s+(?:to|into)\s+(?P<c2>{_COLOR_EN_PATTERN})(?:\s+colou?r)?"
             rf"|add\s+(?P<c3>{_COLOR_EN_PATTERN})\s+colou?r\s+(?:to\s+|on\s+)?(?P<tgt3>.+?))",
             low,
         )
@@ -1081,9 +1103,9 @@ def _parse_color(clause: str) -> tuple[ToolStep, str] | None:
             color_label = (en.group("c1") or en.group("c2") or en.group("c3") or "").strip()
             color_hex = _COLORS_EN.get(color_label)
         else:
-            # Chinese color command: "把这个变成红色", "把中间的花瓶改成深绿色", "改成红色", "这个涂成浅米色"
+            # Chinese color command: "把这个变成红色", "把材质改成红色", "把中间的花瓶改成深绿色", "改成红色", "这个涂成浅米色"
             zh = re.fullmatch(
-                rf"(?:(?:把|将|给)?(?P<tgt>[^变改换涂设并，,]{{0,18}}?)(?:的)?(?:颜色|色彩)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为)"
+                rf"(?:(?:把|将|给)?(?P<tgt>[^变改换涂设并，,]{{0,18}}?)(?:的)?(?:(?:材质|材質)?(?:颜色|色彩)|材质|材質)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为)"
                 rf"|(?:改|变|换|涂)成)\s*(?P<c>{_COLOR_ZH_PATTERN})",
                 s,
             )
@@ -1094,6 +1116,21 @@ def _parse_color(clause: str) -> tuple[ToolStep, str] | None:
 
     if not color_hex:
         return None
+    # Strip trailing or bare "material" / "color" nouns so "change material to red" / "把材质改成红色"
+    # resolves its target from gaze or active selection.
+    target_phrase = re.sub(
+        r"^(?:the\s+)?(?:material(?:\s+colou?r)?|colou?r)$",
+        "",
+        target_phrase,
+        flags=re.IGNORECASE,
+    ).strip()
+    target_phrase = re.sub(
+        r"\s+(?:material(?:\s+colou?r)?|colou?r)$",
+        "",
+        target_phrase,
+        flags=re.IGNORECASE,
+    ).strip()
+    target_phrase = re.sub(r"(?:的)?(?:(?:材质|材質)?(?:颜色|色彩)|材质|材質)$", "", target_phrase).strip()
     # Reject accidental match on creation like "make a red cube" (already blocked by complex guard too)
     if re.match(r"^(?:a|an|new)\s+", target_phrase, re.I):
         return None
@@ -1487,12 +1524,23 @@ def plan_direct_unity_action(
     # Neural System 1 veto: if Laya classifies this as complex/ambiguous or low command certainty,
     # NEVER bypass the Editor LLM even if a surface regex might partially match.
     if laya_verdict is not None:
-        complex_prob = float(laya_verdict.probabilities.get("complex_llm", 0.0))
+        action_probs = laya_verdict.action_probabilities or {}
+        if action_probs:
+            complex_prob = float(action_probs.get("complex_llm", 0.0))
+            fast_prob = float(action_probs.get("simple_edit", 0.0)) + float(action_probs.get("walk", 0.0))
+        else:
+            complex_prob = float(laya_verdict.probabilities.get("complex_llm", 0.0))
+            fast_prob = float(laya_verdict.probabilities.get("simple_edit", 0.0)) + float(
+                laya_verdict.probabilities.get("walk", 0.0)
+            )
         if laya_verdict.intent == "complex_llm" or complex_prob >= 0.40:
             return RouteDecision("llm", "laya_escalate:complex_llm", round(max(complex_prob, laya_verdict.intent_confidence), 4))
         if laya_verdict.intent == "ignore":
-            return RouteDecision("llm", "laya_escalate:uncertain_ignore", round(laya_verdict.intent_confidence, 4))
-        if laya_verdict.is_command < 0.60 or laya_verdict.intent_confidence < 0.60:
+            if not action_probs or fast_prob < 0.60:
+                return RouteDecision("llm", "laya_escalate:uncertain_ignore", round(laya_verdict.intent_confidence, 4))
+        elif fast_prob < 0.60 or (
+            not action_probs and (laya_verdict.is_command < 0.60 or laya_verdict.intent_confidence < 0.60)
+        ):
             return RouteDecision("llm", "laya_escalate:low_confidence", round(min(laya_verdict.is_command, laya_verdict.intent_confidence), 4))
 
     # Complex / creative / multi-object / scripting commands ALWAYS go to Tier 2 LLM.
@@ -1500,12 +1548,11 @@ def plan_direct_unity_action(
         return RouteDecision("llm", "complex_guard", 1.0)
 
     # 1. Navigation / walking (never modifies scene objects or Undo history).
-    if laya_verdict is None or laya_verdict.intent == "walk":
-        walk = _parse_walk(raw, focus, scene_names, gaze_mode)
-        if walk is not None:
-            return walk
-        if laya_verdict is not None and laya_verdict.intent == "walk":
-            return RouteDecision("llm", "laya_walk_unparsed", round(laya_verdict.intent_confidence, 4))
+    walk = _parse_walk(raw, focus, scene_names, gaze_mode)
+    if walk is not None:
+        return walk
+    if laya_verdict is not None and laya_verdict.intent == "walk":
+        return RouteDecision("llm", "laya_walk_unparsed", round(laya_verdict.intent_confidence, 4))
 
     # Do not mutate the scene directly while ML-Agents training has Unity in Play mode.
     if notice and "Unity is in Play mode" in notice:

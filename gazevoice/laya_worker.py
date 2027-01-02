@@ -35,45 +35,41 @@ os.environ.setdefault("USE_TF", "0")
 DEFAULT_MODEL = "convaiinnovations/laya-multilingual"
 
 # Typed System 1 questions evaluated in a SINGLE bidirectional forward pass per utterance.
+# Uses two-option `choice` for `is_command` (the `laya-multilingual` card warns `noul`
+# under-reports positive probabilities) and references the state field `` `request` `` in backticks.
 ROUTING_QUESTIONS: dict[str, dict[str, Any]] = {
     "is_command": {
-        "type": "noul",
-        "instructions": (
-            "Is the speaker giving an intentional command to edit a 3D Unity scene or walk/turn inside it "
-            "(not gibberish, ASR hallucination, filler words, thinking aloud, or side conversation)?"
-        ),
-    },
-    "intent": {
         "type": "choice",
-        "instructions": (
-            "Classify this spoken utterance in a hands-free 3D Unity scene editor (English or Chinese) "
-            "into the single best routing tier."
-        ),
+        "instructions": "Is `request` an intentional command to edit a 3D scene or move/walk in it?",
         "criteria": {
-            "ignore": (
-                "gibberish, ASR noise/subtitles, filler words, thinking aloud, greetings, questions to a person, "
-                "or remarks about the headset, microphone, or experiment — NOT a 3D scene or movement command"
-            ),
-            "simple_edit": (
-                "a simple, direct, single-object edit: change color, rotate by an angle, scale/resize "
-                "(bigger/smaller/taller/shorter), move up/down/here/there, delete, duplicate, or select one object"
-            ),
-            "walk": (
-                "a locomotion or camera movement command: walk/go to a place or object, move closer, step back, "
-                "move forward/left/right, or turn left/right/around"
-            ),
-            "complex_llm": (
-                "a complex, creative, conditional, or multi-object command: create/build/add new objects, "
-                "arrange/align/flank/face multiple objects, edit materials/textures/lighting/physics/scripts, "
-                "or anything ambiguous or indirect"
-            ),
+            "yes": "a command to edit, move, color, resize, rotate, delete, create, or walk in the 3D scene",
+            "no": "casual chat, thinking aloud, filler words, questions to a person, or comments about hardware",
         },
     },
+    "action": {
+        "type": "choice",
+        "instructions": "Which kind of 3D action does `request` ask for?",
+        "criteria": {
+            "basic_edit": "recolor, rotate, resize/scale/taller/smaller, move, delete, duplicate, or select one existing object",
+            "walk": "walk, step forward/back, go there, or turn left/right/around",
+            "complex_task": "create/add/build a new object, arrange/align several objects, realistic style/texture/lighting, or script",
+        },
+    },
+}
+
+_ACTION_TO_INTENT: dict[str, str] = {
+    "basic_edit": "simple_edit",
+    "simple_edit": "simple_edit",
+    "walk": "walk",
+    "complex_task": "complex_llm",
+    "complex_llm": "complex_llm",
+    "ignore": "ignore",
 }
 
 TEST_CASES = (
     ("This headset is a bit heavy, can you hear me?", "ignore"),
     ("make this deep green", "simple_edit"),
+    ("change material to red", "simple_edit"),
     ("把这个变成红色", "simple_edit"),
     ("walk forward two meters", "walk"),
     ("create a modern desk lamp on the desk", "complex_llm"),
@@ -100,10 +96,9 @@ def build_state(
     gaze: str = "",
     hands_free: bool = True,
 ) -> dict[str, Any]:
-    """Structured state passed to Laya's encoder."""
+    """Structured state passed to Laya's encoder (field name matches `` `request` `` in ROUTING_QUESTIONS)."""
     state: dict[str, Any] = {
-        "utterance": (text or "").strip(),
-        "mode": "hands_free_voice" if hands_free else "push_to_talk",
+        "request": (text or "").strip(),
     }
     if gaze:
         state["gaze_target"] = gaze
@@ -113,15 +108,71 @@ def build_state(
 
 
 def parse_laya_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a Laya `agent.predict()` or `/v1/systemone` response into our flat verdict dict."""
+    """Normalize a Laya `agent.predict()` or `/v1/systemone` response into our flat verdict dict.
+
+    Supports both the current 2-choice schema (`is_command` choice + `action` 3-way choice)
+    and legacy `noul` + 4-way `intent` responses from older `/v1/systemone` servers.
+    """
     answers = result.get("answers") if isinstance(result, dict) else None
     if not isinstance(answers, dict):
         raise ValueError("Laya returned no answers dict")
     is_cmd_ans = answers.get("is_command") or {}
-    intent_ans = answers.get("intent") or {}
-    is_cmd = float(is_cmd_ans.get("noul", 0.5))
+    if isinstance(is_cmd_ans.get("probabilities"), dict):
+        cmd_probs = is_cmd_ans["probabilities"]
+        if "yes" in cmd_probs:
+            is_cmd = float(cmd_probs["yes"])
+        elif "command" in cmd_probs:
+            is_cmd = float(cmd_probs["command"])
+        elif "no" in cmd_probs:
+            is_cmd = 1.0 - float(cmd_probs["no"])
+        else:
+            is_cmd = float(is_cmd_ans.get("noul", 0.5))
+    else:
+        is_cmd = float(is_cmd_ans.get("noul", 0.5))
+    is_cmd = max(0.0, min(1.0, is_cmd))
     is_cmd_conf = float(is_cmd_ans.get("answer_confidence", is_cmd_ans.get("confidence", max(is_cmd, 1.0 - is_cmd))))
-    intent = str(intent_ans.get("choice") or "complex_llm")
+
+    # New 2-stage schema: `is_command` (yes/no) + `action` (basic_edit/walk/complex_task).
+    if "action" in answers and isinstance(answers.get("action"), dict):
+        action_ans = answers["action"]
+        raw_probs = action_ans.get("probabilities") or {}
+        cond = {"simple_edit": 0.0, "walk": 0.0, "complex_llm": 0.0}
+        for key, val in raw_probs.items():
+            mapped = _ACTION_TO_INTENT.get(str(key))
+            if mapped in cond and isinstance(val, (int, float)):
+                cond[mapped] += float(val)
+        total = sum(cond.values())
+        if total > 0.0:
+            cond = {k: v / total for k, v in cond.items()}
+        else:
+            raw_choice = _ACTION_TO_INTENT.get(str(action_ans.get("choice") or ""), "complex_llm")
+            cond[raw_choice if raw_choice in cond else "complex_llm"] = 1.0
+
+        action_probs = {k: round(v, 4) for k, v in cond.items()}
+        probs = {
+            "ignore": round(1.0 - is_cmd, 4),
+            "simple_edit": round(is_cmd * cond["simple_edit"], 4),
+            "walk": round(is_cmd * cond["walk"], 4),
+            "complex_llm": round(is_cmd * cond["complex_llm"], 4),
+        }
+        if is_cmd < 0.5:
+            intent = "ignore"
+            intent_conf = round(1.0 - is_cmd, 4)
+        else:
+            intent = max(cond, key=cond.__getitem__)
+            intent_conf = round(cond[intent], 4)
+        return {
+            "is_command": round(is_cmd, 4),
+            "is_command_confidence": round(is_cmd_conf, 4),
+            "intent": intent,
+            "intent_confidence": round(intent_conf, 4),
+            "probabilities": probs,
+            "action_probabilities": action_probs,
+        }
+
+    # Legacy 4-way `intent` schema fallback.
+    intent_ans = answers.get("intent") or {}
+    intent = _ACTION_TO_INTENT.get(str(intent_ans.get("choice") or "complex_llm"), "complex_llm")
     probs_raw = intent_ans.get("probabilities") or {}
     probs = {str(k): round(float(v), 4) for k, v in probs_raw.items() if isinstance(v, (int, float))}
     intent_conf = float(

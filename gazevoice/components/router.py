@@ -198,8 +198,10 @@ class LayaRouter(Component):
             raise JobError(f"Laya test returned unreadable output: {detail}") from None
         job.log(f"Loaded on {reply.get('device', 'cpu')} in {reply.get('load_seconds')} s")
         for case in reply.get("cases") or []:
+            ok = case.get("predicted") == case.get("expected")
+            mark = "✓" if ok else "✗"
             job.log(
-                f"  “{case['text']}” → {case['predicted']} "
-                f"(cmd={case['is_command']}, conf={case['confidence']}, {case['ms']} ms)"
+                f"  {mark} “{case['text']}” → {case['predicted']} "
+                f"(expected={case['expected']}, cmd={case['is_command']}, conf={case['confidence']}, {case['ms']} ms)"
             )
         return reply

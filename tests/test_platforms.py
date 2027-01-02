@@ -83,6 +83,8 @@ class PlatformContractTest(unittest.TestCase):
             runtime_code = probe.call_args_list[1].args[0][-1]
             self.assertIn("local_files_only=True", runtime_code)
             self.assertIn("from_sense_voice", runtime_code)
+            self.assertIn("['model.int8.onnx', 'tokens.txt']", runtime_code)
+            self.assertNotIn("'model.onnx'", runtime_code)
         # Optional Whisper fallback on Windows: faster-whisper + PyAV probe
         t.ctx.settings = Settings(stt_engine="whisper")
         for code, ready in ((3221225477, False), (0, True)):

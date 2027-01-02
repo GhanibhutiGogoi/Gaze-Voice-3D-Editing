@@ -1469,22 +1469,31 @@ class VoiceService:
             if self.fast_router:
                 route_began = time.monotonic()
                 verdict = None
-                router = self._router
-                if router is not None and getattr(router, "alive", False) and not is_ambient_noise(record["heard"]):
-                    verdict = router.classify(
-                        record["heard"],
-                        scene_objects=record["names"],
-                        hands_free=auto,
-                    )
-                    if verdict is not None:
-                        record["_laya"] = verdict
-                        record["laya"] = verdict.to_dict()
-                gate = classify_utterance(
+                pre_gate = classify_utterance(
                     record["heard"],
                     scene_names=record["names"],
                     hands_free=auto,
-                    laya_verdict=verdict,
+                    deterministic_only=True,
                 )
+                if pre_gate.tier == "ignore":
+                    gate = pre_gate
+                else:
+                    router = self._router
+                    if router is not None and getattr(router, "alive", False):
+                        verdict = router.classify(
+                            record["heard"],
+                            scene_objects=record["names"],
+                            hands_free=auto,
+                        )
+                        if verdict is not None:
+                            record["_laya"] = verdict
+                            record["laya"] = verdict.to_dict()
+                    gate = classify_utterance(
+                        record["heard"],
+                        scene_names=record["names"],
+                        hands_free=auto,
+                        laya_verdict=verdict,
+                    )
                 record["timings"]["route"] = round(time.monotonic() - route_began, 3)
                 if gate.tier == "ignore":
                     record["route"] = "laya_ignore" if verdict is not None and gate.reason == "laya_ignore" else "fast_ignore"

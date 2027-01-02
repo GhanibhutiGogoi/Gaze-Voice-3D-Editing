@@ -16,6 +16,7 @@ from .base import ActionSpec, Component, ComponentState, Health
 WORKER = Path(__file__).resolve().parents[1] / "speech_worker.py"
 VENV_PYTHON = "3.12"
 SENSEVOICE_MODEL = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+SENSEVOICE_ALLOW_PATTERNS = ("model.int8.onnx", "tokens.txt")
 SENSEVOICE_PACKAGES = ("sherpa-onnx>=1.12,<3", "numpy>=1.26,<3", "huggingface-hub>=0.23,<2")
 PORTABLE_PACKAGES = ("faster-whisper==1.2.1", "av>=11,<19")
 TEST_SENTENCE = "Make the selected cube twice as tall"
@@ -178,8 +179,8 @@ class Speech(Component):
                 "import pathlib, numpy, sherpa_onnx; "
                 "from huggingface_hub import snapshot_download; "
                 f"root = pathlib.Path(snapshot_download({engine.model!r}, "
-                "allow_patterns=['model.int8.onnx', 'model.onnx', 'tokens.txt'], local_files_only=True)); "
-                "model = root / 'model.int8.onnx' if (root / 'model.int8.onnx').is_file() else root / 'model.onnx'; "
+                f"allow_patterns={list(SENSEVOICE_ALLOW_PATTERNS)!r}, local_files_only=True)); "
+                "model = root / 'model.int8.onnx'; "
                 "tokens = root / 'tokens.txt'; "
                 "assert model.is_file() and tokens.is_file(), 'SenseVoice model files missing; press Repair speech'; "
                 "sherpa_onnx.OfflineRecognizer.from_sense_voice("

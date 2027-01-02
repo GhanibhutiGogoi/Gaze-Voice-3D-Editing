@@ -104,6 +104,57 @@ class SenseVoiceWorkerTest(unittest.TestCase):
             self.assertEqual(from_sv.call_args_list[1].kwargs["language"], "en")
             self.assertTrue(from_sv.call_args_list[0].kwargs["use_itn"])
 
+    def test_sensevoice_hf_lookup_uses_int8_allow_patterns_without_requiring_fp32_onnx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp)
+            (snap / "model.int8.onnx").write_bytes(b"int8-onnx")
+            (snap / "tokens.txt").write_text("0 <blk>\n", encoding="utf-8")
+            calls = []
+
+            def fake_snapshot_download(repo_id, **kwargs):
+                calls.append((repo_id, kwargs))
+                if "model.onnx" in (kwargs.get("allow_patterns") or []):
+                    raise RuntimeError("IncompleteSnapshotError: 1 file(s) are missing (model.onnx)")
+                return str(snap)
+
+            fake_hf = SimpleNamespace(snapshot_download=fake_snapshot_download)
+            with mock.patch.dict(sys.modules, {"huggingface_hub": fake_hf}), mock.patch.dict(
+                os.environ, {"HF_HUB_OFFLINE": "1"}
+            ):
+                model_path, tokens_path = speech_worker._resolve_sensevoice_files(speech.SENSEVOICE_MODEL)
+
+            self.assertEqual(model_path, snap / "model.int8.onnx")
+            self.assertEqual(tokens_path, snap / "tokens.txt")
+            self.assertEqual(
+                calls,
+                [(speech.SENSEVOICE_MODEL, {"allow_patterns": ["model.int8.onnx", "tokens.txt"], "local_files_only": True})],
+            )
+
+    def test_sensevoice_hf_lookup_falls_back_to_fp32_when_int8_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp)
+            (snap / "model.onnx").write_bytes(b"fp32-onnx")
+            (snap / "tokens.txt").write_text("0 <blk>\n", encoding="utf-8")
+            calls = []
+
+            def fake_snapshot_download(repo_id, **kwargs):
+                calls.append((repo_id, kwargs))
+                if kwargs.get("allow_patterns") == ["model.int8.onnx", "tokens.txt"]:
+                    raise RuntimeError("IncompleteSnapshotError: model.int8.onnx missing")
+                return str(snap)
+
+            fake_hf = SimpleNamespace(snapshot_download=fake_snapshot_download)
+            with mock.patch.dict(sys.modules, {"huggingface_hub": fake_hf}), mock.patch.dict(
+                os.environ, {"HF_HUB_OFFLINE": "1"}
+            ):
+                model_path, tokens_path = speech_worker._resolve_sensevoice_files("custom/fp32-only-sensevoice")
+
+            self.assertEqual(model_path, snap / "model.onnx")
+            self.assertEqual(tokens_path, snap / "tokens.txt")
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][1]["allow_patterns"], ["model.int8.onnx", "tokens.txt"])
+            self.assertEqual(calls[1][1]["allow_patterns"], ["model.onnx", "tokens.txt"])
+
     def test_read_wav_float32_pure_pcm_if_numpy_available_or_mocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             wav_path = _write_pcm_wav(Path(tmp) / "stereo.wav", [16384, 16384, -16384, -16384], rate=16000, channels=2)
@@ -242,9 +293,14 @@ class Tier1DirectPlannerTest(unittest.TestCase):
         for text, expected_hex in [
             ("make this red", "#D32F2F"),
             ("change this to deep green", "#1B5E20"),
+            ("change material to red", "#D32F2F"),
+            ("change the material color to deep green", "#1B5E20"),
+            ("change this material to #2E5BFF", "#2E5BFF"),
             ("turn it warm beige", "#E8DCC8"),
             ("set this color to #2E5BFF", "#2E5BFF"),
             ("把这个变成深绿色", "#1B5E20"),
+            ("把材质改成红色", "#D32F2F"),
+            ("把这个材质颜色改成深绿色", "#1B5E20"),
             ("改成浅米色", "#EFE6D5"),
             ("这个涂成黄色", "#FBC02D"),
         ]:
@@ -341,9 +397,12 @@ class Tier1DirectPlannerTest(unittest.TestCase):
             "move both chairs to flank and face the coffee table",
             "align all vases evenly",
             "make this look like brushed metallic gold",
+            "change material to wood",
             "write a script to spin this continuously",
             "在书桌上创建一个现代台灯",
             "把两把椅子摆在咖啡桌两侧并面向桌子",
+            "把材质改成木头",
+            "修改材质粗糙度",
         ]
         for text in must_escalate:
             with self.subTest(text=text):
@@ -540,6 +599,89 @@ class LayaIntegrationTest(unittest.TestCase):
         self.assertEqual(parsed["intent"], "simple_edit")
         self.assertEqual(parsed["intent_confidence"], 0.89)
         self.assertEqual(parsed["probabilities"]["simple_edit"], 0.89)
+
+    def test_parse_laya_result_two_choice_schema_and_build_state_request_key(self):
+        state = laya_worker.build_state("create a modern desk lamp on the desk")
+        self.assertEqual(state, {"request": "create a modern desk lamp on the desk"})
+
+        raw_complex = {
+            "answers": {
+                "is_command": {"type": "choice", "choice": "yes", "probabilities": {"yes": 0.922, "no": 0.078}},
+                "action": {
+                    "type": "choice",
+                    "choice": "complex_task",
+                    "probabilities": {"basic_edit": 0.002, "walk": 0.0, "complex_task": 0.998},
+                },
+            }
+        }
+        parsed = laya_worker.parse_laya_result(raw_complex)
+        self.assertEqual(parsed["is_command"], 0.922)
+        self.assertEqual(parsed["intent"], "complex_llm")
+        self.assertEqual(parsed["intent_confidence"], 0.998)
+        self.assertEqual(parsed["action_probabilities"]["complex_llm"], 0.998)
+        self.assertAlmostEqual(sum(parsed["probabilities"].values()), 1.0, places=3)
+
+        raw_ignore = {
+            "answers": {
+                "is_command": {"type": "choice", "choice": "no", "probabilities": {"yes": 0.369, "no": 0.631}},
+                "action": {
+                    "type": "choice",
+                    "choice": "basic_edit",
+                    "probabilities": {"basic_edit": 0.937, "walk": 0.005, "complex_task": 0.058},
+                },
+            }
+        }
+        ignored = laya_worker.parse_laya_result(raw_ignore)
+        self.assertEqual(ignored["intent"], "ignore")
+        self.assertEqual(ignored["intent_confidence"], 0.631)
+        self.assertEqual(ignored["probabilities"]["ignore"], 0.631)
+
+    def test_compound_chatter_and_domain_walk_and_turn_gating(self):
+        # Compound hardware chatter is dropped in Tier 0 even if Laya returned simple_edit.
+        noisy_verdict = LayaVerdict(
+            is_command=0.77,
+            intent="simple_edit",
+            intent_confidence=0.94,
+            probabilities={"ignore": 0.23, "simple_edit": 0.72, "walk": 0.01, "complex_llm": 0.04},
+            action_probabilities={"simple_edit": 0.94, "walk": 0.01, "complex_llm": 0.05},
+        )
+        gate = classify_utterance(
+            "This headset is a bit heavy, can you hear me?",
+            hands_free=True,
+            laya_verdict=noisy_verdict,
+        )
+        self.assertEqual(gate.tier, "ignore")
+        self.assertEqual(gate.reason, "chatter_pattern")
+
+        # Explicit 3D walk command with strong action_probabilities={"walk": 0.999} is NOT falsely ignored
+        # and still runs direct walk_to even if Laya's is_command score dipped.
+        dip_walk = LayaVerdict(
+            is_command=0.137,
+            intent="ignore",
+            intent_confidence=0.863,
+            probabilities={"ignore": 0.863, "simple_edit": 0.0, "walk": 0.137, "complex_llm": 0.0},
+            action_probabilities={"simple_edit": 0.0, "walk": 0.999, "complex_llm": 0.001},
+        )
+        self.assertNotEqual(classify_utterance("我想走到那里", hands_free=True, laya_verdict=dip_walk).tier, "ignore")
+        floor_focus = Tier1DirectPlannerTest._gaze_focus(
+            uid=None,
+            misses=[{"word": "那里", "at": 0.6, "point": [2.0, 0.0, 5.0], "plane": "surface", "on": "Floor"}],
+        )
+        walk_plan = plan_direct_unity_action("我想走到那里", floor_focus, gaze_mode="on", laya_verdict=dip_walk)
+        self.assertEqual(walk_plan.tier, "direct")
+        self.assertEqual(walk_plan.steps[0].kind, "walk_to")
+
+        # Camera turn labeled simple_edit by Laya still parses as direct walk_to.
+        turn_verdict = LayaVerdict(
+            is_command=0.969,
+            intent="simple_edit",
+            intent_confidence=0.999,
+            probabilities={"ignore": 0.031, "simple_edit": 0.968, "walk": 0.001, "complex_llm": 0.0},
+            action_probabilities={"simple_edit": 0.999, "walk": 0.001, "complex_llm": 0.0},
+        )
+        turn_plan = plan_direct_unity_action("turn left 90 degrees", None, gaze_mode="off", laya_verdict=turn_verdict)
+        self.assertEqual(turn_plan.tier, "direct")
+        self.assertEqual(turn_plan.steps[0].arguments, {"turn_degrees": -90.0})
 
     def test_laya_verdict_overrides_heuristics_and_vetoes_nuanced_edits(self):
         # Unseen conversational sentence NOT in regexes: Laya catches it cleanly!

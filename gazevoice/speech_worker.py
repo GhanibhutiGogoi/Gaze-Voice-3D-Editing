@@ -288,6 +288,69 @@ class WhisperEngine:
         return {"text": result["text"].strip(), "words": words}
 
 
+def _resolve_sensevoice_files(model: str) -> tuple[Path, Path]:
+    """Locate SenseVoice ONNX + tokens files from a local dir or the Hugging Face cache.
+
+    Matches `_SENSEVOICE_ALLOW_PATTERNS` (`model.int8.onnx`, `tokens.txt`) first so
+    `huggingface_hub >= 1.x` never fails with `IncompleteSnapshotError` over the intentionally
+    skipped float32 `model.onnx`, and prefers the local cache before attempting network access.
+    """
+    root = Path(model)
+    if root.is_dir():
+        model_path = root / "model.int8.onnx" if (root / "model.int8.onnx").is_file() else root / "model.onnx"
+        tokens_path = root / "tokens.txt"
+        if not model_path.is_file() or not tokens_path.is_file():
+            raise FileNotFoundError(
+                f"SenseVoice model files missing in {root} (expected model.int8.onnx and tokens.txt)."
+            )
+        return model_path, tokens_path
+
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
+    from huggingface_hub import snapshot_download
+
+    offline = os.environ.get("HF_HUB_OFFLINE") == "1"
+
+    pattern_sets = (list(_SENSEVOICE_ALLOW_PATTERNS), ["model.onnx", "tokens.txt"])
+    local_errors: list[Exception] = []
+    for patterns in pattern_sets:
+        try:
+            snap = Path(snapshot_download(model, allow_patterns=patterns, local_files_only=True))
+        except Exception as exc:  # noqa: BLE001 - try fallback pattern or online fetch
+            local_errors.append(exc)
+            continue
+        model_path = snap / patterns[0]
+        tokens_path = snap / "tokens.txt"
+        if model_path.is_file() and tokens_path.is_file():
+            return model_path, tokens_path
+
+    if offline:
+        if local_errors:
+            raise local_errors[0]
+        raise FileNotFoundError(
+            f"SenseVoice model files missing in offline cache for {model} "
+            "(expected model.int8.onnx and tokens.txt)."
+        )
+
+    last_error: Exception | None = None
+    for patterns in pattern_sets:
+        try:
+            snap = Path(snapshot_download(model, allow_patterns=patterns, local_files_only=False))
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            continue
+        model_path = snap / patterns[0]
+        tokens_path = snap / "tokens.txt"
+        if model_path.is_file() and tokens_path.is_file():
+            return model_path, tokens_path
+
+    if last_error is not None:
+        raise last_error
+    raise FileNotFoundError(
+        f"SenseVoice model files missing for {model} (expected model.int8.onnx and tokens.txt)."
+    )
+
+
 class SenseVoiceEngine:
     """Fast non-autoregressive bilingual EN + 中文 (plus JA/KO/YUE) STT via sherpa-onnx SenseVoiceSmall INT8."""
 
@@ -295,23 +358,7 @@ class SenseVoiceEngine:
         import sherpa_onnx
 
         self.sherpa_onnx = sherpa_onnx
-        root = Path(model)
-        if not root.is_dir():
-            from huggingface_hub import snapshot_download
-
-            root = Path(
-                snapshot_download(
-                    model,
-                    allow_patterns=["model.int8.onnx", "model.onnx", "tokens.txt"],
-                    local_files_only=os.environ.get("HF_HUB_OFFLINE") == "1",
-                )
-            )
-        model_path = root / "model.int8.onnx" if (root / "model.int8.onnx").is_file() else root / "model.onnx"
-        tokens_path = root / "tokens.txt"
-        if not model_path.is_file() or not tokens_path.is_file():
-            raise FileNotFoundError(
-                f"SenseVoice model files missing in {root} (expected model.int8.onnx and tokens.txt)."
-            )
+        model_path, tokens_path = _resolve_sensevoice_files(model)
         self._model_path = str(model_path)
         self._tokens_path = str(tokens_path)
         self._threads = min(4, max(1, os.cpu_count() or 2))

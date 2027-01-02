@@ -34,11 +34,12 @@ class LayaVerdict:
     intent: str  # "ignore" | "simple_edit" | "walk" | "complex_llm"
     intent_confidence: float
     probabilities: dict[str, float] = field(default_factory=dict)
+    action_probabilities: dict[str, float] = field(default_factory=dict)
     seconds: float = 0.0
     backend: str = "laya"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "backend": self.backend,
             "is_command": self.is_command,
             "intent": self.intent,
@@ -46,6 +47,9 @@ class LayaVerdict:
             "probabilities": dict(self.probabilities),
             "seconds": self.seconds,
         }
+        if self.action_probabilities:
+            out["action_probabilities"] = dict(self.action_probabilities)
+        return out
 
 
 class LayaService:
@@ -179,6 +183,7 @@ class LayaService:
                     intent=str(reply.get("intent") or "complex_llm"),
                     intent_confidence=float(reply.get("intent_confidence", 0.0)),
                     probabilities=dict(reply.get("probabilities") or {}),
+                    action_probabilities=dict(reply.get("action_probabilities") or {}),
                     seconds=float(reply.get("seconds") or 0.0),
                     backend="laya",
                 )
@@ -258,6 +263,7 @@ class SystemOneHttpClient:
                 intent=parsed["intent"],
                 intent_confidence=parsed["intent_confidence"],
                 probabilities=parsed["probabilities"],
+                action_probabilities=dict(parsed.get("action_probabilities") or {}),
                 seconds=round(time.monotonic() - began, 3),
                 backend="systemone",
             )
