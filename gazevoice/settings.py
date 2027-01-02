@@ -14,7 +14,7 @@ from .platforms import is_windows
 
 BUILTIN_SOURCES = ("auto", "claude", "codex", "gemini")  # "auto" = Claude Code, Codex, then Antigravity (agy)
 API_THINKING = tuple(dict.fromkeys(value for values in THINKING.values() for value in values))
-STT_ENGINES = ("parakeet", "whisper")
+STT_ENGINES = ("sensevoice", "parakeet", "whisper")
 STT_LANGUAGES = ("auto", "en", "zh")  # bilingual EN+中文 by default
 GAZE_MODES = ("off", "shadow", "on")  # shadow = watch and record where you looked, but change nothing
 GAZE_SOURCES = ("camera", "mouse", "head")  # mouse = pointer, head = Unity camera Z-axis center gaze
@@ -42,6 +42,8 @@ class Settings:
     stt_engine: str = "parakeet"
     stt_language: str = "auto"  # "auto" = bilingual English + Chinese, "en" = English, "zh" = Chinese
     hands_free: bool = True  # always-on adaptive VAD listening (no button required)
+    fast_router: bool = True  # System 1 classifier (Laya Multilingual / rules): drop chatter & run simple edits without LLM
+    router_url: str = ""  # optional remote laya-serve or Jev /v1/systemone URL; "" = local Laya worker
     mic_device: str = ""  # "" = auto (prefer the built-in mic); otherwise an AVFoundation index
     camera_device: str = ""  # "" = auto (the Mac's own camera); otherwise the camera's name, since its number moves
     gaze_mode: str = "off"
@@ -122,6 +124,13 @@ def _check(key: str, value: Any) -> None:
         raise ValueError(f"stt_language must be one of {', '.join(STT_LANGUAGES)}")
     if key == "hands_free" and not isinstance(value, bool):
         raise ValueError("hands_free must be true or false")
+    if key == "fast_router" and not isinstance(value, bool):
+        raise ValueError("fast_router must be true or false")
+    if key == "router_url" and not (
+        isinstance(value, str) and len(value) <= 500 and value.isprintable()
+        and (value == "" or value.startswith(("http://", "https://")))
+    ):
+        raise ValueError('router_url must be "" (local Laya) or an http(s):// /v1/systemone URL')
     if key == "gaze_mode" and value not in GAZE_MODES:
         raise ValueError(f"gaze_mode must be one of {', '.join(GAZE_MODES)}")
     if key == "gaze_source" and value not in GAZE_SOURCES:

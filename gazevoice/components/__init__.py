@@ -23,10 +23,11 @@ def _component_classes() -> list[type[Component]]:
     from .gaze import Gaze
     from .microphone import Microphone
     from .mlagents import MLAgents
+    from .router import LayaRouter
     from .speech import Speech
     from .unity import Unity, UnityProject
     from .unity_bridge import UnityBridge, UnityMcp
     from .unity_vr import UnityVR
 
-    return [Microphone, Speech, Gaze, ClaudeCode, Codex, GeminiCLI, Blender, McpAddon, McpServer, Bridge,
+    return [Microphone, Speech, Gaze, LayaRouter, ClaudeCode, Codex, GeminiCLI, Blender, McpAddon, McpServer, Bridge,
             Unity, UnityProject, UnityMcp, UnityBridge, UnityVR, MLAgents]

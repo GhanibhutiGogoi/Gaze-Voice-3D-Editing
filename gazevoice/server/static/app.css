@@ -809,9 +809,39 @@ main {
   box-shadow: var(--inset-window), 0 1px 0 var(--bevel);
 }
 .study-session-id b { color: var(--readout-key); font-weight: 600; font-size: var(--fs-legend); letter-spacing: 0.06em; text-transform: uppercase; }
+.study-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.study-block-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2, var(--surface));
+  color: var(--ink);
+  font: 600 var(--fs-small) var(--font-ui);
+  cursor: pointer;
+}
+.study-block-btn[data-selected="true"] {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.study-block-count {
+  font: 700 var(--fs-data) var(--font-mono);
+  color: var(--ink-2);
+}
+.study-summary-block {
+  opacity: 0.92;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
 .study-tasks {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
 }
 .study-task-btn {

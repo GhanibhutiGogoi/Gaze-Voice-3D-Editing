@@ -63,6 +63,7 @@ from .commands import (
     stops_training,
     vocabulary_prompt,
 )
+from .fast_router import RouteDecision, classify_utterance, plan_direct_unity_action
 from .gaze import (
     AFTER_WORD,
     BEFORE_WORD,
@@ -197,6 +198,8 @@ class Factories:
     editor_notice: Callable[[], str | None] | None = None
     # Optional whole-computer click-through liquid-glass gaze overlay for desktop camera gaze.
     desktop_overlay: Callable[[], Any] | None = None
+    # Optional Laya System 1 intent classifier worker (or remote /v1/systemone client).
+    router: Callable[[], Any] | None = None
 
 
 class PointerTracker:
@@ -271,12 +274,14 @@ class VoiceService:
         vr: bool = False,
         hands_free: bool | None = None,
         language: str = "auto",
+        fast_router: bool = False,
     ):
         self.logs_dir = Path(logs_dir)
         self.bus = bus
         self.factories = factories
         self.engine = engine
         self.language = language
+        self.fast_router = bool(fast_router)
         self.brain = brain
         self.host = host
         self.vr = vr  # Unity VR: Unity plays to a headset, hands-free voice and eye/head gaze
@@ -311,8 +316,9 @@ class VoiceService:
         self._choice: _Choice | None = None  # set while numbers are on screen
         self._reset_pending = False
         self._conversation_since = 0.0
-        self._bridge = self._mic = self._stt = self._refiner = self._editor = self._gaze = None
+        self._bridge = self._mic = self._stt = self._refiner = self._editor = self._gaze = self._router = None
         self._desktop_overlay = None
+        self._router_problem = ""
         self._overlay_lock = threading.Lock()
         self._overlay_last_good_at = 0.0
         self._overlay_shown = False
@@ -346,6 +352,16 @@ class VoiceService:
                 "host": self.host,
                 "vr": self.vr,
                 "hands_free": self.hands_free,
+                "fast_router": self.fast_router,
+                "router": {
+                    "enabled": self.fast_router,
+                    "backend": (
+                        "systemone" if getattr(self._router, "device", "") == "remote"
+                        else ("laya" if (self._router is not None and bool(self._router.alive)) else "rules")
+                    ),
+                    "device": getattr(self._router, "device", "") if self._router is not None else "",
+                    "problem": self._router_problem,
+                },
                 "muted": self._muted,
                 "key": self.key,
                 "listening": self._listening,
@@ -514,6 +530,7 @@ class VoiceService:
             self._conversation_since = self.clock()
             self._clips_coming = 0
             self._gaze_problem = ""
+            self._router_problem = ""
             self._gaze_checked = self._gaze_matched = 0
             self._marker_told, self._marker_shown = _UNKNOWN, False
             self._marker_view, self._marker_placed_at, self._marker_view_at = None, -math.inf, -math.inf
@@ -582,7 +599,34 @@ class VoiceService:
             self._start_gaze(run)
         if self.host == "blender":
             self._start_pictures(run)
+        if self.fast_router:
+            self._start_router(run)
         self._bridge_call({"cmd": "poll"})  # drop key presses (and mouse positions) Blender queued while voice was off
+
+    def _start_router(self, run: _Run) -> None:
+        """Laya System 1 classifier is an optional accelerator: if it can't start, voice falls back cleanly."""
+        factory = self.factories.router
+        if factory is None or not self.fast_router:
+            return
+        self._step(run, "Loading Laya intent classifier…")
+        try:
+            part = factory()
+        except Exception as exc:  # noqa: BLE001 - router never blocks voice
+            if run.stop.is_set():
+                raise _Cancelled() from exc
+            self._router_problem = str(exc) or type(exc).__name__
+            return
+        part = self._attach(run, "_router", part)
+        try:
+            part.start()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                if self._router is part:
+                    self._router = None
+            _end(part)
+            if run.stop.is_set():
+                raise _Cancelled() from exc
+            self._router_problem = str(exc) or type(exc).__name__
 
     def _start_gaze(self, run: _Run) -> None:
         """Gaze is an extra: if it can't start, voice goes on without it, using the selection."""
@@ -715,10 +759,10 @@ class VoiceService:
     def _teardown_parts(self) -> None:
         with self._lock:
             parts = [
-                p for p in (self._desktop_overlay, self._gaze, self._editor, self._refiner, self._stt, self._mic)
+                p for p in (self._desktop_overlay, self._gaze, self._router, self._editor, self._refiner, self._stt, self._mic)
                 if p is not None
             ]
-            self._mic = self._stt = self._refiner = self._editor = self._gaze = self._desktop_overlay = self._pictures = None
+            self._mic = self._stt = self._refiner = self._editor = self._gaze = self._router = self._desktop_overlay = self._pictures = None
         with self._overlay_lock:
             self._overlay_last_good_at = 0.0
             self._overlay_shown = False
@@ -946,6 +990,9 @@ class VoiceService:
             "refined": "",  # the short title shown everywhere
             "prompt": "",  # what the editor was asked: a detailed brief for builds
             "kind": "",
+            "route": None,  # "laya_ignore" | "laya_direct" | "fast_ignore" | "fast_direct" | "llm"
+            "route_reason": None,
+            "laya": None,  # calibrated System 1 verdict when Laya classified this command
             "fallback": False,
             "focus": None,
             "names": [],
@@ -966,6 +1013,7 @@ class VoiceService:
             "_look": None,  # the gaze for this clip while the command waits its turn; never saved (see _keep_look)
             "_cast": None,  # in VR, the same: the samples Unity cast into the scene during this clip
             "_notice": None,  # the host's extra line, asked for once when the command starts, for both brains
+            "_laya": None,  # live LayaVerdict cached between Tier-0 and Tier-1, never serialized
             "_command": None,  # the command as the host understood it, when it needs neither gaze nor the refiner
             "_t0": 0.0,
             "_t1": 0.0,
@@ -1021,6 +1069,7 @@ class VoiceService:
         record["stage"] = stage
         record["_look"] = record["_cast"] = None
         record["_notice"] = None
+        record["_laya"] = None
         record["timings"]["total"] = round(self.clock() - record["created"], 2)
         self._save(record)
         self._update(record)
@@ -1413,11 +1462,41 @@ class VoiceService:
                 return
             self._fail(record, "Didn't catch that. Hold the key while you speak.")
             return
-        if auto:
-            meta = meta_command(record["heard"])
-            with self._lock:
-                in_choice = self._choice is not None and choice_number(record["heard"]) is not None
-            if not meta and not in_choice and is_ambient_noise(record["heard"]):
+        meta = meta_command(record["heard"])
+        with self._lock:
+            in_choice = self._choice is not None and choice_number(record["heard"]) is not None
+        if not meta and not in_choice:
+            if self.fast_router:
+                route_began = time.monotonic()
+                verdict = None
+                router = self._router
+                if router is not None and getattr(router, "alive", False) and not is_ambient_noise(record["heard"]):
+                    verdict = router.classify(
+                        record["heard"],
+                        scene_objects=record["names"],
+                        hands_free=auto,
+                    )
+                    if verdict is not None:
+                        record["_laya"] = verdict
+                        record["laya"] = verdict.to_dict()
+                gate = classify_utterance(
+                    record["heard"],
+                    scene_names=record["names"],
+                    hands_free=auto,
+                    laya_verdict=verdict,
+                )
+                record["timings"]["route"] = round(time.monotonic() - route_began, 3)
+                if gate.tier == "ignore":
+                    record["route"] = "laya_ignore" if verdict is not None and gate.reason == "laya_ignore" else "fast_ignore"
+                    record["route_reason"] = gate.reason
+                    if auto:
+                        self._ignore_silently(record)
+                        return
+                    record["kind"] = "ignore"
+                    record["reply"] = f"That didn't sound like a {self.host_label} command, so nothing changed."
+                    self._done(record, record["reply"])
+                    return
+            elif auto and is_ambient_noise(record["heard"]):
                 self._ignore_silently(record)
                 return
         if not (auto and self._edit_stage is not None):
@@ -2085,6 +2164,190 @@ class VoiceService:
             record["refiner_reply"] = reply[:500]
         return refined
 
+    def _execute_direct_unity(self, record: dict, decision: RouteDecision, run: _Run) -> bool:
+        """Execute a Tier-1 direct Unity tool plan without invoking Refiner or Editor LLMs.
+
+        Returns True if the command was completely handled (done or failed cleanly).
+        Returns False if direct execution is unsafe or inapplicable (e.g. target prefab has no
+        root Renderer, or a parented object needs world-space placement), so the caller
+        transparently escalates to Tier-2 LLM with zero scene side effects.
+        """
+        target_uid = decision.target_uid
+        target_name = decision.target_name
+        target_parent: str | None = None
+        needs_parent_check = any(step.kind == "move_to_point" for step in decision.steps)
+
+        if decision.needs_target:
+            if target_uid is not None:
+                gaze_targets = ((record.get("focus") or {}).get("gaze") or {}).get("targets") or []
+                if gaze_targets:
+                    ids = [t["candidates"][0]["uid"] for t in gaze_targets]
+                    if target_uid not in ids:
+                        ids.append(target_uid)
+                    valid = self._bridge_call({"cmd": "gaze_validate", "uids": ids})
+                    if not valid or not valid.get("ok"):
+                        self._fail(record, "The gaze target is gone. Point at it and speak again.")
+                        return True
+                    piece = gaze_targets[0].get("piece") or {}
+                    path = str(piece.get("path") or "")
+                    if "/" in path and not decision.use_whole_object:
+                        target_parent = path.rsplit("/", 1)[0]
+            elif decision.target_query:
+                listed = self._bridge_call({"cmd": "tool", "name": "get_scene_objects", "arguments": {}})
+                objects = listed.get("objects") if listed and listed.get("ok") else None
+                if not isinstance(objects, list):
+                    return False
+                matches = [
+                    obj for obj in objects
+                    if isinstance(obj, dict) and str(obj.get("name") or "").lower() == decision.target_query.lower()
+                ]
+                if len(matches) != 1 or not isinstance(matches[0].get("id"), int):
+                    return False
+                target_uid = matches[0]["id"]
+                target_name = str(matches[0].get("name") or target_name)
+                target_parent = matches[0].get("parent")
+            else:
+                return False
+
+        if needs_parent_check:
+            if target_parent is not None:
+                return False
+            if target_uid is not None:
+                listed = self._bridge_call({"cmd": "tool", "name": "get_scene_objects", "arguments": {}})
+                objects = listed.get("objects") if listed and listed.get("ok") else None
+                if not isinstance(objects, list):
+                    return False
+                obj = next((o for o in objects if isinstance(o, dict) and o.get("id") == target_uid), None)
+                if obj is None or obj.get("parent") is not None:
+                    return False
+
+        needs_transform = any(step.kind in ("rotate", "scale", "move_rel", "move_to_point") for step in decision.steps)
+        cur_pos: list[float] = [0.0, 0.0, 0.0]
+        cur_rot: list[float] = [0.0, 0.0, 0.0]
+        cur_scale: list[float] = [1.0, 1.0, 1.0]
+        if needs_transform:
+            if target_uid is None:
+                return False
+            details = self._bridge_call(
+                {"cmd": "tool", "name": "get_object_details", "arguments": {"target": target_uid}}
+            )
+            if not details or not details.get("ok"):
+                return False
+            try:
+                cur_pos = [float(x) for x in details["position"]]
+                cur_rot = [float(x) for x in details["rotation"]]
+                cur_scale = [float(x) for x in details["scale"]]
+            except (KeyError, TypeError, ValueError):
+                return False
+            if len(cur_pos) != 3 or len(cur_rot) != 3 or len(cur_scale) != 3:
+                return False
+
+        laya_verdict = record.get("_laya")
+        record["kind"] = "command"
+        record["refined"] = record["prompt"] = decision.title or record["heard"]
+        record["route"] = "laya_direct" if laya_verdict is not None else "fast_direct"
+        record["route_reason"] = decision.reason
+        record["model"] = "laya-multilingual" if laya_verdict is not None else "fast-router"
+        record["provider"] = laya_verdict.backend if laya_verdict is not None else "local"
+        self._stage("editing", record)
+        self._status(f"Working: {record['refined']}{self._gaze_hint(record)}", "working")
+
+        mutates = any(step.mutates for step in decision.steps)
+        if mutates:
+            self._bridge_call({"cmd": "begin_edit"})
+
+        began = time.monotonic()
+        any_mutated = False
+        for step in decision.steps:
+            if record["_stop"] or run.stop.is_set():
+                record["timings"]["edit"] = round(time.monotonic() - began, 3)
+                self._stopped(record, "Stopped.", run)
+                return True
+
+            if step.kind == "walk_to":
+                tool_name = "walk_to"
+                tool_args = dict(step.arguments)
+                if decision.needs_target and "target" not in tool_args and "position" not in tool_args and target_uid is not None:
+                    tool_args["target"] = target_uid
+            elif step.kind == "set_color":
+                tool_name = "set_color"
+                tool_args = {"target": target_uid, "color": step.arguments["color"]}
+            elif step.kind == "rotate":
+                dx, dy, dz = step.arguments["delta"]
+                cur_rot = [
+                    round((cur_rot[0] + dx) % 360.0, 4),
+                    round((cur_rot[1] + dy) % 360.0, 4),
+                    round((cur_rot[2] + dz) % 360.0, 4),
+                ]
+                tool_name = "transform_object"
+                tool_args = {"target": target_uid, "rotation": list(cur_rot)}
+            elif step.kind == "scale":
+                fx, fy, fz = step.arguments["multiplier"]
+                cur_scale = [
+                    round(cur_scale[0] * fx, 4),
+                    round(cur_scale[1] * fy, 4),
+                    round(cur_scale[2] * fz, 4),
+                ]
+                tool_name = "transform_object"
+                tool_args = {"target": target_uid, "scale": list(cur_scale)}
+            elif step.kind == "move_rel":
+                dx, dy, dz = step.arguments["delta"]
+                cur_pos = [
+                    round(cur_pos[0] + dx, 4),
+                    round(cur_pos[1] + dy, 4),
+                    round(cur_pos[2] + dz, 4),
+                ]
+                tool_name = "transform_object"
+                tool_args = {"target": target_uid, "position": list(cur_pos)}
+            elif step.kind == "move_to_point":
+                px, py, pz = step.arguments["point"]
+                new_y = cur_pos[1] if abs(py - cur_pos[1]) < 0.15 else py
+                cur_pos = [round(px, 4), round(new_y, 4), round(pz, 4)]
+                tool_name = "transform_object"
+                tool_args = {"target": target_uid, "position": list(cur_pos)}
+            elif step.kind in ("delete_object", "duplicate_object", "select_object"):
+                tool_name = step.kind
+                tool_args = {"target": target_uid}
+            else:
+                if mutates and not any_mutated:
+                    self._bridge_call({"cmd": "end_edit"})
+                return False
+
+            record["tools"].append(tool_name)
+            self._update(record)
+            reply = self._bridge_call({"cmd": "tool", "name": tool_name, "arguments": tool_args})
+            if not reply or not reply.get("ok"):
+                err = (reply or {}).get("error") or "tool_failed"
+                if not any_mutated:
+                    if mutates:
+                        self._bridge_call({"cmd": "end_edit"})
+                    record["tools"].clear()
+                    record["route"] = "llm"
+                    record["route_reason"] = f"fallback:{err}"
+                    record["model"] = None
+                    record["provider"] = None
+                    return False
+                record["timings"]["edit"] = round(time.monotonic() - began, 3)
+                if mutates:
+                    self._push_undo(record, run, " (failed)")
+                self._fail(record, str(err))
+                return True
+            if step.mutates:
+                any_mutated = True
+
+        record["timings"]["edit"] = round(time.monotonic() - began, 3)
+        if mutates:
+            self._push_undo(record, run)
+        label = decision.title or "Done"
+        if target_name and target_name not in label:
+            reply_text = f"{label} ({target_name})."
+        else:
+            reply_text = label if label.endswith(".") else f"{label}."
+        record["reply"] = reply_text
+        hint = self._gaze_hint(record)
+        self._done(record, f"✓ {reply_text[:STATUS_CHARS - len('✓ ') - len(hint)]}{hint}")
+        return True
+
     def _edit(self, record: dict, run: _Run) -> None:
         if record["kind"] in ("undo", "redo"):
             self._meta(record["kind"], record, run)
@@ -2099,6 +2362,25 @@ class VoiceService:
             if record["_stop"] or run.stop.is_set():  # "stop" was said while Blender was being asked
                 self._stopped(record, "Stopped.", run)
                 return
+            if self.fast_router and self.host == "unity":
+                route_began = time.monotonic()
+                decision = plan_direct_unity_action(
+                    record["heard"],
+                    record["focus"],
+                    record["names"],
+                    gaze_mode=self.gaze_mode,
+                    notice=record["_notice"],
+                    laya_verdict=record.get("_laya"),
+                )
+                record["timings"]["route"] = round(
+                    float(record["timings"].get("route") or 0.0) + (time.monotonic() - route_began),
+                    3,
+                )
+                if decision.tier == "direct":
+                    if self._execute_direct_unity(record, decision, run):
+                        return
+                elif not record.get("route_reason"):
+                    record["route_reason"] = decision.reason
             self._stage("refining", record)
             self._status(f"Understanding…{self._gaze_hint(record)}", "working")
             refined = self._refine(record, run)
@@ -2121,8 +2403,33 @@ class VoiceService:
                 self._fail(record, f"Cleanup AI error: {record['refine_error']}")
                 return
         else:
+            if self.fast_router and self.host == "unity":
+                route_began = time.monotonic()
+                verdict = record.get("_laya")
+                router = self._router
+                if verdict is None and router is not None and getattr(router, "alive", False):
+                    verdict = router.classify(record["heard"], scene_objects=record["names"], hands_free=False)
+                    if verdict is not None:
+                        record["_laya"] = verdict
+                        record["laya"] = verdict.to_dict()
+                decision = plan_direct_unity_action(
+                    record["heard"],
+                    record["focus"],
+                    record["names"],
+                    gaze_mode="off",
+                    notice=record["_notice"],
+                    laya_verdict=verdict,
+                )
+                record["timings"]["route"] = round(time.monotonic() - route_began, 3)
+                if decision.tier == "direct":
+                    if self._execute_direct_unity(record, decision, run):
+                        return
+                elif not record.get("route_reason"):
+                    record["route_reason"] = decision.reason
             record["refined"] = record["prompt"] = record["heard"]
             record["kind"] = "command"
+        if not record.get("route"):
+            record["route"] = "llm"
         if record["_stop"] or run.stop.is_set():
             self._stopped(record, "Stopped.", run)
             return

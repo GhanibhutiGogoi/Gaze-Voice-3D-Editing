@@ -25,10 +25,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .. import __version__
 from ..blender_socket import bridge_request, port_open
 from ..platforms import system_info
-from ..components.speech import engine_for
+from ..components.speech import engine_choices, engine_for
 from ..components.base import Component, ComponentState, Context, Health
 from ..components.brains import resolve_sources, sources_pending
 from ..components.gaze import camera_gaze_installed
+from ..components.router import laya_installed
 from ..components.unity_bridge import BRIDGE_PORT
 from ..events import EventBus
 from ..jobs import Job, JobAlreadyRunning, JobError, JobManager
@@ -49,11 +50,13 @@ from ..settings import Settings, project_key, save_settings, update_settings
 from ..study import (
     APP_MODES,
     MODE_SPECS,
+    MODALITY_META,
     TASK_BY_ID,
     StudyTracker,
     apply_mode_settings,
     bundled_study_project,
     default_studies_dir,
+    split_trial_key,
 )
 from ..voice.service import VoiceError
 from ..voice.wiring import build_voice, voice_readiness
@@ -268,6 +271,7 @@ class ControlCenter:
             "study": self.study.snapshot(),
             "platform": system_info(),
             "speech_engine": engine_for(self.ctx.settings.stt_engine).__dict__,
+            "speech_engines": engine_choices(),
             "components": [states[cid].to_dict() for cid in self.order if cid in states],
             "brain": sources["editor"],
             "sources": sources,
@@ -284,7 +288,9 @@ class ControlCenter:
         # Only voice that would use the camera cares: a Calibrate beside any other voice needs no restart.
         wants_camera = s.gaze_mode != "off" and s.gaze_source == "camera"
         return (s.voice_host, s.unity_mcp_command, s.unity_mcp_args,
-                sources["refiner"], sources["editor"], s.stt_engine, s.stt_language, s.hands_free, s.mic_device, s.gaze_mode, s.gaze_source,
+                sources["refiner"], sources["editor"], s.stt_engine, s.stt_language, s.hands_free,
+                s.fast_router, s.router_url, s.fast_router and laya_installed(self.ctx.paths),
+                s.mic_device, s.gaze_mode, s.gaze_source,
                 s.gaze_pictures, s.camera_device, wants_camera and camera_gaze_installed(self.ctx.paths),
                 s.editor_model, s.editor_effort, s.editor_gemini_model, s.editor_api_model, s.editor_api_thinking,
                 s.refiner_model, s.refiner_effort, s.refiner_gemini_model, s.refiner_api_model, s.refiner_api_thinking,
@@ -940,7 +946,8 @@ class _Handler(BaseHTTPRequestHandler):
         if task_id == "current":
             scene_path = ""
         else:
-            task = TASK_BY_ID.get(task_id)
+            _, base_id = split_trial_key(task_id)
+            task = TASK_BY_ID.get(base_id)
             scene_path = (task or {}).get("scene_path") or ""
             if not scene_path:
                 raise ValueError(f"Unknown task_id: {task_id}")
@@ -988,12 +995,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/study/scene":
                 task_id = body.get("task_id")
-                if not isinstance(task_id, str) or (task_id != "current" and task_id not in TASK_BY_ID):
+                _, base_id = split_trial_key(task_id) if isinstance(task_id, str) else (None, "")
+                if not isinstance(task_id, str) or (task_id != "current" and base_id not in TASK_BY_ID):
                     return self._error(400, "Send {\"task_id\": \"W0\"|\"T1\"|\"T2\"|\"T3\"|\"T4\"|\"current\"}")
                 reset = bool(body.get("reset", False))
                 only_if_different = bool(body.get("only_if_different", False))
-                reply = self._open_study_scene(task_id, reset=reset, only_if_different=only_if_different)
-                scene_path = TASK_BY_ID[task_id]["scene_path"] if task_id in TASK_BY_ID else reply.get("scene", "")
+                reply = self._open_study_scene(base_id if task_id != "current" else "current", reset=reset, only_if_different=only_if_different)
+                scene_path = TASK_BY_ID[base_id]["scene_path"] if base_id in TASK_BY_ID else reply.get("scene", "")
                 if not reply.get("ok"):
                     status = 503 if reply.get("offline") else 400
                     return self._json(status, {"ok": False, "task_id": task_id, "scene_path": scene_path, **reply})
@@ -1053,7 +1061,7 @@ class _Handler(BaseHTTPRequestHandler):
                         update_kwargs["withdrawn"] = True
                     return self._json(200, study.update_session(**update_kwargs))
                 start_kwargs: dict = {}
-                for k in ("experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version"):
+                for k in ("modality_plan", "experimenter_id", "observer_id", "device_2d", "device_3d", "scene_version"):
                     if k in body and body[k] is not None:
                         start_kwargs[k] = body[k]
                 if "record_screen" in body:
@@ -1062,25 +1070,33 @@ class _Handler(BaseHTTPRequestHandler):
                     start_kwargs["record_audio"] = body["record_audio"]
                 if "gaze_mode" in body and body["gaze_mode"] is not None:
                     self.center.update_settings({"gaze_mode": body["gaze_mode"]})
-                start_kwargs["gaze_mode"] = self.center.ctx.settings.gaze_mode
+                    start_kwargs["gaze_mode"] = self.center.ctx.settings.gaze_mode
                 snap = study.start_session(
                     participant_id=str(body.get("participant_id", "")),
                     experience=str(body.get("experience", "novice")),
                     order_index=body.get("order_index", 0),
                     **start_kwargs,
                 )
+                # Sync live gaze_mode to match the session's initial modality block.
+                sess = snap.get("session") or {}
+                if sess.get("gaze_mode") and sess["gaze_mode"] != self.center.ctx.settings.gaze_mode:
+                    try:
+                        self.center.update_settings({"gaze_mode": sess["gaze_mode"]})
+                    except ValueError:
+                        pass
                 if self.center.app_mode in ("test_2d", "test_3d"):
                     snap = dict(snap)
                     snap["voice_auto"] = self.center.ensure_voice_started()
                 return self._json(200, snap)
             if path == "/api/study/task":
                 action = body.get("action")
-                task_id = body.get("task_id")
+                task_id = body.get("trial_key") or body.get("task_id")
                 if not isinstance(action, str) or not isinstance(task_id, str):
                     return self._error(400, "Send {\"action\": \"…\", \"task_id\": \"…\"}")
                 task_kwargs = {
                     k: body[k]
                     for k in (
+                        "modality",
                         "wrong_object_edits",
                         "wrong_object_edit_count",
                         "unintended_change_count",
@@ -1096,25 +1112,43 @@ class _Handler(BaseHTTPRequestHandler):
                     if k in body
                 }
                 snap = study.task_action(action, task_id, **task_kwargs)
+                sess = snap.get("session") or {}
+                active_key = sess.get("active_task_id") or task_id
+                trial_view = (sess.get("trials") or {}).get(active_key)
+                if trial_view is None:
+                    _, base_id = split_trial_key(task_id)
+                else:
+                    base_id = trial_view["task_id"]
                 if action == "start":
+                    # Automatically switch live Gaze OFF for voice_only trials and ON for voice_gaze trials!
+                    if trial_view and trial_view.get("modality") in ("voice_only", "voice_gaze"):
+                        want_gaze = MODALITY_META[trial_view["modality"]]["gaze_mode"]
+                        if want_gaze != self.center.ctx.settings.gaze_mode:
+                            try:
+                                self.center.update_settings({"gaze_mode": want_gaze})
+                            except ValueError:
+                                pass
+                    # Reset the room to pristine automatically when starting a second modality block on the same room.
+                    need_fresh = bool(trial_view and int(trial_view.get("block_index", 0)) >= 2)
                     try:
-                        self._open_study_scene(task_id, reset=False, only_if_different=True)
+                        self._open_study_scene(base_id, reset=need_fresh, only_if_different=not need_fresh)
                     except Exception:  # noqa: BLE001 - never block trial timing if Unity is offline
                         pass
                 elif action == "reset":
                     try:
-                        self._open_study_scene(task_id, reset=True, only_if_different=False)
+                        self._open_study_scene(base_id, reset=True, only_if_different=False)
                     except Exception:  # noqa: BLE001
                         pass
                 return self._json(200, snap)
             if path == "/api/study/recording":
                 action = body.get("action")
-                task_id = body.get("task_id")
+                task_id = body.get("trial_key") or body.get("task_id")
+                modality = body.get("modality")
                 if not isinstance(action, str):
                     return self._error(400, "Send {\"action\": \"start\"|\"stop\"}")
                 if task_id is not None and not isinstance(task_id, str):
                     return self._error(400, "task_id must be text")
-                return self._json(200, study.recording_action(action, task_id=task_id))
+                return self._json(200, study.recording_action(action, task_id=task_id, modality=modality))
         except ValueError as exc:
             return self._error(400, str(exc))
         return self._error(404, "Not found")

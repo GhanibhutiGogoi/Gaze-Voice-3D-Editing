@@ -74,9 +74,9 @@ public static class StudySceneBuilder
 
     public static readonly SceneSpec[] StudyScenes =
     {
-        new SceneSpec("W0", SceneW0Path, 4.5f, 3.7f,
-            new Vector3(0.0f, 0f, -2.5f), new Vector3(0.0f, 1.10f, 1.4f),
-            "qa_w0.png", new Vector3(0.0f, 1.62f, -2.75f), new Vector3(0.0f, 1.10f, 1.4f), 64f),
+        new SceneSpec("W0", SceneW0Path, 3.4f, 3.2f,
+            new Vector3(0.0f, 0f, -2.05f), new Vector3(0.0f, 0.95f, 1.15f),
+            "qa_w0.png", new Vector3(0.0f, 1.56f, -2.25f), new Vector3(0.0f, 0.95f, 1.15f), 62f),
         new SceneSpec("T1", SceneT1Path, 4.1f, 4.1f,
             new Vector3(2.0f, 0f, 0.0f), new Vector3(-2.0f, 1.05f, 0.0f),
             "qa_t1.png", new Vector3(2.35f, 1.48f, 0.65f), new Vector3(-2.0f, 1.05f, 0.15f), 58f),
@@ -397,10 +397,11 @@ public static class StudySceneBuilder
 
         float hx = spec.HalfX, hz = spec.HalfZ;
 
-        // 1. Standalone landscape, exterior apron & flora, swaying canopy dynamics, instanced grass
+        // 1. Standalone landscape, exterior apron & flora (keep W0 serene & uncluttered)
         BuildSingleRoomLandscape(envRoot, meadowMesh, matGrass, matBark, matFoliage);
         BuildSingleRoomExteriorGrounding(envRoot, hx, hz, matGravel, matLimestone, matFoliage, matOrnamentalGrass, matBoulder);
-        BuildSingleRoomAtmosphereFX(envRoot, spec.Id);
+        if (spec.Id != "W0")
+            BuildSingleRoomAtmosphereFX(envRoot, spec.Id);
 
         StudyAtmosphereDynamics dynamics = envRoot.gameObject.GetComponent<StudyAtmosphereDynamics>();
         if (dynamics == null) dynamics = envRoot.gameObject.AddComponent<StudyAtmosphereDynamics>();
@@ -432,17 +433,15 @@ public static class StudySceneBuilder
         switch (spec.Id)
         {
             case "W0":
-                BuildWallWithWindowX("Wall_W0_South", -hx, hx, -hz - WallT * 0.5f, -3.0f, 3.0f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                // Clean, minimalist warm-up studio: calm walls, one north panoramic window, zero distractions.
+                BuildSolidWallX("Wall_W0_South", -hx - 0.12f, hx + 0.12f, -hz - WallT * 0.5f, matWall, wallsRoot);
                 BuildSolidWallZ("Wall_W0_West", -hx - WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
                 BuildSolidWallZ("Wall_W0_East", hx + WallT * 0.5f, -hz - 0.12f, hz + 0.12f, matWall, wallsRoot);
-                BuildWallWithWindowX("Wall_W0_North", -hx - 0.12f, hx + 0.12f, hz + WallT * 0.5f, -2.2f, 2.2f, 0.75f, 2.95f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
+                BuildWallWithWindowX("Wall_W0_North", -hx - 0.12f, hx + 0.12f, hz + WallT * 0.5f, -2.0f, 2.0f, 0.85f, 2.85f, matWall, matBronze, matGlass, wallsRoot, windowsRoot, matLimestone);
                 AddBaseboardZ("BB_W0_West", -hx + 0.02f, -hz, hz, matOak, trimRoot);
                 AddBaseboardZ("BB_W0_East", hx - 0.02f, -hz, hz, matOak, trimRoot);
-                BuildOakSlatPanel("OakSlats_W0_Left", new Vector3(-3.25f, 1.55f, hz - 0.03f), width: 1.50f, height: 2.95f, facingZ: -1f, matOak, trimRoot);
-                BuildOakSlatPanel("OakSlats_W0_Right", new Vector3(3.25f, 1.55f, hz - 0.03f), width: 1.50f, height: 2.95f, facingZ: -1f, matOak, trimRoot);
-                AddBakedAreaLight("CoveLight_W0_Left",  new Vector3(-3.25f, 2.75f, hz - 0.26f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.45f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
-                AddBakedAreaLight("CoveLight_W0_Right", new Vector3( 3.25f, 2.75f, hz - 0.26f), Quaternion.Euler(26f, 0f, 0f), new Vector2(1.45f, 0.28f), coveWarm, 1.45f, 5.0f, lightingRoot);
-                PopulateStandaloneW0(NewGroup("W0_WarmUp", propsRoot), signageRoot, lightingRoot, matOak, matBrass, matBronze, matLampEmit, matBark, matFoliage);
+                AddBaseboardX("BB_W0_South", -hz + 0.02f, -hx, hx, matOak, trimRoot);
+                PopulateStandaloneW0(NewGroup("W0_WarmUp", propsRoot), signageRoot, lightingRoot, matOak, matBrass, matBronze, matLampEmit, matRug);
                 break;
 
             case "T1":
@@ -495,8 +494,8 @@ public static class StudySceneBuilder
         CreateReflectionProbe($"Probe_{spec.Id}", new Vector3(0f, 1.8f, 0f), new Vector3(hx * 2f + 0.8f, 4.0f, hz * 2f + 0.8f), 256, lightingRoot);
         CreateReflectionProbe("Probe_Exterior", new Vector3(0f, 2.4f, hz + 5.5f), new Vector3(36f, 12f, 36f), 256, lightingRoot);
 
-        // 4. XR Rig with StudyDesktopWalk home pose
-        SetupXRRig(spec.SpawnPos, spec.LookTarget);
+        // 4. XR Rig with StudyDesktopWalk home pose + floating ergonomic side task HUD
+        SetupXRRig(spec.SpawnPos, spec.LookTarget, spec.Id);
 
         // 5. Save, clear any stale shadowmask artifacts, bake GI, save again
         if (!EditorSceneManager.SaveScene(scene, spec.ScenePath))
@@ -527,36 +526,43 @@ public static class StudySceneBuilder
     }
 
     static void PopulateStandaloneW0(Transform root, Transform signageRoot, Transform lightingRoot,
-        Material matOak, Material matBrass, Material matBronze, Material matEmit, Material matBark, Material matFoliage)
+        Material matOak, Material matBrass, Material matBronze, Material matEmit, Material matRug)
     {
-        AddPendantLight("Pendant_W0", new Vector3(0f, WallH, 0.3f), 0.72f, 4.6f, 9.5f, matBronze, matBrass, matEmit, lightingRoot);
-        AddSpotLight("Spot_W0_Pedestal", new Vector3(0.65f, 3.25f, -0.5f), new Vector3(0f, 0.75f, 1.4f), 4.6f, 58f, 8.0f, lightingRoot, castShadows: true);
+        AddPendantLight("Pendant_W0", new Vector3(0f, WallH, 0.2f), 0.72f, 4.4f, 9.0f, matBronze, matBrass, matEmit, lightingRoot);
+        AddSpotLight("Spot_W0_Platform", new Vector3(0.45f, 3.25f, -0.55f), new Vector3(0f, 0.80f, 1.15f), 4.4f, 62f, 7.5f, lightingRoot, castShadows: true);
 
-        GameObject pedestal = LoadOrFallbackModel("Practice_Pedestal", "PracticePedestal",
-            new Vector3(0f, 0f, 1.4f), Quaternion.identity,
-            new Vector3(2.20f, 0.90f, 0.65f),
-            GetOrMakeMat("Mat_Practice_Pedestal", "Travertine", new Color(0.88f, 0.86f, 0.82f), 0.25f, 0f, Vector2.one, 0.30f),
-            root, boxCollider: true);
-        float topY = GetTopY(pedestal);
+        // Clean floor zone in front so participants can comfortably test "walk there" / "走到那里".
+        CreateSolidBox("Practice_FloorZone", new Vector3(0f, 0.008f, -0.35f), new Vector3(2.60f, 0.016f, 1.35f), matRug, root, true);
 
-        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", "Ceramic_Glaze", new Color(0.29f, 0.49f, 0.56f), 0.78f, 0.04f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
-        Material matSculpt = GetOrMakeMat("Mat_Practice_Sculpture", "OakWood", new Color(0.86f, 0.72f, 0.54f), 0.48f, 0.0f, Vector2.one, 0.25f, imperfectionScale: 0.16f);
-        Material matBowl = GetOrMakeMat("Mat_Practice_Bowl", "Ceramic_Glaze", new Color(0.79f, 0.50f, 0.36f), 0.42f, 0.0f, Vector2.one, 0.22f, imperfectionScale: 0.16f);
+        // Simple, clean display bench with 3 unmistakable, generously spaced practice shapes (0.85 m spacing).
+        Material matPlatform = GetOrMakeMat("Mat_Practice_Platform", "Travertine", new Color(0.90f, 0.88f, 0.84f), 0.24f, 0f, Vector2.one, 0.25f);
+        GameObject platform = CreateSolidBox("Practice_Platform", new Vector3(0f, 0.36f, 1.15f), new Vector3(2.50f, 0.72f, 0.68f), matPlatform, root, true);
+        float topY = GetTopY(platform);
 
-        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Sphere", "PracticeSphere",
-            new Vector3(-0.65f, topY, 1.4f), Quaternion.identity, new Vector3(0.28f, 0.28f, 0.28f),
-            matSphere, root, boxCollider: false, fallbackPrim: PrimitiveType.Sphere), topY);
-        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Sculpture", "PracticeSculpture",
-            new Vector3(0f, topY, 1.4f), Quaternion.identity, new Vector3(0.24f, 0.42f, 0.24f),
-            matSculpt, root, boxCollider: false, fallbackPrim: PrimitiveType.Capsule), topY);
-        PlaceFlushOnSurface(LoadOrFallbackModel("Practice_Bowl", "PracticeBowl",
-            new Vector3(0.65f, topY, 1.4f), Quaternion.identity, new Vector3(0.36f, 0.16f, 0.36f),
-            matBowl, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
+        Material matCube = GetOrMakeMat("Mat_Practice_Cube", "Ceramic_Glaze", new Color(0.80f, 0.43f, 0.31f), 0.45f, 0f, Vector2.one, 0.16f);
+        Material matSphere = GetOrMakeMat("Mat_Practice_Sphere", "Ceramic_Glaze", new Color(0.24f, 0.50f, 0.58f), 0.72f, 0.04f, Vector2.one, 0.14f);
+        Material matCylinder = GetOrMakeMat("Mat_Practice_Cylinder", "Ceramic_Glaze", new Color(0.93f, 0.90f, 0.85f), 0.52f, 0f, Vector2.one, 0.14f);
 
-        PlaceSignEasel("Sign_W0_Welcome", new Vector3(-2.75f, 0f, 1.15f), new Vector3(0f, 1.35f, -2.5f), "Sign_W0_Welcome", signageRoot, matOak, matBronze);
-        PlaceSignEasel("Sign_W0_Task", new Vector3(2.75f, 0f, 1.15f), new Vector3(0f, 1.35f, -2.5f), "Sign_W0_Task", signageRoot, matOak, matBronze);
-        PlaceWallArt("ArtCanvas_1", new Vector3(-4.50f, 1.72f, -0.3f), Vector3.right, Vector3.up, 1.45f, 1.05f, "ArtCanvas_1", root, matOak);
-        PlaceIndoorPlant("Plant_W0_NE", new Vector3(3.55f, 0f, 2.75f), root, matBark, matFoliage);
+        GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cube.name = "Practice_Cube";
+        cube.transform.SetParent(root, false);
+        cube.transform.localScale = new Vector3(0.30f, 0.30f, 0.30f);
+        cube.transform.position = new Vector3(-0.85f, topY + 0.15f, 1.15f);
+        cube.GetComponent<Renderer>().sharedMaterial = matCube;
+
+        GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        sphere.name = "Practice_Sphere";
+        sphere.transform.SetParent(root, false);
+        sphere.transform.localScale = new Vector3(0.32f, 0.32f, 0.32f);
+        sphere.transform.position = new Vector3(0.0f, topY + 0.16f, 1.15f);
+        sphere.GetComponent<Renderer>().sharedMaterial = matSphere;
+
+        GameObject cylinder = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        cylinder.name = "Practice_Cylinder";
+        cylinder.transform.SetParent(root, false);
+        cylinder.transform.localScale = new Vector3(0.26f, 0.19f, 0.26f);
+        cylinder.transform.position = new Vector3(0.85f, topY + 0.19f, 1.15f);
+        cylinder.GetComponent<Renderer>().sharedMaterial = matCylinder;
     }
 
     static void PopulateStandaloneT1(Transform root, Transform signageRoot, Transform lightingRoot,
@@ -586,8 +592,6 @@ public static class StudySceneBuilder
             new Vector3(-2.0f, topY, -0.95f), Quaternion.Euler(0f, 90f, 0f),
             new Vector3(0.24f, 0.40f, 0.24f), matVaseR, root, boxCollider: false, fallbackPrim: PrimitiveType.Cylinder), topY);
 
-        PlaceSignEasel("Sign_T1_Instructions", new Vector3(-1.6f, 0f, 2.25f), new Vector3(2.0f, 1.35f, 0.0f),
-            "Sign_T1_Task", signageRoot, matWalnut, matBronze);
         PlaceWallArt("ArtCanvas_2", new Vector3(1.6f, 1.72f, 4.10f), Vector3.back, Vector3.up, 1.30f, 0.95f, "ArtCanvas_2", root, matWalnut);
     }
 
@@ -638,8 +642,6 @@ public static class StudySceneBuilder
 
         PlaceIndoorPlant("IndoorPlant_T2", new Vector3(2.2f, 0f, 1.4f), root, matBark, matFoliage);
         PlaceWallArt("ArtCanvas_3", new Vector3(-4.10f, 1.72f, 0.2f), Vector3.right, Vector3.up, 1.50f, 1.05f, "ArtCanvas_3", root, matBronze);
-        PlaceSignEasel("Sign_T2_Instructions", new Vector3(2.25f, 0f, -0.05f), new Vector3(0f, 1.35f, -2.7f),
-            "Sign_T2_Task", signageRoot, matBrass, matBronze);
     }
 
     static void PopulateStandaloneT3(Transform root, Transform signageRoot, Transform lightingRoot,
@@ -666,8 +668,6 @@ public static class StudySceneBuilder
         PlaceChair("Chair_Blue_2",  new Vector3( 1.95f, 0f, 2.45f), 180f, matBlue2, root);
 
         PlaceWallArt("ArtCanvas_1", new Vector3(-4.10f, 1.72f, 0.2f), Vector3.right, Vector3.up, 1.45f, 1.05f, "ArtCanvas_1", root, matWalnut);
-        PlaceSignEasel("Sign_T3_Instructions", new Vector3(2.25f, 0f, 0.05f), new Vector3(0f, 1.35f, -3.1f),
-            "Sign_T3_Task", signageRoot, matWalnut, matBronze);
     }
 
     static void PopulateStandaloneT4(Transform root, Transform signageRoot, Transform lightingRoot,
@@ -713,9 +713,6 @@ public static class StudySceneBuilder
                 Quaternion.Euler(0f, s == 0 ? -85f : -95f, 0f),
                 new Vector3(0.26f, 0.18f, 0.22f), s == 0 ? matBooksA : matBooksB, root, boxCollider: false), shelfTop);
         }
-
-        PlaceSignEasel("Sign_T4_Instructions", new Vector3(1.4f, 0f, -2.15f), new Vector3(-1.6f, 1.35f, 0.0f),
-            "Sign_T4_Task", signageRoot, matOak, matBronze);
     }
 
     static void BuildSolidWallX(string name, float x0, float x1, float z, Material mat, Transform parent)
@@ -1001,6 +998,88 @@ public static class StudySceneBuilder
     static void BuildSceneInternal(bool savePristine)
     {
         BuildAllScenesInternal(savePristine, qaOutputDir: null);
+    }
+
+    public static void RenderHudPreviewBatch()
+    {
+        string outDir = System.Environment.GetEnvironmentVariable("GAZEVOICE_QA_DIR");
+        if (string.IsNullOrEmpty(outDir))
+            outDir = "/tmp/gazevoice_qa";
+        Directory.CreateDirectory(outDir);
+
+        var targets = new (SceneSpec spec, bool gazeOn, string outName)[]
+        {
+            (StudyScenes[0], true,  "qa_w0_vr_hud.png"),
+            (StudyScenes[1], false, "qa_t1_vr_hud.png"),
+        };
+
+        foreach (var item in targets)
+        {
+            EditorSceneManager.OpenScene(item.spec.ScenePath, OpenSceneMode.Single);
+            var hud = Object.FindAnyObjectByType<StudyTaskSideHud>();
+            if (hud == null)
+            {
+                Debug.LogError("[StudySceneBuilder] Missing StudyTaskSideHud in " + item.spec.ScenePath);
+                continue;
+            }
+            Vector3 eyePos = item.spec.SpawnPos + new Vector3(0f, 1.55f, 0f);
+            Vector3 lookDir = item.spec.LookTarget - eyePos;
+            Vector3 flatFwd = new Vector3(lookDir.x, 0f, lookDir.z).normalized;
+            float baseYaw = Mathf.Atan2(flatFwd.x, flatFwd.z) * Mathf.Rad2Deg;
+
+            GameObject canvasGo = hud.BuildPreviewHud(eyePos, baseYaw, item.gazeOn, true);
+            Canvas.ForceUpdateCanvases();
+
+            // Render a slightly wider first-person VR POV angled ~12 deg left so both the floating side HUD
+            // and the room props appear cleanly in frame.
+            const int width = 1280, height = 720;
+            GameObject camGo = new GameObject("__QA_HudPreviewCam");
+            camGo.hideFlags = HideFlags.HideAndDontSave;
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 200f;
+            cam.allowHDR = true;
+            cam.fieldOfView = 66f;
+            var uacd = camGo.AddComponent<UniversalAdditionalCameraData>();
+            uacd.renderPostProcessing = true;
+            uacd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 1;
+            rt.Create();
+            var tex = new Texture2D(width, height, TextureFormat.RGB24, false, false);
+            cam.targetTexture = rt;
+
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            ShaderUtil.allowAsyncCompilation = false;
+            try
+            {
+                camGo.transform.position = eyePos;
+                camGo.transform.rotation = Quaternion.Euler(7f, baseYaw - 13f, 0f);
+                cam.Render();
+                cam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                tex.Apply(false, false);
+                RenderTexture.active = prev;
+
+                string path = Path.Combine(outDir, item.outName);
+                File.WriteAllBytes(path, tex.EncodeToPNG());
+                Debug.Log("[StudySceneBuilder] Saved VR HUD preview: " + path);
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                cam.targetTexture = null;
+                rt.Release();
+                Object.DestroyImmediate(rt);
+                Object.DestroyImmediate(tex);
+                Object.DestroyImmediate(camGo);
+                if (canvasGo != null)
+                    Object.DestroyImmediate(canvasGo);
+            }
+        }
     }
 
     // Legacy combined pavilion builder retained below for reference only.
@@ -2799,7 +2878,7 @@ public static class StudySceneBuilder
     // XR Origin & GazeVoice Integration (Reflection-Safe)
     // -------------------------------------------------------------------------
 
-    static void SetupXRRig(Vector3? spawnPos = null, Vector3? lookTarget = null)
+    static void SetupXRRig(Vector3? spawnPos = null, Vector3? lookTarget = null, string taskId = "")
     {
         // XR Interaction Manager
         Type managerType = FindType("UnityEngine.XR.Interaction.Toolkit.XRInteractionManager");
@@ -2901,6 +2980,10 @@ public static class StudySceneBuilder
             walk.homePosition = pos;
             walk.homeLookTarget = look;
         }
+
+        StudyTaskSideHud sideHud = rigGo.GetComponent<StudyTaskSideHud>();
+        if (sideHud == null) sideHud = rigGo.AddComponent<StudyTaskSideHud>();
+        sideHud.taskId = !string.IsNullOrEmpty(taskId) ? taskId : "W0";
     }
 
     static void AttachTeleportArea(GameObject floor)

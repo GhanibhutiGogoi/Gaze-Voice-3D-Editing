@@ -111,8 +111,13 @@ class StudyTrackerTest(unittest.TestCase):
             tracker = StudyTracker(t.paths.logs / "studies", "test_2d", bus, clock=lambda: now[0])
             snap = tracker.start_session("P07", experience="experienced", order_index=2)
             self.assertEqual(snap["session"]["group"], "2d")
+            self.assertEqual(snap["session"]["platform"], "2d_desktop")
+            self.assertEqual(snap["session"]["modality_plan"], "both_voice_first")
+            self.assertEqual(snap["session"]["modality_blocks"], ["voice_only", "voice_gaze"])
+            self.assertEqual(snap["session"]["gaze_mode"], "off")
             self.assertEqual(snap["session"]["task_order"], list(LATIN_SQUARE_ORDERS[2]))
 
+            # Block 1: Voice Only (Gaze OFF). Short task_id resolves to active modality block.
             tracker.task_action("start", "T3")
             now[0] = 1012.5
             # Same command ID published across stages should count ONCE with its final kind.
@@ -121,16 +126,22 @@ class StudyTrackerTest(unittest.TestCase):
             bus.publish("voice.command", {"id": "c2", "stage": "done", "kind": "undo"})
             bus.publish("voice.command", {"id": "c3", "stage": "stopped", "kind": "stop"})
             bus.publish("voice.command", {"id": "c4", "stage": "ignored", "kind": "ignore"})
-            tracker.task_action("adjust", "T3", wrong_object_edits=2, notes="missed chair")
+            tracker.task_action("adjust", "voice_only:T3", wrong_object_edits=2, notes="missed chair")
             now[0] = 1025.0
-            tracker.task_action("complete", "T3")
+            tracker.task_action("complete", "voice_only:T3")
 
             # Starting another task fails if one is already running.
-            tracker.task_action("start", "T1")
+            tracker.task_action("start", "voice_only:T1")
             with self.assertRaises(ValueError):
-                tracker.task_action("start", "T2")
+                tracker.task_action("start", "voice_only:T2")
             now[0] = 1040.0
-            tracker.task_action("fail", "T1")
+            tracker.task_action("fail", "voice_only:T1")
+
+            # Block 2: Voice + Gaze (Gaze ON) logs separately for the same room T3.
+            tracker.task_action("start", "voice_gaze:T3")
+            now[0] = 1052.0
+            bus.publish("voice.command", {"id": "c5", "stage": "done", "kind": "command"})
+            tracker.task_action("complete", "voice_gaze:T3")
 
             # Reset clears a trial cleanly.
             tracker.task_action("start", "W0")
@@ -138,18 +149,38 @@ class StudyTrackerTest(unittest.TestCase):
 
             ended = tracker.end_session()
             s = ended["session"]
-            self.assertEqual(s["trials"]["T3"]["elapsed_s"], 25.0)
-            self.assertEqual(s["trials"]["T3"]["command_count"], 3)
-            self.assertEqual(s["trials"]["T3"]["undo_count"], 1)
-            self.assertEqual(s["trials"]["T3"]["stop_count"], 1)
-            self.assertEqual(s["trials"]["T3"]["wrong_object_edits"], 2)
-            self.assertEqual(s["trials"]["T3"]["notes"], "missed chair")
-            self.assertEqual(s["trials"]["T1"]["status"], "failed")
-            self.assertEqual(s["trials"]["T1"]["elapsed_s"], 15.0)
+            vo_t3 = s["trials"]["voice_only:T3"]
+            vg_t3 = s["trials"]["voice_gaze:T3"]
+            vo_t1 = s["trials"]["voice_only:T1"]
+            self.assertEqual(vo_t3["modality"], "voice_only")
+            self.assertEqual(vo_t3["block_index"], 1)
+            self.assertFalse(vo_t3["gaze_enabled"])
+            self.assertEqual(vo_t3["elapsed_s"], 25.0)
+            self.assertEqual(vo_t3["command_count"], 3)
+            self.assertEqual(vo_t3["undo_count"], 1)
+            self.assertEqual(vo_t3["stop_count"], 1)
+            self.assertEqual(vo_t3["wrong_object_edits"], 2)
+            self.assertEqual(vo_t3["notes"], "missed chair")
+
+            self.assertEqual(vg_t3["modality"], "voice_gaze")
+            self.assertEqual(vg_t3["block_index"], 2)
+            self.assertTrue(vg_t3["gaze_enabled"])
+            self.assertEqual(vg_t3["status"], "passed")
+            self.assertEqual(vg_t3["elapsed_s"], 12.0)
+            self.assertEqual(vg_t3["command_count"], 1)
+
+            self.assertEqual(vo_t1["status"], "failed")
+            self.assertEqual(vo_t1["elapsed_s"], 15.0)
             self.assertEqual(s["trials"]["W0"]["status"], "pending")
-            self.assertEqual(s["summary"]["completed"], 2)
-            self.assertEqual(s["summary"]["passed"], 1)
-            self.assertEqual(s["summary"]["mean_time_s"], 20.0)
+            self.assertEqual(s["summary"]["scored_total"], 8)
+            self.assertEqual(s["summary"]["completed"], 3)
+            self.assertEqual(s["summary"]["passed"], 2)
+            self.assertEqual(s["block_summaries"]["voice_only"]["completed"], 2)
+            self.assertEqual(s["block_summaries"]["voice_only"]["passed"], 1)
+            self.assertEqual(s["block_summaries"]["voice_only"]["mean_time_s"], 20.0)
+            self.assertEqual(s["block_summaries"]["voice_gaze"]["completed"], 1)
+            self.assertEqual(s["block_summaries"]["voice_gaze"]["passed"], 1)
+            self.assertEqual(s["block_summaries"]["voice_gaze"]["mean_time_s"], 12.0)
 
             self.assertTrue(Path(s["json_path"]).is_file())
             self.assertTrue(Path(s["csv_path"]).is_file())
@@ -157,8 +188,16 @@ class StudyTrackerTest(unittest.TestCase):
             self.assertTrue(master.is_file())
             with master.open("r", encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
-            self.assertEqual(len(rows), 4)  # scored tasks only (T1-T4)
-            self.assertEqual({r["task_id"] for r in rows}, {"T1", "T2", "T3", "T4"})
+            # 4 voice_only + 4 voice_gaze scored trials (W0 excluded from master)
+            self.assertEqual(len(rows), 8)
+            self.assertEqual({r["modality"] for r in rows}, {"voice_only", "voice_gaze"})
+            self.assertEqual({r["condition"] for r in rows}, {"2d_voice_only", "2d_voice_gaze"})
+            vo_row = next(r for r in rows if r["trial_key"] == "voice_only:T3")
+            vg_row = next(r for r in rows if r["trial_key"] == "voice_gaze:T3")
+            self.assertEqual(vo_row["gaze_enabled"], "0")
+            self.assertEqual(vo_row["block_index"], "1")
+            self.assertEqual(vg_row["gaze_enabled"], "1")
+            self.assertEqual(vg_row["block_index"], "2")
         finally:
             t.cleanup()
 
@@ -232,6 +271,7 @@ class StudyTrackerTest(unittest.TestCase):
                 "P12",
                 experience="experienced",
                 order_index=1,
+                modality_plan="voice_gaze",
                 experimenter_id="Ghan",
                 observer_id="Siqi",
                 device_3d="Meta Quest Pro (Link)",
@@ -239,7 +279,10 @@ class StudyTrackerTest(unittest.TestCase):
                 record_audio=False,
             )
             s = snap["session"]
-            self.assertEqual(s["condition"], "3d_vr")
+            self.assertEqual(s["platform"], "3d_vr")
+            self.assertEqual(s["condition"], "3d_voice_gaze")
+            self.assertEqual(s["modality_plan"], "voice_gaze")
+            self.assertEqual(s["modality_blocks"], ["voice_gaze"])
             self.assertEqual(s["room_sequence"], "W0_WarmUp->T2_Sofa->T3_Chairs->T4_Desk->T1_Vases")
             self.assertEqual(s["experimenter_id"], "Ghan")
             self.assertEqual(s["observer_id"], "Siqi")
@@ -249,16 +292,20 @@ class StudyTrackerTest(unittest.TestCase):
             self.assertEqual(s["recording_compression"]["audio"], "none")
             self.assertEqual(s["recording_compression"]["movflags"], "+faststart")
 
-            # Verify discarded fields are not emitted as CSV columns.
+            # Verify discarded fields are not emitted as CSV columns and new modality columns are present.
             self.assertNotIn("layout", CSV_COLUMNS)
             self.assertNotIn("room_order", CSV_COLUMNS)
             self.assertNotIn("head_gaze_validation_error_deg", CSV_COLUMNS)
             self.assertNotIn("time_limit_s", CSV_COLUMNS)
             self.assertNotIn("timeout", CSV_COLUMNS)
+            for col in ("trial_key", "platform", "modality", "modality_plan", "block_index", "gaze_enabled"):
+                self.assertIn(col, CSV_COLUMNS)
 
-            # T2 has 4 sub-goals. Start triggers fake screen recording.
+            # T2 has 4 sub-goals. Start triggers fake screen recording with Windows-safe stem (no ':').
             tracker.task_action("start", "T2")
             self.assertEqual(len(fake_rec.started), 1)
+            self.assertNotIn(":", fake_rec.started[0][1])
+            self.assertIn("voice_gaze_T2_1", fake_rec.started[0][1])
             now[0] = 2050.0
             bus.publish("voice.command", {
                 "id": "cmd-1",
@@ -331,7 +378,7 @@ class StudyTrackerTest(unittest.TestCase):
             )
             ended = tracker.end_session()["session"]
 
-            t2 = ended["trials"]["T2"]
+            t2 = ended["trials"]["voice_gaze:T2"]
             self.assertEqual(t2["completion_time_s"], 50.0)
             self.assertEqual(t2["ai_wait_time_s"], 15.0)
             self.assertEqual(t2["active_user_time_s"], 35.0)
@@ -353,7 +400,7 @@ class StudyTrackerTest(unittest.TestCase):
             self.assertEqual(t2["recording"]["status"], "compressed")
             self.assertEqual(t2["recording"]["unity_screen_recording_size_mb"], 2.345)
 
-            t1 = ended["trials"]["T1"]
+            t1 = ended["trials"]["voice_gaze:T1"]
             self.assertTrue(t1["task_success"])
             self.assertTrue(t1["first_attempt_success"])
             self.assertEqual(t1["goal_accuracy"], 1.0)
@@ -367,7 +414,10 @@ class StudyTrackerTest(unittest.TestCase):
                 trial_rows = list(csv.DictReader(handle))
             self.assertEqual(len(trial_rows), 4)
             t2_row = next(r for r in trial_rows if r["task_id"] == "T2")
-            self.assertEqual(t2_row["condition"], "3d_vr")
+            self.assertEqual(t2_row["platform"], "3d_vr")
+            self.assertEqual(t2_row["modality"], "voice_gaze")
+            self.assertEqual(t2_row["condition"], "3d_voice_gaze")
+            self.assertEqual(t2_row["gaze_enabled"], "1")
             self.assertEqual(t2_row["active_user_time_s"], "35.00")
             self.assertEqual(t2_row["ai_wait_time_s"], "15.00")
             self.assertEqual(t2_row["goal_accuracy"], "0.7500")
@@ -528,11 +578,11 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertTrue(json.loads(raw)["session"]["session_control"]["protocol_deviation"])
 
                 status, raw, _ = self._req(port, "POST", "/api/study/task", {
-                    "action": "adjust", "task_id": "T2", "goals": {"T2_G1": True, "T2_G2": False},
+                    "action": "adjust", "trial_key": "voice_only:T2", "goals": {"T2_G1": True, "T2_G2": False},
                     "unintended_change_count": 2, "rescue": True,
                 })
                 self.assertEqual(status, 200)
-                t2_api = json.loads(raw)["session"]["trials"]["T2"]
+                t2_api = json.loads(raw)["session"]["trials"]["voice_only:T2"]
                 self.assertEqual(t2_api["goal_success_count"], 1)
                 self.assertEqual(t2_api["unintended_change_count"], 2)
                 self.assertTrue(t2_api["rescue"])
@@ -705,16 +755,38 @@ class StudyHttpApiTest(unittest.TestCase):
                 self.assertEqual(len(created), 1)
                 self.assertTrue(created[0].started_event.wait(timeout=3.0))
 
-                # Toggle gaze live back ON during the active session.
+                # Toggle gaze live back ON during the active session (syncs Warm-Up W0 row).
                 status, raw, _ = self._req(port, "PUT", "/api/settings", {"gaze_mode": "on"})
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(raw)["gaze_mode"], "on")
                 self.assertIn("on", created[0].live_modes)
 
+                # Starting a voice_only trial automatically forces live gaze OFF; voice_gaze forces gaze ON!
+                status, raw, _ = self._req(port, "POST", "/api/study/task", {"action": "start", "trial_key": "voice_only:T1"})
+                self.assertEqual(status, 200)
+                self.assertEqual(created[0].gaze_mode, "off")
+                status, raw, _ = self._req(port, "POST", "/api/study/task", {"action": "complete", "trial_key": "voice_only:T1"})
+                self.assertEqual(status, 200)
+
+                status, raw, _ = self._req(port, "POST", "/api/study/task", {"action": "start", "trial_key": "voice_gaze:T1"})
+                self.assertEqual(status, 200)
+                self.assertEqual(created[0].gaze_mode, "on")
+                status, raw, _ = self._req(port, "POST", "/api/study/task", {"action": "complete", "trial_key": "voice_gaze:T1"})
+                self.assertEqual(status, 200)
+
                 status, csv_text, _ = self._req(port, "GET", "/api/study/export.csv", write_hdr=False)
                 self.assertEqual(status, 200)
                 rows = list(csv.DictReader(io.StringIO(csv_text)))
+                self.assertEqual(rows[0]["task_id"], "W0")
                 self.assertEqual(rows[0]["gaze_mode"], "on")
+                vo_t1 = next(r for r in rows if r["trial_key"] == "voice_only:T1")
+                vg_t1 = next(r for r in rows if r["trial_key"] == "voice_gaze:T1")
+                self.assertEqual(vo_t1["gaze_mode"], "off")
+                self.assertEqual(vo_t1["gaze_enabled"], "0")
+                self.assertEqual(vo_t1["condition"], "2d_voice_only")
+                self.assertEqual(vg_t1["gaze_mode"], "on")
+                self.assertEqual(vg_t1["gaze_enabled"], "1")
+                self.assertEqual(vg_t1["condition"], "2d_voice_gaze")
             finally:
                 server.shutdown()
                 center.shutdown()
@@ -955,20 +1027,29 @@ class SplitScenesTest(unittest.TestCase):
                         "only_if_different": False,
                     })
 
-                    # Start session -> start T3 (only_if_different=True, reset=False) -> reset T3 (reset=True)
+                    # Start session -> start Block 1 voice_only:T3 (only_if_different=True, reset=False) -> reset -> Block 2 voice_gaze:T3 (auto reset=True!)
                     code, _ = post("/api/study/session", {"participant_id": "P10", "experience": "novice", "order_index": 0})
                     self.assertEqual(code, 200)
-                    code, snap = post("/api/study/task", {"action": "start", "task_id": "T3"})
+                    code, snap = post("/api/study/task", {"action": "start", "trial_key": "voice_only:T3"})
                     self.assertEqual(code, 200)
-                    self.assertEqual(snap["session"]["trials"]["T3"]["scene_path"], "Assets/Scenes/Study_T3_Chairs.unity")
+                    self.assertEqual(snap["session"]["trials"]["voice_only:T3"]["scene_path"], "Assets/Scenes/Study_T3_Chairs.unity")
                     self.assertEqual(calls[-1], {
                         "cmd": "open_scene",
                         "scene": "Assets/Scenes/Study_T3_Chairs.unity",
                         "reset": False,
                         "only_if_different": True,
                     })
-                    code, _ = post("/api/study/task", {"action": "reset", "task_id": "T3"})
+                    code, _ = post("/api/study/task", {"action": "reset", "trial_key": "voice_only:T3"})
                     self.assertEqual(code, 200)
+                    self.assertEqual(calls[-1], {
+                        "cmd": "open_scene",
+                        "scene": "Assets/Scenes/Study_T3_Chairs.unity",
+                        "reset": True,
+                        "only_if_different": False,
+                    })
+                    code, snap = post("/api/study/task", {"action": "start", "trial_key": "voice_gaze:T3"})
+                    self.assertEqual(code, 200)
+                    self.assertEqual(snap["session"]["trials"]["voice_gaze:T3"]["block_index"], 2)
                     self.assertEqual(calls[-1], {
                         "cmd": "open_scene",
                         "scene": "Assets/Scenes/Study_T3_Chairs.unity",

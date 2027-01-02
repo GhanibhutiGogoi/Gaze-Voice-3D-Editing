@@ -42,24 +42,55 @@ class PlatformContractTest(unittest.TestCase):
             create, install, download = [call.args[0] for call in stream.call_args_list]
         self.assertNotIn("--managed-python", create)
         self.assertEqual(stream.call_args_list[0].kwargs["env"]["UV_PYTHON_PREFERENCE"], "only-managed")
-        self.assertIn("faster-whisper==1.2.1", install)
-        self.assertIn("av>=11,<19", install)
+        self.assertIn("sherpa-onnx>=1.12,<3", install)
+        self.assertIn("sensevoice", download)
         self.assertIn("--download-only", download)
 
+    def test_windows_whisper_fallback_uses_compatible_pyav_packages(self):
+        from gazevoice.settings import Settings
+        t = TempCtx(which={"uv": "uv"})
+        self.addCleanup(t.cleanup)
+        t.ctx.settings = Settings(stt_engine="whisper")
+        unit = speech.Speech(t.ctx)
+        unit.python.parent.mkdir(parents=True)
+        unit.python.touch()
+        (unit.venv / "pyvenv.cfg").write_text("home = D:/miniconda\n", encoding="utf-8")
+        with mock.patch.object(speech, "is_windows", return_value=True), mock.patch.object(
+                speech, "is_apple_silicon", return_value=False):
+            with mock.patch.object(t.runner, "stream", return_value=0) as stream:
+                unit.action_install(make_job())
+            _, install, download = [call.args[0] for call in stream.call_args_list]
+        self.assertIn("faster-whisper==1.2.1", install)
+        self.assertIn("av>=11,<19", install)
+        self.assertIn("faster-whisper", download)
+
     def test_speech_ready_checks_native_runtime_and_decoder_without_downloading(self):
+        from gazevoice.settings import Settings
         t = TempCtx(which={"uv": "uv"})
         self.addCleanup(t.cleanup)
         unit = speech.Speech(t.ctx)
         unit.python.parent.mkdir(parents=True)
         unit.python.touch()
         from gazevoice.runner import CommandResult
+        # Default on Windows/portable: SenseVoice (sherpa-onnx) offline probe
         for code, ready in ((3221225477, False), (1, False), (0, True)):
-            with self.subTest(code=code), mock.patch.object(speech, "is_apple_silicon", return_value=False), mock.patch.object(
+            with self.subTest(engine="sensevoice", code=code), mock.patch.object(speech, "is_apple_silicon", return_value=False), mock.patch.object(
                     speech, "hf_cached", return_value=True), mock.patch.object(unit, "probe", side_effect=[
                         CommandResult((), 0, "", ""), CommandResult((), code, "", "")]) as probe:
                 state = unit.check()
             self.assertEqual(state.health.value, "ready" if ready else "error")
             self.assertEqual(state.actions[0].label, "Test" if ready else "Repair speech")
+            runtime_code = probe.call_args_list[1].args[0][-1]
+            self.assertIn("local_files_only=True", runtime_code)
+            self.assertIn("from_sense_voice", runtime_code)
+        # Optional Whisper fallback on Windows: faster-whisper + PyAV probe
+        t.ctx.settings = Settings(stt_engine="whisper")
+        for code, ready in ((3221225477, False), (0, True)):
+            with self.subTest(engine="whisper", code=code), mock.patch.object(speech, "is_apple_silicon", return_value=False), mock.patch.object(
+                    speech, "hf_cached", return_value=True), mock.patch.object(unit, "probe", side_effect=[
+                        CommandResult((), 0, "", ""), CommandResult((), code, "", "")]) as probe:
+                state = unit.check()
+            self.assertEqual(state.health.value, "ready" if ready else "error")
             runtime_code = probe.call_args_list[1].args[0][-1]
             self.assertIn("local_files_only=True", runtime_code)
             self.assertIn("av.__version__", runtime_code)
@@ -90,9 +121,11 @@ class PlatformContractTest(unittest.TestCase):
     def test_apple_silicon_and_portable_speech_selection(self):
         with mock.patch.object(speech, "is_apple_silicon", return_value=True):
             self.assertEqual(speech.engine_for("parakeet").module, "parakeet_mlx")
+            self.assertEqual(speech.engine_for("sensevoice").module, "sherpa_onnx")
         with mock.patch.object(speech, "is_apple_silicon", return_value=False):
-            for preference in ("parakeet", "whisper"):
-                self.assertEqual(speech.engine_for(preference).key, "faster-whisper")
+            self.assertEqual(speech.engine_for("parakeet").key, "sensevoice")
+            self.assertEqual(speech.engine_for("sensevoice").key, "sensevoice")
+            self.assertEqual(speech.engine_for("whisper").key, "faster-whisper")
 
     def test_audio_inputs_preserve_literal_device_ids(self):
         device = '@device_cm_{abc}\\wave_{123}&中文'
@@ -153,7 +186,19 @@ class PlatformContractTest(unittest.TestCase):
             self.assertEqual(engine.transcribe("test.wav", "cube"),
                              {"text": "this", "words": [{"text": "this", "start": 0.123, "end": 0.568}]})
         factory.assert_called_once_with("local-model", device="cpu", compute_type="int8", local_files_only=True)
-        model.transcribe.assert_called_once_with("test.wav", initial_prompt="cube", word_timestamps=True)
+        model.transcribe.assert_called_once_with(
+            "test.wav",
+            language=None,
+            initial_prompt="cube",
+            beam_size=1,
+            best_of=1,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            temperature=[0.0, 0.2],
+            no_speech_threshold=0.6,
+            compression_ratio_threshold=2.4,
+            vad_filter=False,
+        )
 
     def test_windows_blender_and_unity_discovery(self):
         with tempfile.TemporaryDirectory() as tmp:

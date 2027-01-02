@@ -23,6 +23,7 @@ from .commands import (
     UNITY_REFINER_PROMPT,
 )
 from .gaze_tracker import GazeError, GazeTracker
+from .laya_client import LayaService, SystemOneHttpClient
 from .picture import Describer, clear_leftover_images
 from .service import EDITOR_WARMUP, REFINER_WARMUP, Factories, PointerTracker, VoiceService
 from .stt import SpeechService
@@ -113,6 +114,7 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
     from ..components.brains import write_mcp_config
     from ..components.gaze import WORKER as GAZE_WORKER, Gaze, camera_gaze_installed, load_calibration
     from ..components.microphone import Microphone, pick_camera, pick_device
+    from ..components.router import LAYA_MODEL, WORKER as LAYA_WORKER, LayaRouter, laya_installed
     from ..components.speech import WORKER, Speech, engine_for
 
     paths, settings = ctx.paths, ctx.settings
@@ -248,6 +250,19 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
             playing = None
         return VR_NOTICE if playing else None
 
+    router = None
+    if settings.fast_router:
+        if settings.router_url:
+            router = lambda: SystemOneHttpClient(settings.router_url)
+        elif laya_installed(paths):
+            laya_unit = LayaRouter(ctx)
+            router = lambda: LayaService(
+                laya_unit.python,
+                LAYA_WORKER,
+                LAYA_MODEL,
+                env={"HF_HUB_OFFLINE": "1", "USE_TF": "0"},
+            )
+
     factories = Factories(
         bridge=bridge_factory,
         mic=mic,
@@ -259,9 +274,11 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         pictures=pictures if host == "blender" else None,
         editor_notice=vr_notice if vr else training_notice if host == "unity" else None,
         desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr and settings.gaze_source == "camera" else None,
+        router=router,
     )
     return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key, brain=sources["editor"], host=host, vr=vr,
                         gaze_mode=gaze_mode, gaze_source=settings.gaze_source,
                         camera=ctx.camera if gaze is camera_gaze else None, overlay=ctx.camera,
                         hands_free=True if vr else settings.hands_free,
-                        language=settings.stt_language)
+                        language=settings.stt_language,
+                        fast_router=settings.fast_router)

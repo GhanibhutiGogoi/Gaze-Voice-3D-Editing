@@ -15,6 +15,8 @@ from .base import ActionSpec, Component, ComponentState, Health
 
 WORKER = Path(__file__).resolve().parents[1] / "speech_worker.py"
 VENV_PYTHON = "3.12"
+SENSEVOICE_MODEL = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+SENSEVOICE_PACKAGES = ("sherpa-onnx>=1.12,<3", "numpy>=1.26,<3", "huggingface-hub>=0.23,<2")
 PORTABLE_PACKAGES = ("faster-whisper==1.2.1", "av>=11,<19")
 TEST_SENTENCE = "Make the selected cube twice as tall"
 
@@ -28,7 +30,23 @@ class EngineSpec:
     model: str
 
 
+SENSEVOICE_ENGINE = EngineSpec(
+    "sensevoice",
+    "SenseVoice Small (ONNX int8, EN+中文)",
+    "sherpa-onnx",
+    "sherpa_onnx",
+    SENSEVOICE_MODEL,
+)
+FASTER_WHISPER_ENGINE = EngineSpec(
+    "faster-whisper",
+    "Whisper small (CPU int8)",
+    "faster-whisper",
+    "faster_whisper",
+    "Systran/faster-whisper-small",
+)
+
 ENGINES = {
+    "sensevoice": SENSEVOICE_ENGINE,
     "parakeet": EngineSpec("parakeet", "Parakeet (NVIDIA)", "parakeet-mlx", "parakeet_mlx",
                            "mlx-community/parakeet-tdt-0.6b-v2"),
     "whisper": EngineSpec("whisper", "Whisper large-v3-turbo", "mlx-whisper", "mlx_whisper",
@@ -37,11 +55,26 @@ ENGINES = {
 
 
 def engine_for(key: str) -> EngineSpec:
-    """Keep MLX on Apple silicon; use portable CPU inference elsewhere."""
+    """Keep MLX (and optional SenseVoice) on Apple silicon; default to fast SenseVoice ONNX elsewhere."""
     if is_apple_silicon():
-        return ENGINES[key]
-    return EngineSpec("faster-whisper", "Whisper small (CPU int8)", "faster-whisper", "faster_whisper",
-                      "Systran/faster-whisper-small")
+        return ENGINES.get(key, ENGINES["parakeet"])
+    if key == "whisper":
+        return FASTER_WHISPER_ENGINE
+    return SENSEVOICE_ENGINE
+
+
+def engine_choices() -> list[list[str]]:
+    """Selectable STT engine options [setting_value, display_label] for the current platform."""
+    if is_apple_silicon():
+        return [
+            ["parakeet", "Parakeet (EN)"],
+            ["sensevoice", "SenseVoice (Fast EN+中文)"],
+            ["whisper", "Whisper turbo (EN+中文)"],
+        ]
+    return [
+        ["sensevoice", "SenseVoice (Fast EN+中文)"],
+        ["whisper", "Whisper small (CPU)"],
+    ]
 
 
 def hf_cached(model: str, hf_home: Path | None = None) -> bool:
@@ -75,17 +108,19 @@ class Speech(Component):
 
     def _install_action(self) -> ActionSpec:
         prerequisite = " If needed, uv is installed in GazeVoice's own tools folder first."
+        size_hint = "~240 MB" if self.engine.key == "sensevoice" else "a few GB"
         return ActionSpec(
             "install",
             f"Install {self.engine.label.split(' ')[0]}",
             confirm=f"Install {self.engine.label}? This sets up its own Python environment and downloads the "
-                    "model (a few GB)." + prerequisite,
+                    f"model ({size_hint})." + prerequisite,
         )
 
     def _repair_action(self) -> ActionSpec:
+        size_hint = "~240 MB" if self.engine.key == "sensevoice" else "a few GB"
         return ActionSpec("repair", "Repair speech", confirm=
                           "Repair speech-to-text's private Python environment and packages? "
-                          "This rebuilds the environment and downloads fresh model files (a few GB).")
+                          f"This rebuilds the environment and downloads fresh model files ({size_hint}).")
 
     def _uses_conda(self) -> bool:
         if not is_windows():
@@ -138,6 +173,22 @@ class Speech(Component):
                 details,
                 [self._install_action()],
             )
+        if engine.key == "sensevoice":
+            code = (
+                "import pathlib, numpy, sherpa_onnx; "
+                "from huggingface_hub import snapshot_download; "
+                f"root = pathlib.Path(snapshot_download({engine.model!r}, "
+                "allow_patterns=['model.int8.onnx', 'model.onnx', 'tokens.txt'], local_files_only=True)); "
+                "model = root / 'model.int8.onnx' if (root / 'model.int8.onnx').is_file() else root / 'model.onnx'; "
+                "tokens = root / 'tokens.txt'; "
+                "assert model.is_file() and tokens.is_file(), 'SenseVoice model files missing; press Repair speech'; "
+                "sherpa_onnx.OfflineRecognizer.from_sense_voice("
+                "model=str(model), tokens=str(tokens), num_threads=1, language='auto', use_itn=True)"
+            )
+            result = self.probe([str(self.python), "-c", code], timeout=60, ttl=600)
+            if not result.ok:
+                return self.state(Health.ERROR, "SenseVoice native runtime or model files could not load. "
+                                  "Press Repair speech, then run Test.", details, [self._repair_action()])
         if engine.key == "faster-whisper":
             # Importing the package alone does not exercise the native inference
             # runtime or decoder. Verify both before calling this unit Ready.
@@ -174,7 +225,12 @@ class Speech(Component):
             steps.append(("Creating a Python 3.12 environment…",
                           [uv, "venv", "--clear",
                            "--python", VENV_PYTHON, str(self.venv)], 3600))
-        packages = PORTABLE_PACKAGES if engine.key == "faster-whisper" else (engine.package,)
+        if engine.key == "sensevoice":
+            packages = SENSEVOICE_PACKAGES
+        elif engine.key == "faster-whisper":
+            packages = PORTABLE_PACKAGES
+        else:
+            packages = (engine.package,)
         steps.append((f"Installing {engine.package}…",
                       [uv, "pip", "install", "--python", str(self.python), *packages], 3600))
         # The worker resumes a stalled download itself and prints progress; on a slow line a few GB takes hours.
