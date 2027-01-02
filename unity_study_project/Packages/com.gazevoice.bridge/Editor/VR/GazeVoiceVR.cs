@@ -132,7 +132,13 @@ internal static class GazeVoiceVR
         {
             var head = Head();
             var now = Now;
-            if (head != null && now - lastSample >= SampleSeconds)
+            // Discard transient ray samples as soon as VR gaze stops.
+            if (!GazeVoiceBridge.VoiceInVr || !GazeVoiceBridge.VoiceGazeOn)
+            {
+                Samples.Clear();
+                eyesAt = double.NegativeInfinity;
+            }
+            else if (head != null && now - lastSample >= SampleSeconds)
             {
                 lastSample = now;
                 Look(head, now);

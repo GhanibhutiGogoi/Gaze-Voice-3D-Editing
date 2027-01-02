@@ -293,6 +293,9 @@ class ControlCenter:
     # --- voice ---------------------------------------------------------------------------
     def _voice_config_now(self, sources: dict[str, str | None]) -> tuple:
         s = self.ctx.settings
+        if self.practice:
+            # W0 always uses Unity gaze and automatic speech language detection.
+            return (True, s.voice_host, s.mic_device, s.stt_engine, s.hands_free)
         # Only voice that would use the camera cares: a Calibrate beside any other voice needs no restart.
         wants_camera = s.gaze_mode != "off" and s.gaze_source == "camera"
         return (self.practice, s.voice_host, s.unity_mcp_command, s.unity_mcp_args,
@@ -409,7 +412,8 @@ class ControlCenter:
         """Check voice and Unity together, including when one finishes loading first."""
         # A webcam initially disabled for Voice Only needs a new service to open it.
         gaze = self.voice_snapshot().get("gaze") or {}
-        if gaze.get("mode", self.ctx.settings.gaze_mode) != self.ctx.settings.gaze_mode:
+        expected_mode = "on" if self.practice else self.ctx.settings.gaze_mode
+        if gaze.get("mode", expected_mode) != expected_mode:
             self.voice_stop()
         auto = self.ensure_voice_started()
         if auto.get("error"):
@@ -427,7 +431,7 @@ class ControlCenter:
                 if snap.get("muted"):
                     raise StudyNotReady("Unmute voice before starting the trial.")
                 gaze = snap.get("gaze") or {}
-                mode = self.ctx.settings.gaze_mode
+                mode = "on" if self.practice else self.ctx.settings.gaze_mode
                 if gaze.get("mode", mode) != mode:
                     raise StudyNotReady("The gaze mode hasn't changed. Restart voice and retry.")
                 if mode == "on" and gaze.get("live") is False:
@@ -949,6 +953,14 @@ class _Handler(BaseHTTPRequestHandler):
                 text = body.get("text")
                 if not isinstance(text, str) or not text.strip():
                     return self._error(400, "Send {\"text\": \"…\"}")
+                if body.get("practice"):
+                    # A delayed form submission from W0 must never enter a scored
+                    # service, even if another tab changed rooms during the request.
+                    voice = center.voice
+                    if voice is None or not getattr(voice, "practice", False):
+                        return self._error(409, "Practice has ended.")
+                    voice.say(text)
+                    return self._json(202, {"ok": True})
                 return self._json(202, {"record": center.voice_call("say", text)})
             if path == "/api/voice/ptt":
                 state = body.get("state")

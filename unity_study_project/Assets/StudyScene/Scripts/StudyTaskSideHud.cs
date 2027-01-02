@@ -117,10 +117,10 @@ public class StudyTaskSideHud : MonoBehaviour
                 return new TaskCard(
                     "WARM-UP · FREE PRACTICE",
                     "Explore the room",
-                    "Look around at your own pace.\n" +
-                    "Say \"Walk forward\" to reach the rug.\n" +
-                    "Say \"Walk back\" to return.",
-                    "自由热身：环顾四周。说“向前走”到地毯上，再说“向后走”返回。",
+                    "Look at the floor and say \"Walk there\".\n" +
+                    "Or ask in your own words, like\n" +
+                    "\"Can you please walk forward?\"",
+                    "自由热身：看着地面说“走到那里”，也可以说“请往前走”或“往后退一步”。",
                     "No timer or recording · Take your time");
         }
     }

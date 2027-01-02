@@ -255,7 +255,7 @@ The status line floats in front of you in the headset, and a small dot shows whe
 - On the headset: Settings › Movement tracking › Eye tracking.
 - In the Meta Horizon Link app on the PC: Settings › Beta › Developer runtime features, then Eye tracking over Meta Quest Link.
 
-Then press Play again. Without it, gaze follows where your head points, and the VR headset unit says so. The microphone picks the headset's own microphone on Auto.
+Then press Play again. Without it, gaze follows where your head points, and the VR headset unit says so. On Windows, Auto follows the default recording device, including in VR. Check the active microphone beside the voice status. After changing the Windows default, stop and start voice to reopen the input.
 
 While playing, the editor doesn't write scripts or add packages, because recompiling would stop VR. Ask for those after you leave Play mode.
 
@@ -448,7 +448,9 @@ For the between-subjects study ($N=24$: 12 in 2D Desktop Unity, 12 in 3D VR Unit
 
 Both testing dashboards have a **Study bench** above Voice.
 
-Open the study project in Unity and keep the Editor running. For 3D, connect Quest Link and put on the headset. **Start warm-up** opens W0 without a participant ID. Look around, say “Walk forward” to reach the rug, then “Walk back” to return. Practice uses local speech recognition in memory. W0 has no timer, screen recording, saved voice clips, command history or trial rows.
+Open the study project in Unity and keep the Editor running. For 3D, connect Quest Link and put on the headset. **Start warm-up** opens W0 without a participant ID. Gaze stays on throughout practice. VR uses headset eye tracking when available and head direction otherwise. Desktop practice uses the center of the Unity view. Look at the floor and say “Walk there”, or try “Can you please walk forward?” and “Could you take a step back?” You can also type a movement request.
+
+W0 accepts navigation only. With Whisper or SenseVoice, it detects English and Mandarin automatically. It processes speech and gaze locally in memory and saves no audio, typed inputs, transcripts, gaze data, command history, screen recordings or trial rows. **Continue to study setup** ends practice. T1–T4 use the selected study language and each block’s gaze setting.
 
 Choose **Continue to study setup** to leave or skip practice. Enter the participant details and click **Start session & voice**. This opens the selected study room and enters VR automatically in 3D. Selecting a block or task loads that room immediately. Finish or reset the current trial before changing rooms.
 

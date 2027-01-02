@@ -65,6 +65,12 @@ class WavTest(unittest.TestCase):
 
 
 class MicStreamTest(unittest.TestCase):
+    @__import__("unittest.mock", fromlist=["patch"]).patch("gazevoice.voice.audio.is_windows", return_value=True)
+    def test_windows_voice_uses_short_directshow_packets(self, _platform):
+        argv = mic_argv("Default microphone")
+        self.assertEqual(argv[argv.index("-f"):argv.index("-ac")],
+                         ["-f", "dshow", "-audio_buffer_size", "40", "-i", "audio=Default microphone"])
+
     @__import__("unittest.mock", fromlist=["patch"]).patch("gazevoice.voice.audio.is_windows", return_value=False)
     def test_mic_argv(self, _platform):
         self.assertEqual(

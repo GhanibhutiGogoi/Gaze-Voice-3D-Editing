@@ -122,7 +122,7 @@ STUDY_TASKS: tuple[dict[str, Any], ...] = (
         "short": "Warm-Up",
         "title": "Get comfortable moving around",
         "scored": False,
-        "goal": "Look around the room. Say “Walk forward” to reach the rug, then “Walk back” to return.",
+        "goal": "Look at a spot on the floor and say “Walk there”. You can also ask “Can you please walk forward?” or “Could you take a step back?”",
         "acceptance": "Continue when you feel comfortable. Take as long as you like.",
         "goals": (),
     },

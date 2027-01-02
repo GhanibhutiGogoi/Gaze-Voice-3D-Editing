@@ -23,6 +23,7 @@ from gazevoice.voice.fast_router import (
     PrototypeClassifier,
     classify_utterance,
     plan_direct_unity_action,
+    practice_request,
 )
 from gazevoice.voice.gaze import pointing_words
 from gazevoice.voice.laya_client import LayaError, LayaService, LayaVerdict, SystemOneHttpClient
@@ -650,6 +651,46 @@ class DirectUnityBridge(VRBridge):
         return super().request(req, timeout)
 
 
+class PracticeNavigationTest(unittest.TestCase):
+    def test_conversational_requests(self):
+        for phrase, direction, distance in (
+            ("Can you please walk forward?", "forward", 2),
+            ("Hey, can you please, walk forwards for me?", "forward", 2),
+            ("Could you take a step back, please?", "back", 1),
+            ("I would like to go forward.", "forward", 2),
+            ("I'd like you to take two steps to the right.", "right", 2),
+            ("Could we walk backwards a bit?", "back", 1),
+            ("你可以帮我往前走吗？", "forward", 2),
+            ("请你往后走一步。", "back", 1),
+        ):
+            with self.subTest(phrase=phrase):
+                result = plan_direct_unity_action(practice_request(phrase), None)
+                self.assertEqual(result.reason, "direct:walk_dir")
+                self.assertEqual(result.steps[0].arguments, {"direction": direction, "distance": distance})
+        turn = plan_direct_unity_action(practice_request("Would you mind turning left?"), None)
+        self.assertEqual(turn.steps[0].arguments, {"turn_degrees": -90})
+        for phrase in ("Please go where I’m looking.", "Can you walk over there?", "请走到那里。"):
+            self.assertEqual(practice_request(phrase), "walk there")
+
+    def test_negations_chatter_and_edits_are_not_navigation(self):
+        for phrase in ("Don't walk forward", "Can you please not walk forward?", "不要往前走",
+                       "I said walk there earlier", "Walk forward and paint that blue", "Move that forward"):
+            with self.subTest(phrase=phrase):
+                request = practice_request(phrase)
+                self.assertNotEqual(request, "walk there")
+                self.assertNotIn(plan_direct_unity_action(request, None).reason,
+                                 ("direct:walk_dir", "direct:walk_turn"))
+
+    def test_practice_does_not_change_trial_language_or_gaze(self):
+        t = TempCtx(settings=Settings(voice_host="unity_vr", stt_language="zh", gaze_mode="off"))
+        self.addCleanup(t.cleanup)
+        for practice, language, mode in ((True, "auto", "on"), (False, "zh", "off")):
+            voice = build_voice(t.ctx, EventBus(), {"refiner": "claude", "editor": "claude"}, practice=practice)
+            self.assertEqual(voice.gaze_mode, mode)
+            self.assertEqual(voice.language, language)
+            self.assertEqual(voice.factories.stt().argv[-2:], ["--language", language])
+
+
 class FastRouterVoiceServiceTest(VoiceTestBase):
     """End-to-end VoiceService integration tests with fast_router=True."""
 
@@ -697,6 +738,28 @@ class FastRouterVoiceServiceTest(VoiceTestBase):
         self.assertEqual([name for name, _ in self.bridge.tool_calls], ["get_object_details", "transform_object", "transform_object"])
         self.assertEqual(self.bridge.tool_calls[1][1], {"target": 42, "rotation": [0.0, 100.0, 0.0]})
         self.assertEqual(self.bridge.tool_calls[2][1], {"target": 42, "scale": [1.0, 1.5, 1.0]})
+
+    def test_practice_walk_there_uses_live_vr_gaze_without_saving_inputs(self):
+        self.bridge.samples = looking(7, "Floor", (2.5, 0, 4))
+        self.stt = FakeStt(["Could you please walk over there?"], words=[{"text": "there", "start": 0.7, "end": 1.0}])
+        service = self.build(host="unity", vr=True, practice=True, gaze_mode="off", language="zh")
+        events = []
+        service.bus.add_listener(events.append)
+        service.start()
+        service.ptt("down", 1002.0)
+        service.ptt("up", 1003.0)
+        wait_for(lambda: len(self.bridge.tool_calls) == 1 and service.state == "ready")
+        self.assertTrue(self.bridge.asked)
+        self.assertTrue(all(p["gaze_mode"] == "on" and p["gaze_live"] and p["vr"] for p in self.bridge.polls))
+        self.assertEqual(self.bridge.tool_calls, [("walk_to", {"position": [2.5, 0, 4]})])
+        self.bridge.samples = []
+        service.say("Walk there")
+        wait_for(lambda: "floor" in service.snapshot()["practice_feedback"])
+        self.assertEqual(len(self.bridge.tool_calls), 1)
+        self.assertFalse(self.bridge.pushed or self.refiner.sent or self.editor.sent)
+        self.assertFalse(any(e.kind == "voice.command" for e in events))
+        self.assertFalse(service.recent)
+        self.assertFalse(any(Path(self.tmp.name).iterdir()))
 
     def test_direct_walk_runs_without_undo_or_llm(self):
         self.bridge.samples = looking(7, "Floor", (2.5, 0.0, 4.0), normal=(0.0, 1.0, 0.0))

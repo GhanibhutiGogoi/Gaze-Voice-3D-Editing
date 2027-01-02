@@ -127,7 +127,7 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         picked = pick_device(microphone.devices(), settings.mic_device, headset=vr)
         if picked is None:
             raise MicError("That microphone isn't connected. Pick another one in Routing.")
-        return MicStream(mic_argv(picked[0]))
+        return MicStream(mic_argv(picked[0]), device_name=picked[1])
 
     speech = Speech(ctx)
     engine = engine_for(settings.stt_engine)
@@ -217,9 +217,9 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
     # there is no gaze part, and voice uses the selection. A missing camera is found at each start, not here: this
     # service is used again the next time voice starts, and by then the camera may be plugged in.
     # In VR and Unity Z-axis head gaze, Unity casts rays itself, and voice asks it for each command: there is no gaze part.
-    gaze_mode = settings.gaze_mode
+    gaze_mode = "on" if practice else settings.gaze_mode
     gaze = None
-    if gaze_mode != "off" and not vr:
+    if gaze_mode != "off" and not vr and not practice:
         if settings.gaze_source == "mouse":
             gaze = PointerTracker
         elif settings.gaze_source == "camera" and camera_gaze_installed(paths):
@@ -269,13 +269,13 @@ def build_voice(ctx: Context, bus: EventBus, sources: Mapping[str, str], keys: K
         mic=mic,
         # The model was downloaded when speech-to-text was installed; loading it never needs the network.
         stt=lambda: SpeechService(speech.python, WORKER, engine.key, engine.model,
-                                  env={"HF_HUB_OFFLINE": "1"}, language=settings.stt_language),
+                                  env={"HF_HUB_OFFLINE": "1"}, language="auto" if practice else settings.stt_language),
         refiner=refiner,
         editor=editor,
         gaze=gaze,
         pictures=pictures if host == "blender" else None,
         editor_notice=vr_notice if vr else training_notice if host == "unity" else None,
-        desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if host == "unity" and not vr and settings.gaze_source == "camera" else None,
+        desktop_overlay=(lambda: DesktopGazeOverlay(paths.state)) if gaze is camera_gaze and host == "unity" else None,
         router=router,
     )
     return VoiceService(logs_dir or paths.logs, bus, factories, engine=engine.key,

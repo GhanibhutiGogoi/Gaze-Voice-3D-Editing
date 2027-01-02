@@ -11,6 +11,8 @@ from gazevoice.voice.commands import is_ambient_noise
 from gazevoice.voice.vad import (
     FRAME_MS,
     FRAME_SAMPLES,
+    PRACTICE_VAD,
+    UNITY_VAD,
     SpeechCancel,
     SpeechEnd,
     SpeechSegmenter,
@@ -71,6 +73,42 @@ def _feed_chunks(seg: SpeechSegmenter, pcm: bytes, start_t: float, chunk_ms: int
 
 
 class VadTest(unittest.TestCase):
+    def test_unity_detects_quiet_first_phrase_after_startup_in_both_modes(self):
+        for cfg in (PRACTICE_VAD, UNITY_VAD):
+            with self.subTest(config=cfg):
+                seg = SpeechSegmenter(cfg)
+                seg.prime(_silence(600) + _speech_burst(400))
+                self.assertEqual(seg.state, "idle")
+                self.assertEqual(seg.noise_rms, cfg.min_noise_rms)
+                events, _ = _feed_chunks(seg, _speech_burst(240, amp=0.011) + _silence(1100), 10, chunk_ms=40)
+                self.assertEqual([type(e) for e in events], [SpeechStart, SpeechEnd])
+                self.assertAlmostEqual(events[0].t0, 10)
+                self.assertAlmostEqual(events[1].t1, 10.24)
+
+    def test_short_syllables_are_detected_after_an_earlier_command(self):
+        room = _noise_pcm(0.0084, 1200)
+        syllable = _speech_burst(80, amp=0.026)
+        for cfg in (PRACTICE_VAD, UNITY_VAD):
+            with self.subTest(config=cfg):
+                seg = SpeechSegmenter(cfg)
+                first = room + _speech_burst(360) + room
+                second = syllable + _noise_pcm(0.0084, 120) + syllable + room
+                events, _ = _feed_chunks(seg, first + second, 0, chunk_ms=40)
+                self.assertEqual([type(e) for e in events], [SpeechStart, SpeechEnd] * 2)
+                self.assertEqual(events[-1].voiced_ms, 160)
+
+    def test_unity_ignores_room_noise_hum_and_transients(self):
+        room = _noise_pcm(0.0084, 2000)
+        for cfg in (PRACTICE_VAD, UNITY_VAD):
+            with self.subTest(config=cfg):
+                seg = SpeechSegmenter(cfg)
+                seg.prime(room)
+                noise = room + _sine_pcm(40, 0.25, 500) + room + _speech_burst(80) + room
+                events, t = _feed_chunks(seg, noise, 0, chunk_ms=40)
+                self.assertEqual(events, [])
+                events, _ = _feed_chunks(seg, _speech_burst(300, amp=0.024) + room, t, chunk_ms=40)
+                self.assertEqual([type(e) for e in events], [SpeechStart, SpeechEnd])
+
     def test_clean_speech_emits_start_and_end_with_accurate_timestamps(self):
         seg = SpeechSegmenter()
         pcm = _silence(300) + _speech_burst(500) + _silence(900)

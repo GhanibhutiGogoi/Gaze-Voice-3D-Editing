@@ -639,6 +639,25 @@ class StudyHttpApiTest(unittest.TestCase):
         self.assertEqual(post("task", action="start", trial_key="voice_only:T1")[0], 200)
         center.study._recorder.start.assert_called_once()
 
+    def test_practice_input_never_echoes_or_reaches_a_later_trial(self):
+        t = TempCtx()
+        self.addCleanup(t.cleanup)
+        center, server, _, port = self._serve(t.ctx, "test_3d", Settings())
+        self.addCleanup(center.shutdown)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        center.voice = mock.Mock(practice=True)
+        body = {"text": "Walk forward", "practice": True}
+        status, raw, _ = self._req(port, "POST", "/api/voice/say", body)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(raw), {"ok": True})
+        center.voice.say.assert_called_once_with(body["text"])
+        center.voice = mock.Mock(practice=False)
+        status, raw, _ = self._req(port, "POST", "/api/voice/say", body)
+        self.assertEqual(status, 409)
+        center.voice.say.assert_not_called()
+        self.assertNotIn(body["text"], raw)
+
     def test_practice_works_without_configured_llm(self):
         t = TempCtx()
         self.addCleanup(t.cleanup)
@@ -1170,6 +1189,70 @@ class StudyHttpApiTest(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node isn't installed")
 class StudyDashboardTest(unittest.TestCase):
+    def test_warmup_locks_gaze_and_language_then_restores_trial_controls(self):
+        source = APP_JS.read_text(encoding="utf-8")
+        helpers = source[source.index("function renderRouting("):source.index("function gazeRows(")]
+        program = """
+const assert = require("node:assert/strict");
+const settings = {gaze_mode:"off", stt_language:"zh", voice_host:"unity_vr"};
+const S = {state:{settings}};
+let rows, mode;
+const $ = () => ({replaceChildren(){rows=[];}, append(...items){rows.push(...items);}});
+const appMode = () => mode, isTesting = () => true, component = () => null;
+const h = (tag, attrs, ...children) => ({...attrs, children});
+const stepRow = () => ({}), inputRow = stepRow, cameraRow = stepRow, unityMcpRows = () => [];
+const routeRow = (label, name, value) => ({name, value});
+""" + helpers + """
+for (mode of ["test_3d", "test_2d"]) {
+  S.studySelectedTask = "W0";
+  renderRouting();
+  assert.match(JSON.stringify(rows), /Always on/);
+  assert.ok(!rows.some(r => ["gaze_mode", "gaze_source", "stt_language"].includes(r.name)));
+  S.studySelectedTask = "voice_only:T1";
+  renderRouting();
+  assert.equal(rows.find(r => r.name === "gaze_mode").value, "off");
+  assert.equal(rows.find(r => r.name === "stt_language").value, "zh");
+}
+"""
+        result = subprocess.run([NODE, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_warmup_voice_controls_show_mic_and_clear_input_without_null_or_history(self):
+        source = APP_JS.read_text(encoding="utf-8")
+        helpers = source[source.index("function voice()"):source.index("function commandList(")]
+        program = """
+const assert = require("node:assert/strict");
+const S = {studySelectedTask:"W0", voice:{state:"ready", practice:true, hands_free:true,
+  mic_name:"Laptop mic", vr:true, recent:[{heard:"private"}]}};
+const VOICE_WORDS = {ready:["ready","Ready"]};
+const jobRunning = () => false, isTesting = () => true, studySessionActive = () => false;
+const preservingFocus = (fn) => fn(), muteKey = () => "Pause listening";
+const elements = [], calls = [];
+function voicePost(...args) { calls.push(args); }
+function h(tag, props, ...children) {
+  const el = {tag, props, children, querySelector:()=>null, replaceChildren:()=>{},
+    append(...args) { assert.ok(!args.includes(null)); children.push(...args); }};
+  elements.push(el);
+  return el;
+}
+const box = h("div", {}), note = {};
+const $ = id => id === "voice" ? box : note;
+""" + helpers + """
+renderVoice();
+assert.ok(JSON.stringify(box).includes("Laptop mic"));
+assert.ok(!JSON.stringify(box).includes("private"));
+assert.ok(!JSON.stringify(box).includes("voice-undo"));
+const input = elements.find(el => el.tag === "input");
+assert.equal(input.props.autocomplete, "off");
+input.value = "Walk forward";
+elements.find(el => el.tag === "form").props.onsubmit({preventDefault(){}});
+assert.equal(input.value, "");
+assert.deepEqual(calls, [["say", {text:"Walk forward",practice:true}]]);
+assert.ok(!JSON.stringify(S).includes("Walk forward"));
+"""
+        result = subprocess.run([NODE, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_warmup_screen_has_no_registration_scoring_or_recording_controls(self):
         source = APP_JS.read_text(encoding="utf-8")
         helpers = source[source.index("function renderWarmup("):source.index("// ---------- header ----------")]

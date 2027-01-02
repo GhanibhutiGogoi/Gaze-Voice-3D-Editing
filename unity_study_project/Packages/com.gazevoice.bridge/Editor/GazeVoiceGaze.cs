@@ -196,6 +196,7 @@ internal static class GazeVoiceGaze
         if (!GazeVoiceBridge.VoiceIsOn && (live || pointer.HasValue || marker.HasValue || marks.Count > 0 || playRoot != null))
         {
             live = false;
+            CastSamples.Clear();
             HidePlayOverlay(false);
             Invalidate(false);
         }
@@ -249,6 +250,7 @@ internal static class GazeVoiceGaze
         mode = nextMode; source = nextSource; live = nextLive;
         if (mode == "off" || !live)
         {
+            CastSamples.Clear();
             marker = smoothUV = null;
             ClearHover();
             lockBlend = 0f;

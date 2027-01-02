@@ -718,8 +718,10 @@ function renderStudy() {
       S.studySelectedTask = currentBlockKeys[0] || "W0";
     }
     const baseTaskIdOf = (tkey) => (tkey && tkey.includes(":") ? tkey.split(":")[1] : tkey);
-    if (S.studySelectedTask === "W0") {
-      $("study-note").textContent = "W0 · Free practice";
+    const practice = S.studySelectedTask === "W0";
+    if (S.state?.settings && S.routingPractice !== practice) renderRouting();
+    if (practice) {
+      $("study-note").textContent = "W0 · Free practice · Gaze always on";
       renderWarmup(panel, byId.W0, blocks[0], keysForBlock(blocks[0])[0], liveSession);
       return;
     }
@@ -1849,10 +1851,29 @@ function voiceOn(v = voice()) {
   return !["off", "error", "starting"].includes(v.state);
 }
 
+function practiceInput() {
+  // Keep an unfinished command only in this field, separate from the study draft.
+  const field = h("input", {
+    type: "text", autocomplete: "off", spellcheck: "false", autocorrect: "off",
+    placeholder: "Or type a movement command",
+    "aria-label": "Practice movement", "data-focus-key": "practice-type",
+  });
+  return h("form", {
+    class: "voice-type", autocomplete: "off", "data-practice": "true",
+    onsubmit: (event) => {
+      event.preventDefault();
+      const text = field.value.trim();
+      field.value = "";
+      if (text) voicePost("say", { text, practice: true });
+    },
+  }, field, h("button", { class: "key", type: "submit", "data-focus-key": "practice-send" }, "Send"));
+}
+
 function renderVoice() {
   const box = $("voice");
   if (!box) return;
   preservingFocus(() => {
+    const draft = box.querySelector("form[data-practice]");
     box.replaceChildren();
     const v = voice();
     const on = voiceOn(v);
@@ -1862,12 +1883,12 @@ function renderVoice() {
     const vr = v.vr ?? S.state?.settings?.voice_host === "unity_vr";
     const handsFree = v.hands_free ?? (vr || S.state?.settings?.hands_free !== false);
     const muted = Boolean(v.muted);
-    const practice = isTesting() && S.studySelectedTask === "W0";
+    const practice = isTesting() && (S.studySelectedTask === "W0" || (v.practice && on));
     const hostName = vr ? "Unity VR" : v.host === "unity" ? "Unity" : "Blender";
     const word = v.state === "editing" ? `Working in ${hostName}…` : muted && v.state === "ready" ? "Listening paused" : defaultWord;
     const gazeOff = (S.state?.settings?.gaze_mode || "on") === "off";
     if (practice) {
-      $("voice-note").textContent = "Navigation practice uses local speech recognition. No audio or transcripts are saved.";
+      $("voice-note").textContent = "Gaze is on. Ask to walk or turn in English or Mandarin. Voice, typed commands and gaze are not logged.";
     } else if (handsFree) {
       $("voice-note").textContent = appMode() === "test_2d"
         ? (gazeOff
@@ -1894,6 +1915,9 @@ function renderVoice() {
             : `In ${hostName}, hold ${key}, say what you want, and let go. Your selection is what “this” means.`;
     }
     let reason = v.reason;
+    if (practice && v.practice && v.state === "ready" && !muted && !reason) {
+      reason = v.practice_feedback || (handsFree ? "Look at the floor and say “Walk there”." : `Hold ${key} to speak.`);
+    }
     if (!reason && v.state === "ready") {
       reason = handsFree
         ? (muted ? "Listening is paused. Click Resume listening when ready." : `Hands-free is active in ${hostName} — just speak naturally.`)
@@ -1907,8 +1931,8 @@ function renderVoice() {
         : `Turn voice on to start talking to ${hostName}.`;
     }
     if (v.state === "ready" && (v.host_connected ?? v.blender_connected) === false) reason = `${hostName} isn't connected. Voice picks up again when it's back.`;
-    if (on && (v.speech_device || v.router?.device)) {
-      reason = [reason, v.speech_device && "Speech " + v.speech_device.toUpperCase(),
+    if (on && (v.speech_device || v.router?.device || v.mic_name)) {
+      reason = [reason, v.mic_name, v.speech_device && "Speech " + v.speech_device.toUpperCase(),
         v.router?.device && "Router " + v.router.device.toUpperCase()].filter(Boolean).join(" · ");
     }
 
@@ -1933,10 +1957,9 @@ function renderVoice() {
         }, "Cancel"));
       }
     } else {
-      keys.append(
-        handsFree ? muteKey(v) : talkKey(),
-        practice ? null : h("button", { class: "key", type: "button", "data-focus-key": "voice-undo", onclick: () => voicePost("undo") }, "Undo last"),
-        h("button", { class: "key", type: "button", "data-focus-key": "voice-stop", onclick: () => voicePost("stop") }, "Stop voice"));
+      keys.append(handsFree ? muteKey(v) : talkKey());
+      if (!practice) keys.append(h("button", { class: "key", type: "button", "data-focus-key": "voice-undo", onclick: () => voicePost("undo") }, "Undo last"));
+      keys.append(h("button", { class: "key", type: "button", "data-focus-key": "voice-stop", onclick: () => voicePost("stop") }, "Stop voice"));
     }
     box.append(h("div", { class: "transport-top" },
       h("div", { class: "voice-readout", role: "status" },
@@ -1953,7 +1976,12 @@ function renderVoice() {
         missing.map((m) => h("li", { text: `○ ${m}` }))));
     }
     if (S.voiceError) box.append(h("p", { class: "voice-note", "data-tone": "warn", text: S.voiceError }));
-    if (practice) return;
+    if (practice) {
+      if (on && v.practice && !S.studySceneBusy) {
+        box.append(h("div", { class: "transport-mid" }, draft || practiceInput()));
+      }
+      return;
+    }
     if (v.needs_restart) {
       box.append(h("p", { class: "voice-note", "data-tone": "warn", text: "Settings changed. Stop and start voice to use them." }));
     }
@@ -2401,7 +2429,15 @@ function renderRouting() {
       : routeRow("3D host", "voice_host", settings.voice_host, [["blender", "Blender"], ["unity", "Unity"], ["unity_vr", "Unity VR"]]);
   const gazeComp = component("gaze");
   const cameraReady = Boolean(gazeComp && gazeComp.health === "ready");
-  const gazeSection = mode === "test_2d"
+  const practice = isTesting() && S.studySelectedTask === "W0";
+  S.routingPractice = practice;
+  const gazeSection = practice
+    ? [h("div", { class: "route-row" },
+      h("span", { class: "route-label", text: "Warm-up gaze" }),
+      h("span", { class: "route-locked", text: mode === "test_3d"
+        ? "Always on · Eye tracking when available, otherwise head direction"
+        : "Always on · Center of the Unity view" }))]
+    : mode === "test_2d"
     ? [
       routeRow("Gaze", "gaze_mode", settings.gaze_mode, [["off", "Off (Voice only)"], ["shadow", "Watch only"], ["on", "On (With Gaze)"]]),
       routeRow("Gaze source", "gaze_source", settings.gaze_source, [["head", "Center Z-axis"], ["mouse", "Mouse"], ["camera", "Camera"]]),
@@ -2438,9 +2474,12 @@ function renderRouting() {
     h("p", { class: "route-note", text: `System: ${S.state?.platform?.name || "Detecting…"} · Speech: ${S.state?.speech_engine?.label || "Detecting…"}` }),
     hostLockNote,
     routeRow("Speech engine", "stt_engine", activeSpeechSetting, speechChoices),
-    routeRow("Voice language", "stt_language", settings.stt_language || "auto",
-      [["auto", "Bilingual (EN + 中文)"], ["en", "English"], ["zh", "中文 (Chinese)"]]),
-    ...(S.state?.speech_engine?.key === "parakeet" && (settings.stt_language || "auto") !== "en"
+    practice ? h("div", { class: "route-row" },
+      h("span", { class: "route-label", text: "Warm-up language" }),
+      h("span", { class: "route-locked", text: "Auto · English + 中文" }))
+      : routeRow("Voice language", "stt_language", settings.stt_language || "auto",
+        [["auto", "Bilingual (EN + 中文)"], ["en", "English"], ["zh", "中文 (Chinese)"]]),
+    ...(S.state?.speech_engine?.key === "parakeet" && (practice || (settings.stt_language || "auto") !== "en")
       ? [h("p", { class: "route-note", "data-tone": "warn", text: "Parakeet is English-only. Switch Speech engine to SenseVoice or Whisper for Chinese + English bilingual support." })]
       : []),
     routeRow("Fast intent router", "fast_router", settings.fast_router !== false,
@@ -2642,7 +2681,8 @@ function inputRow(current) {
     : [];
   if (current && !devices.some(([index]) => index === current)) devices.unshift([current, "not connected"]);
   const using = detail("Using");
-  const autoLabel = current === "" && using ? `Auto · ${using.replace(/ \(auto\)$/, "")}` : "Auto · built-in mic first";
+  const autoLabel = current === "" && using ? `Auto · ${using.replace(/ \(auto\)$/, "")}`
+    : S.state?.platform?.id === "windows" ? "Auto · Windows default input" : "Auto · built-in mic first";
   return h("label", { class: "route-row" },
     h("span", { class: "route-label", text: "Microphone input" }),
     h("select", {

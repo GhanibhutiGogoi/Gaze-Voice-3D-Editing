@@ -5,7 +5,7 @@ from __future__ import annotations
 import array
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .audio import BYTES_PER_SAMPLE, RATE
 
@@ -31,6 +31,15 @@ class VadConfig:
     long_hangover_ms: int = 1050  # for voiced duration >= 700 ms, allowing natural mid-sentence breaths
     busy_hangover_ms: int = 500  # snappy endpointing while an edit is running for fast "stop" barge-in
     max_utterance_s: float = 25.0
+
+
+# Use the same detection sensitivity in Unity practice and scored trials.
+# A laptop mic can be several feet away. Require speech above the room noise
+# and at least 100 ms of voiced frames. Bridge a short gap between quiet
+# syllables without accepting an isolated click.
+UNITY_VAD = VadConfig(min_speech_rms=0.003, min_noise_rms=0.001, start_ratio=1.9,
+                      keep_ratio=1.5, onset_ms=100, pending_gap_ms=140, min_voiced_ms=140)
+PRACTICE_VAD = replace(UNITY_VAD, short_hangover_ms=480, long_hangover_ms=700)
 
 
 @dataclass(frozen=True)
@@ -100,6 +109,16 @@ class SpeechSegmenter:
         self._last_voiced_t = 0.0
         self._voiced_ms = 0
         self._silence_ms = 0
+
+    def prime(self, pcm: bytes) -> None:
+        """Estimate the room floor from buffered startup audio without emitting commands."""
+        levels = sorted(
+            frame_features(pcm[i:i + self.frame_bytes])[0]
+            for i in range(0, len(pcm) - self.frame_bytes + 1, self.frame_bytes)
+        )
+        if len(levels) >= 10:
+            # Prefer quiet frames so a greeting during loading won't set the threshold.
+            self.noise_rms = max(self.config.min_noise_rms, min(self.noise_rms, levels[len(levels) // 4]))
 
     def reset(self) -> list[SpeechCancel]:
         was_speaking = self.state == "speaking"

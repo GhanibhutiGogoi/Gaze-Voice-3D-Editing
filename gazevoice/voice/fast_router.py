@@ -942,6 +942,41 @@ def _clean_lead_trail(text: str) -> str:
     return s.strip(" .!?。！？,，")
 
 
+def practice_request(heard: str) -> str:
+    """Normalize conversational navigation in W0 only. Always match the whole request."""
+    s = re.sub(r"[\s,，、…]+", " ", heard.casefold().replace("’", "'")).strip()
+    s = re.sub(r"(?<=[\u3400-\u9fff]) +(?=[\u3400-\u9fff])", "", s)
+    s = re.sub(r"^(?:(?:would|do) you mind |请你|請你|麻烦你|麻煩你)", "", s)
+    s = _clean_lead_trail(s)
+    s = re.sub(
+        r"^(?:(?:can we|could we|can i|could i|i would like to|"
+        r"i want you to|i'd like you to|let me|help me|go ahead and|kindly|please|just) +)+", "", s,
+    )
+    s = re.sub(r"^(?:你能不能|你可以|你能|能帮我|能幫我)+", "", s)
+    s = _clean_lead_trail(s)
+    s = re.sub(r"^(walking|going|moving|turning|taking|stepping)\b",
+               lambda m: {"walking": "walk", "going": "go", "moving": "move",
+                          "turning": "turn", "taking": "take", "stepping": "step"}[m[0]], s)
+    s = re.sub(r"^(?:take|bring|walk) me (forward|back|left|right)", r"move me \1", s)
+    s = re.sub(r"^(?:walk|go|move|step) (?:straight |directly )?(forward|backward)s? a bit$", r"walk \1 a little", s)
+    s = re.sub(r"^(?:go|walk|move) straight forwards?$", "walk forward", s)
+    count = r"(?P<count>a|one|two|three|four|five|[1-5]) (?:small )?steps?"
+    direction = r"(?P<direction>forwards?|back(?:wards?)?|left|right)"
+    steps = re.fullmatch(rf"(?:take|walk|move|go) {count} (?:to (?:the )?)?{direction}", s)
+    if not steps:
+        steps = re.fullmatch(rf"(?:walk|move|go) {direction} (?:by )?{count}", s)
+    if steps:
+        amount = "one" if steps["count"] == "a" else steps["count"]
+        return f"walk {steps['direction']} {amount} meters"
+    if re.fullmatch(
+        r"(?:go|walk|move(?: me)?|take me|bring me|head) (?:over )?(?:(?:to|towards?) )?"
+        r"(?:here|there|right there|where i'm looking|where i am looking)|"
+        r"(?:走到|去|去到|走去|移到|走)(?:这里|那里|这边|那边|这儿|那儿|过去|過去|這裡|那裡)", s,
+    ):
+        return "walk there"
+    return s
+
+
 # --- single-clause parsers -------------------------------------------------------------------
 
 def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaze_mode: str) -> RouteDecision | None:

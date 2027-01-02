@@ -128,6 +128,8 @@ class PackageTest(unittest.TestCase):
             self.assertNotIn(removed, vr_src)
         self.assertIn("GazeVoiceBridge.VoiceListening", vr_src)
         self.assertIn("GazeVoiceBridge.VoiceInVr", vr_src)
+        tick = vr_src[vr_src.index("static void Tick()"):vr_src.index("static Camera Head()")]
+        self.assertRegex(tick, r"(?s)!GazeVoiceBridge.VoiceGazeOn\).*?Samples\.Clear\(\);.*?else if .*?Look\(head, now\)")
 
     def test_move_script_balances_brackets_and_never_records_undo(self):
         move_path = PACKAGE_DIR / "Editor" / "GazeVoiceMove.cs"

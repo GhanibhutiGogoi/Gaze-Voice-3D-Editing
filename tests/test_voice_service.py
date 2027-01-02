@@ -441,31 +441,92 @@ class VoiceTestBase(unittest.TestCase):
 
 class WarmupVoiceTest(VoiceTestBase):
     def test_navigation_only_no_files_history_events_or_brains(self):
-        self.stt.texts = ["walk forward"]
+        self.engine = "faster-whisper"
+        self.stt.texts = ["Can you please walk forward?"]
         moves = []
         request = self.bridge.request
 
         def capture(req, *args, **kwargs):
+            if req["cmd"] == "ping":
+                return {**request(req, *args, **kwargs), "gaze": True}
             if req["cmd"] == "tool":
                 moves.append(req)
                 return {"ok": True}
             return request(req, *args, **kwargs)
 
         self.bridge.request = capture
-        service = self.build(host="unity", practice=True, fast_router=True)
+        self.gaze = PointerTracker()
+        self.mic.device_name = "Laptop microphone"
+        service = self.build(host="unity", practice=True, fast_router=True, gaze_mode="off", language="zh")
+        events = []
+        service.bus.add_listener(events.append)
         service.start()
+        self.assertEqual(service.snapshot()["mic_name"], "Laptop microphone")
+        self.assertEqual(service.language, "auto")
+        self.assertTrue(service.set_gaze_mode("on"))
+        self.assertFalse(service.set_gaze_mode("off"))
+        self.assertFalse(service.set_gaze_mode("shadow"))
+        self.assertEqual(service.snapshot()["gaze"]["mode"], "on")
+        self.assertEqual(service.snapshot()["gaze"]["source"], "head")
+        self.assertTrue(service.snapshot()["gaze"]["live"])
+        self.assertTrue(self.bridge.polls)
+        self.assertTrue(all(p["gaze_mode"] == "on" and p["gaze_live"] for p in self.bridge.polls))
+        self.assertFalse(self.gazes_made)
         service.ptt("down", 1002.0)
         service.ptt("up", 1003.0)
         wait_for(lambda: len(moves) == 1)
         self.assertIsInstance(self.stt.calls[0][0], bytes)
-        service.say("Make this blue")
+        self.assertIn("Walk forward", self.stt.calls[0][1])
+        self.assertIn("往前走", self.stt.calls[0][1])
+        self.assertNotIn("GameObject", self.stt.calls[0][1])
+        self.assertEqual(service.say("Make this blue"), {"ok": True})
         service.undo()
-        service.say("Walk back")
+        self.assertEqual(service.say("Could you take a step back, please?"), {"ok": True})
         wait_for(lambda: len(moves) == 2 and service.state == "ready")
         self.assertEqual([m["name"] for m in moves], ["walk_to", "walk_to"])
         self.assertEqual([m["arguments"]["direction"] for m in moves], ["forward", "back"])
         self.assertFalse(self.bridge.undos)
         self.assertEqual(self.editors_made, 0)
+        self.assertFalse(any(e.kind == "voice.command" for e in events))
+        self.assertNotRegex(str(events).lower(), "walk forward|make this blue|take a step back")
+        self.assertEqual(service.snapshot()["practice_feedback"], "Movement accepted.")
+        self.assertFalse(service.snapshot()["recent"])
+        self.assertFalse(any(Path(self.tmp.name).iterdir()))
+        service.stop()
+        self.assertEqual(self.bridge.polls[-1]["gaze_mode"], "off")
+        self.assertFalse(self.bridge.polls[-1]["gaze_live"])
+
+    def test_desktop_practice_uses_view_center_at_typed_request(self):
+        request = self.bridge.request
+        moves = []
+
+        def capture(req, *args, **kwargs):
+            if req["cmd"] == "ping":
+                return {"ok": True, "gaze": True}
+            if req["cmd"] == "gaze_cast":
+                return {"ok": True, "samples": [
+                    {"t": 1000.6 + i * .02, "uid": 7, "name": "Floor", "point": [1, 0, 3]}
+                    for i in range(20)
+                ]}
+            if req["cmd"] == "tool":
+                moves.append(req)
+                return {"ok": True}
+            return request(req, *args, **kwargs)
+
+        self.bridge.request = capture
+        service = self.build(host="unity", practice=True, gaze_mode="off", gaze_source="camera", clock=lambda: 1001.0)
+        service.start()
+        self.assertEqual(service.say("Please go where I'm looking."), {"ok": True})
+        wait_for(lambda: bool(moves))
+        self.assertEqual(moves, [{"cmd": "tool", "name": "walk_to", "arguments": {"position": [1, 0, 3]}}])
+        self.assertFalse(service.recent)
+
+    def test_practice_reports_failed_movement_without_publishing_input_or_unity_error(self):
+        service = self.build(host="unity", practice=True)
+        service.start()
+        service.say("Walk forward")  # FakeBridge rejects tools by default.
+        wait_for(lambda: bool(service.snapshot()["practice_feedback"]))
+        self.assertIn("Unity couldn't move", service.snapshot()["practice_feedback"])
         self.assertFalse(service.snapshot()["recent"])
         self.assertFalse(any(Path(self.tmp.name).iterdir()))
 
@@ -3903,6 +3964,43 @@ class HandsFreeVoiceTest(VoiceTestBase):
             self.mic.buffer.append(b"\x00\x00" * 1600, t)
             time.sleep(0.015)
         return t
+
+    def test_quiet_hands_free_practice_reaches_unity_without_logging(self):
+        self.stt.texts = ["Walk forward."]
+        moves = []
+        request = self.bridge.request
+
+        def capture(req, *args, **kwargs):
+            if req["cmd"] == "tool":
+                moves.append(req)
+                return {"ok": True}
+            return request(req, *args, **kwargs)
+
+        self.bridge.request = capture
+        service = self.build(host="unity", practice=True, hands_free=True)
+        service.start()
+        # Let the noise estimate settle, then give a quiet, short phrase.
+        for i in range(23):
+            chunk = self._speech_chunk(100, amp=0.022) if 10 <= i < 14 else bytes(3200)
+            self.mic.buffer.append(chunk, 1010.1 + i * 0.1)
+        wait_for(lambda: bool(moves))
+        self.assertEqual(moves[0]["arguments"]["direction"], "forward")
+        self.assertIsInstance(self.stt.calls[0][0], bytes)
+        self.assertFalse(service.snapshot()["recent"])
+        self.assertFalse(any(Path(self.tmp.name).iterdir()))
+
+    def test_quiet_unity_trial_command_reaches_stt_and_keeps_study_logging(self):
+        command = "make this twice as tall"
+        self.stt.texts = [command]
+        service = self.build(host="unity", hands_free=True)
+        service.start()
+        for i in range(26):
+            chunk = self._speech_chunk(100, amp=0.020) if 10 <= i < 14 else bytes(3200)
+            self.mic.buffer.append(chunk, 1010.1 + i * 0.1)
+        wait_for(lambda: service.recent and self.last_record()["stage"] == "done")
+        self.assertEqual(len(self.stt.calls), 1)
+        self.assertTrue(Path(self.stt.calls[0][0]).is_file())
+        self.assertEqual(self.last_record()["heard"], command)
 
     def test_vad_triggers_stt_refiner_with_hands_free_and_editor_without_ptt(self):
         self.gaze = PointerTracker()

@@ -26,8 +26,8 @@ picture itself is also held in this service's memory, for the last 20 pictures s
 list of recent commands, so the dashboard can show what the AI was shown. It is never written to disk, and it is gone
 when the dashboard stops.
 
-Everything a command did is kept in a record (shown on the dashboard, saved to
-logs/commands/<time>-<n>/record.json next to its audio).
+Outside W0, a command's record is shown on the dashboard and saved to
+logs/commands/<time>-<n>/record.json next to its audio. W0 uses only transient inputs.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ from .commands import (
     stops_training,
     vocabulary_prompt,
 )
-from .fast_router import RouteDecision, classify_utterance, plan_direct_unity_action
+from .fast_router import RouteDecision, classify_utterance, plan_direct_unity_action, practice_request
 from .gaze import (
     AFTER_WORD,
     BEFORE_WORD,
@@ -74,6 +74,7 @@ from .gaze import (
     GazeSample,
     GazeTrack,
     Grounding,
+    PointingWord,
     Target,
     clean_description,
     ground,
@@ -90,13 +91,17 @@ from .gaze import (
 )
 from .picture import PICTURE_SECONDS, PICTURE_SIZE, SentPictures, needs_picture
 from .stt import SpeechError
-from .vad import SpeechCancel, SpeechEnd, SpeechSegmenter, SpeechStart
+from .vad import PRACTICE_VAD, UNITY_VAD, SpeechCancel, SpeechEnd, SpeechSegmenter, SpeechStart
 
 PREROLL = 0.35  # seconds of audio kept from before the key went down
 TAIL = 0.15  # and after it came up
 MIN_HOLD = 0.3
 MAX_HOLD = 60.0  # a key held longer than this is stuck: the command is dropped, not sent
 POLL_SECONDS = 0.05
+PRACTICE_VOCABULARY = (
+    "Walking directions in English or Mandarin. Walk forward, go back, step left, turn right, move there. "
+    "往前走，往后退，向左转，向右转，走到那里。"
+)
 MARKER_PLACE_SECONDS = 1.0  # how often the live marker asks where Blender's viewport is, while someone is looking
 MARKER_ASK_SECONDS = 0.25  # the longest it waits for Blender to answer that, so a busy Blender can't hold up the poll
 MARKER_STOP_SECONDS = 0.5  # and for the last poll, the one that takes the marker away
@@ -281,17 +286,20 @@ class VoiceService:
         self.bus = bus
         self.factories = factories
         self.engine = engine
-        self.language = language
+        self.language = "auto" if practice else language
         self.practice = practice
+        self._practice_feedback = ""
         self.fast_router = bool(fast_router) and not practice
         self.brain = brain
         self.host = host
         self.vr = vr  # Unity VR: Unity plays to a headset, hands-free voice and eye/head gaze
         self.hands_free = bool(vr) if hands_free is None else bool(hands_free)
-        self.gaze_mode = gaze_mode  # "off", "shadow" (record only) or "on" (tell the brains)
-        self.gaze_source = gaze_source
+        # W0 always uses Unity's live ray (headset in VR, view center on desktop).
+        # The next scored run receives the original study preferences.
+        self.gaze_mode = "on" if practice else gaze_mode
+        self.gaze_source = "head" if practice else gaze_source
         # A CameraClaim shared with gaze calibration, passed only when voice opens the camera: held from start to stop.
-        self.camera = camera
+        self.camera = None if practice else camera
         # The same claim, only ever read. Voice that doesn't open the camera can run beside a Calibrate or Test, and a
         # Test draws in the same viewport, so while one is running voice leaves the drawing alone.
         self.overlay = overlay
@@ -352,7 +360,9 @@ class VoiceService:
                 "brain": self.brain,
                 "engine": self.engine,
                 "speech_device": getattr(self._stt, "device", ""),
+                "mic_name": getattr(self._mic, "device_name", ""),
                 "practice": self.practice,
+                "practice_feedback": self._practice_feedback,
                 "host": self.host,
                 "vr": self.vr,
                 "hands_free": self.hands_free,
@@ -439,6 +449,8 @@ class VoiceService:
 
     def set_gaze_mode(self, mode: str) -> bool:
         """Toggle gaze_mode live when the active gaze backend supports it without restarting voice."""
+        if self.practice:
+            return mode == "on"
         if mode not in ("off", "shadow", "on"):
             raise ValueError("gaze_mode must be off, shadow or on")
         with self._lock:
@@ -483,7 +495,7 @@ class VoiceService:
 
     def _idle_hint(self) -> str:
         if self.practice and not self._muted:
-            return 'Practice · Say “Walk forward” or “Walk back”'
+            return 'Practice · Look at the floor and say “Walk there”'
         if self.hands_free:
             if self._muted:
                 return "Listening paused · resume in dashboard"
@@ -532,6 +544,7 @@ class VoiceService:
             run = self._run = _Run()
             self._reset_pending = False
             self._muted = False
+            self._practice_feedback = ""
             self._vad_active = False
             self._conversation_since = self.clock()
             self._clips_coming = 0
@@ -608,7 +621,8 @@ class VoiceService:
             self._start_pictures(run)
         if self.fast_router:
             self._start_router(run)
-        self._bridge_call({"cmd": "poll"})  # drop key presses (and mouse positions) Blender queued while voice was off
+        # Drop queued keys without switching Unity's gaze mode off on the first poll.
+        self._bridge_call(self._poll_request())
 
     def _start_router(self, run: _Run) -> None:
         """Laya System 1 classifier is an optional accelerator: if it can't start, voice falls back cleanly."""
@@ -638,7 +652,7 @@ class VoiceService:
     def _start_gaze(self, run: _Run) -> None:
         """Gaze is an extra: if it can't start, voice goes on without it, using the selection."""
         factory = self.factories.gaze
-        if factory is None or self.gaze_mode == "off":
+        if factory is None or self.gaze_mode == "off" or self.practice:
             return
         self._step(run, "Starting gaze…")
         try:
@@ -815,6 +829,7 @@ class VoiceService:
                 self._run = None
             self._listening = self._stt_busy = False
             self._edit_stage = self._current = None
+            self._practice_feedback = ""
             self.state, self.reason = "off", ""
             for record in self.recent:  # a command still queued never reaches _finish
                 record["_look"] = None
@@ -954,7 +969,7 @@ class VoiceService:
         self._capture_context(record)
         self._update(record)
         self._route(record, run)
-        return self._public(record)
+        return {"ok": True} if self.practice else self._public(record)
 
     def undo(self) -> None:
         run = self._require_on()
@@ -1081,6 +1096,9 @@ class VoiceService:
             record["names"] = list(names.get("names") or [])
 
     def _finish(self, record: dict, stage: str) -> None:
+        if self.practice:
+            record.clear()
+            return
         record["stage"] = stage
         record["_look"] = record["_cast"] = None
         record["_notice"] = None
@@ -1105,6 +1123,12 @@ class VoiceService:
             return None
 
     def _fail(self, record: dict, message: str) -> None:
+        if self.practice:
+            # Worker errors can include part of a request. Never echo one to the HUD.
+            self._practice_feedback = "Couldn't process that input. Check the microphone or try typing."
+            self._status(self._practice_feedback, "error", revert=True)
+            self._finish(record, "failed")
+            return
         record["error"] = message
         self._status(f"✗ {message}", "error", revert=True)
         self._finish(record, "failed")
@@ -1143,9 +1167,14 @@ class VoiceService:
     # --- the loops --------------------------------------------------------------------------------
     def _vad_loop(self, run: _Run) -> None:
         """Continuously watch the mic ring buffer for natural speech turns (hands-free mode)."""
-        segmenter = SpeechSegmenter()
+        config = PRACTICE_VAD if self.practice else UNITY_VAD if self.host == "unity" else None
+        segmenter = SpeechSegmenter(config)
         mic = self._mic
         cursor = mic.buffer.latest_time if mic is not None else 0.0
+        if config is not None and mic is not None:
+            # Use the second already collected while loading the models. The
+            # first command can start as soon as the dashboard reports Ready.
+            segmenter.prime(mic.buffer.capture(cursor - 1.0, cursor))
         while not run.stop.is_set():
             try:
                 if self._muted or not self.host_connected:
@@ -1230,11 +1259,8 @@ class VoiceService:
             run.stop.wait(POLL_SECONDS)
         self._take_marker_away(ack, boot)
 
-    def _poll_once(self, run: _Run, ack: int, boot: str | None) -> tuple[int, str | None]:
-        bridge = self._bridge
-        if bridge is None:
-            return ack, boot
-        request = {"cmd": "poll", "ack": ack, "boot": boot}
+    def _poll_request(self) -> dict:
+        request = {"cmd": "poll"}
         if self.host == "unity":
             request["gaze_mode"], request["gaze_source"] = self.gaze_mode, self.gaze_source
             request["gaze_live"] = self.gaze_mode != "off" and (
@@ -1244,6 +1270,13 @@ class VoiceService:
             request["listening"] = self._listening
             request["hands_free"] = self.hands_free
             request["desktop_overlay"] = bool(self._desktop_overlay is not None and self._desktop_overlay.alive)
+        return request
+
+    def _poll_once(self, run: _Run, ack: int, boot: str | None) -> tuple[int, str | None]:
+        bridge = self._bridge
+        if bridge is None:
+            return ack, boot
+        request = dict(self._poll_request(), ack=ack, boot=boot)
         self._update_desktop_overlay()
         news = self._marker_news()
         if news is not _NO_NEWS:  # the marker rides on this poll: there is no other request or thread for it
@@ -1391,8 +1424,10 @@ class VoiceService:
     def _take_marker_away(self, ack: int, boot: str | None) -> None:
         """Voice is stopping and nothing will be left to clear the marker, so say so once. A poll like the others, so
         it drops no key presses."""
-        if self._marker_shown:
-            self._bridge_call({"cmd": "poll", "ack": ack, "boot": boot, "marker": None}, timeout=MARKER_STOP_SECONDS)
+        if self._marker_shown or self.practice:
+            # End Unity's in-memory practice gaze window immediately, including head gaze without a marker.
+            self._bridge_call({"cmd": "poll", "ack": ack, "boot": boot, "marker": None,
+                               "gaze_mode": "off", "gaze_live": False}, timeout=MARKER_STOP_SECONDS)
             self._marker_shown = False
 
     def _pointer(self, event: dict) -> None:
@@ -1456,11 +1491,11 @@ class VoiceService:
         stt = self._speech(record, run)
         if stt is None:
             return
-        prompt = (
-            vocabulary_prompt(record["names"], self.host, language=self.language)
-            if self.engine in ("whisper", "faster-whisper")
-            else None
-        )
+        prompt = None
+        if self.engine in ("whisper", "faster-whisper"):
+            prompt = PRACTICE_VOCABULARY if self.practice else vocabulary_prompt(
+                record["names"], self.host, language=self.language
+            )
         lang_arg = self.language if self.language in ("en", "zh") else None
         began = time.monotonic()
         try:
@@ -1471,6 +1506,11 @@ class VoiceService:
         except SpeechError as exc:
             self._fail(record, str(exc))
             return
+        if self.practice:
+            record["heard"] = (result.get("text") or "").strip()
+            record["words"] = result.get("words") or []
+            self._route(record, run)
+            return
         record["timings"]["stt"] = round(time.monotonic() - began, 2)
         record["speech_device"] = getattr(stt, "device", "")
         record["heard"] = (result.get("text") or "").strip()
@@ -1480,9 +1520,6 @@ class VoiceService:
                 self._ignore_silently(record, drop_from_recent=True)
                 return
             self._fail(record, "Didn't catch that. Hold the key while you speak.")
-            return
-        if self.practice:
-            self._route(record, run)
             return
         meta = meta_command(record["heard"], vr=self.vr)
         with self._lock:
@@ -1562,9 +1599,34 @@ class VoiceService:
             _end(old)
         return fresh
 
+    def _practice_destination(self, record: dict) -> list[float] | None:
+        """Use only a floor hit near the spoken destination or the current typed request."""
+        words = pointing_words(record["words"], record["_t0"] - PREROLL)
+        at = record["_t1"] or record["created"]
+        word = words[-1] if words else PointingWord("there", at, at)
+        reply = self._bridge_call({"cmd": "vr_gaze" if self.vr else "gaze_cast",
+                                   "t0": word.start - BEFORE_WORD, "t1": word.end + AFTER_WORD})
+        if not reply or not reply.get("ok"):
+            return None
+        hit = ground_cast([word], reply.get("samples") or [])
+        return next((list(m.point) for m in hit.misses if m.point is not None), None)
+
     def _route(self, record: dict, run: _Run) -> None:
         if self.practice:
-            # No history commands, cloud fallback or scene edits during orientation.
+            # Only a validated movement can cross into the execution queue. No
+            # transcripts, word timestamps, scene context, or command history.
+            request = practice_request(record["heard"])
+            if request == "walk there":
+                point = self._practice_destination(record)
+                if point is not None:
+                    record["_move"] = {"position": point}
+                else:
+                    record["_missed_floor"] = True
+            else:
+                decision = plan_direct_unity_action(request, None)
+                if decision.reason in ("direct:walk_dir", "direct:walk_turn"):
+                    record["_move"] = decision.steps[0].arguments
+            record["heard"], record["words"] = "", []
             run.edit_q.put(record)
             return
         meta = meta_command(record["heard"], vr=self.vr)
@@ -2410,11 +2472,23 @@ class VoiceService:
 
     def _edit(self, record: dict, run: _Run) -> None:
         if self.practice:
-            decision = plan_direct_unity_action(record["heard"], None)
-            if decision.reason in ("direct:walk_dir", "direct:walk_turn"):
-                if self._execute_direct_unity(record, decision, run):
+            move = record.pop("_move", None)
+            if run.stop.is_set() or record["_stop"]:
+                return
+            if move is None:
+                self._practice_feedback = ("Look at a clear spot on the floor and try again."
+                                           if record.get("_missed_floor") else
+                                           "Try asking to walk or turn in one direction.")
+            else:
+                self._stage("editing", record)
+                reply = self._bridge_call({"cmd": "tool", "name": "walk_to", "arguments": dict(move)})
+                if not reply or not reply.get("ok"):
+                    self._practice_feedback = "Unity couldn't move. Check the scene and try again."
+                    self._status(self._practice_feedback, "error", revert=True)
+                    self._finish(record, "failed")
                     return
-            self._done(record, self._idle_hint(), "idle")
+                self._practice_feedback = "Movement accepted."
+            self._done(record, self._practice_feedback)
             return
         if record["kind"] in ("undo", "redo"):
             self._meta(record["kind"], record, run)

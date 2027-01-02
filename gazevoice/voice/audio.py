@@ -44,7 +44,10 @@ class MicError(Exception):
 
 
 def mic_argv(device_index: str) -> list[str]:
-    return ["ffmpeg", "-hide_banner", "-loglevel", "error", *audio_input(device_index, windows=is_windows()),
+    # DirectShow can default to 500 ms packets. Keep each delivery close to two
+    # 20 ms speech frames so command boundaries line up with Unity gaze samples.
+    source = audio_input(device_index, windows=is_windows(), buffer_ms=40)
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", *source,
             "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"]
 
 
@@ -109,8 +112,10 @@ class RingBuffer:
 class MicStream:
     """ffmpeg → RingBuffer, running in the background."""
 
-    def __init__(self, argv: Sequence[str], buffer: RingBuffer | None = None, chunk_bytes: int = 3200):
+    def __init__(self, argv: Sequence[str], buffer: RingBuffer | None = None, chunk_bytes: int = 3200,
+                 *, device_name: str = ""):
         self.argv = [str(a) for a in argv]
+        self.device_name = device_name
         self.buffer = buffer or RingBuffer()
         self.chunk_bytes = chunk_bytes
         self.proc: subprocess.Popen | None = None

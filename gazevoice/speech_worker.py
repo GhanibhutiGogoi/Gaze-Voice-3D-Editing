@@ -556,8 +556,11 @@ def serve(args: argparse.Namespace) -> int:
             reply = {"id": rid, **result, "device": getattr(engine, "device", ""),
                      "seconds": round(time.monotonic() - began, 2)}
         except Exception as exc:  # noqa: BLE001 - report, keep serving
-            reply = {"id": rid, "error": f"{type(exc).__name__}: {exc}"}
+            error = "Practice transcription failed" if "pcm16" in request else f"{type(exc).__name__}: {exc}"
+            reply = {"id": rid, "error": error}
         replies.write(json.dumps(reply) + "\n")
+        # Do not retain the last clip or result while waiting for more input.
+        line = request = audio = result = reply = None
     return 0
 
 

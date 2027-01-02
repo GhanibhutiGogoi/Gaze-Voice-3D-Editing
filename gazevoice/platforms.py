@@ -154,9 +154,12 @@ def process_running(runner, name: str, probes=None, *, windows: bool | None = No
     return result.ok and any(row and row[0].casefold() == f"{name}.exe".casefold() for row in csv.reader(result.stdout.splitlines()))
 
 
-def audio_input(device: str, *, windows: bool | None = None) -> list[str]:
+def audio_input(device: str, *, windows: bool | None = None, buffer_ms: int | None = None) -> list[str]:
     windows = is_windows() if windows is None else windows
-    return ["-f", "dshow", "-i", f"audio={device}"] if windows else ["-f", "avfoundation", "-i", f":{device}"]
+    if not windows:
+        return ["-f", "avfoundation", "-i", f":{device}"]
+    latency = ["-audio_buffer_size", str(buffer_ms)] if buffer_ms is not None else []
+    return ["-f", "dshow", *latency, "-i", f"audio={device}"]
 
 
 def install_command(package: str, *, cask: bool = False) -> list[str]:

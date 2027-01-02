@@ -33,7 +33,6 @@ PERMISSION_HELP = (
     "Check System Settings › Privacy & Security › Microphone and allow the app GazeVoice was started from "
     "(Terminal or your editor), then try again."
 )
-_HEADSET_MIC = re.compile(r"oculus|\bquest\b|meta horizon", re.IGNORECASE)  # "Headset Microphone (Oculus Virtual Audio Device)"
 _DEVICE = re.compile(r"\]\s*\[(\d+)\]\s+(.+?)\s*$")
 _DEVICES_HEADER = re.compile(r"AVFoundation (audio|video) devices")
 # AVFoundation localizes Apple camera names with the system language. Keep the Mac/FaceTime
@@ -105,17 +104,27 @@ def _windows_default_mic_guid() -> str | None:
         winmm = ctypes.WinDLL("winmm")
         winmm.waveInGetNumDevs.argtypes = []
         winmm.waveInGetNumDevs.restype = wintypes.UINT
-        if winmm.waveInGetNumDevs() == 0:
+        count = winmm.waveInGetNumDevs()
+        if count == 0:
             return None
         winmm.waveInMessage.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p]
         winmm.waveInMessage.restype = wintypes.UINT
+        # Device zero need not be the user's preferred recording device. Ask the
+        # Windows wave mapper for its index before resolving the DirectShow GUID.
+        wave_mapper = -1
+        drvm_mapper_preferred_get = 0x2000 + 21
+        index, flags = wintypes.DWORD(), wintypes.DWORD()
+        if winmm.waveInMessage(wave_mapper, drvm_mapper_preferred_get, ctypes.byref(index), ctypes.byref(flags)) != 0:
+            return None
+        if index.value >= count:
+            return None
         drv_query_id = 0x0800 + 17
         drv_query_id_size = 0x0800 + 18
         size = wintypes.DWORD(0)
-        if winmm.waveInMessage(0, drv_query_id_size, ctypes.byref(size), 0) != 0 or size.value < 4:
+        if winmm.waveInMessage(index.value, drv_query_id_size, ctypes.byref(size), 0) != 0 or size.value < 4:
             return None
         buf = ctypes.create_unicode_buffer(size.value // 2 + 1)
-        if winmm.waveInMessage(0, drv_query_id, buf, size.value) != 0 or not buf.value:
+        if winmm.waveInMessage(index.value, drv_query_id, buf, size.value) != 0 or not buf.value:
             return None
         guid = buf.value.rsplit(".", 1)[-1].strip().lower()
         return guid if guid.startswith("{") and guid.endswith("}") else None
