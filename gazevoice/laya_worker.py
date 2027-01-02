@@ -96,14 +96,16 @@ def build_state(
     gaze: str = "",
     hands_free: bool = True,
 ) -> dict[str, Any]:
-    """Structured state passed to Laya's encoder (field name matches `` `request` `` in ROUTING_QUESTIONS)."""
+    """Structured state passed to Laya's encoder (field name matches `` `request` `` in ROUTING_QUESTIONS).
+
+    Keep the state focused on `request` (and optional `gaze_target`): dumping raw scene object
+    lists into mmBERT's encoder adds tokens and degrades zero-shot intent calibration.
+    """
     state: dict[str, Any] = {
         "request": (text or "").strip(),
     }
     if gaze:
         state["gaze_target"] = gaze
-    if scene_objects:
-        state["scene_objects"] = list(scene_objects)[:25]
     return state
 
 

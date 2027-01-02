@@ -321,7 +321,7 @@ _EN_DOMAIN_SIGNAL = re.compile(
     r"|taller|shorter|bigger|larger|smaller|wider|thicker|thinner|higher|closer|farther|further"
     r"|delete|remove|erase|destroy|clear|duplicate|copy|clone|select|pick|highlight|focus|reset|align|arrange|flank"
     r"|create|add|build|spawn|generate|insert|group|ungroup|attach|detach|parent|hide|show|rename"
-    r"|walk|go|step|come|approach|enter|leave|head|forward|back|backward|left|right|up|down|around"
+    r"|walk|go|step|come|approach|enter|leave|head|take\s+me|bring\s+me|straight|forward|back|backward|left|right|up|down|around"
     r"|degrees?|deg|meters?|metres?|cm|percent|twice|double|half|triple"
     r"|red|crimson|maroon|blue|navy|cyan|teal|green|emerald|olive|lime|yellow|gold|amber|orange|purple|violet|pink|magenta"
     r"|white|ivory|cream|beige|tan|brown|wood|oak|walnut|black|charcoal|gray|grey|silver"
@@ -628,11 +628,12 @@ _COLOR_ZH_PATTERN = "|".join(re.escape(k) for k in sorted(_COLORS_ZH, key=len, r
 _COMPLEX_EN_RE = re.compile(
     r"\b(?:create|add|build|spawn|generate|make\s+(?:me\s+)?(?:a|an|some|new|two|three|four|five)\b"
     r"|put\s+(?:a|an|new)\s+\w+|place\s+(?:a|an|new)\s+\w+"
-    r"|flank|flanking|facing|face\s+the|between|beside|next\s+to|behind|in\s+front\s+of|on\s+top\s+of|underneath|around"
+    r"|flank|flanking|facing|face\s+the|between|beside|next\s+to|behind|in\s+front\s+of|on\s+top\s+of|underneath|around\s+(?:the|this|that|it|a|an)\b"
     r"|align|arrange|layout|organize|symmetry|symmetrical|evenly|spread|scatter|stack|line\s+up"
     r"|match|same\s+(?:color|colour|size|height|as)|both|all\s+the|all\s+\w+s|every|each"
     r"|chairs|vases|cushions|tables|lamps|objects|cubes|spheres"
     r"|script|c#|csharp|shader|texture|metallic|roughness|glossy|matte|wood(?:en)?|glass|marble|fabric|leather|ceramic|plastic"
+    r"|looks?\s+like|like\s+a\b|brushed|polished|antique|vintage|rusty|shiny|transparent|translucent|frosted|reflective|finish|styled?"
     r"|lighting|shadow|sun|skybox|ambient|emission|glow|bloom|physics|gravity|rigidbody|collider|animate|animation|continuously"
     r"|train|training|ml-?agents|play\s+mode|save\s+scene|export|import|package"
     r"|instead|except|unless|don't|do\s+not|without|rename|call\s+it"
@@ -644,7 +645,7 @@ _COMPLEX_ZH_RE = re.compile(
     r"(?:创建|新建|生成|添加|放一个|加一个|做一个|建一个|摆一个|造一个"
     r"|面向|朝向|对着|正对|两边|两侧|旁边|后面|前面|上面|下面|之间|对齐|排列|整齐|摆放|布局|对称|均匀"
     r"|所有|全部|两个|两把|三个|几个|每一|一起|都变成|都改成|全都"
-    r"|脚本|(?:材质|材質)(?!(?:颜色|色彩)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为))|纹理|贴图|金属|粗糙|光泽|哑光|木头|木质|玻璃|大理石|陶瓷|布料|皮革|灯光|光照|阴影|天空盒|发光|物理|重力|碰撞|动画|一直转"
+    r"|脚本|(?:材质|材質)(?!(?:颜色|色彩)?(?:变成|变为|改成|改为|换成|涂成|染成|弄成|调成|设为))|纹理|贴图|金属|粗糙|光泽|哑光|木头|木质|玻璃|大理石|陶瓷|布料|皮革|看起来像|做旧|复古|拉丝|抛光|透明|反光|风格|灯光|光照|阴影|天空盒|发光|物理|重力|碰撞|动画|一直转"
     r"|训练|播放模式|保存场景|重命名|不要|除了|除非|如果|有多少|是什么)"
 )
 
@@ -899,16 +900,16 @@ def _extract_gaze_point(focus: dict | None, *, gaze_mode: str) -> tuple[list[flo
 
 
 def _clean_lead_trail(text: str) -> str:
-    s = (text or "").strip()
+    s = (text or "").strip(" .!?。！？,，")
     s = re.sub(
-        r"^(?:(?:please|can you|could you|would you|i want to|i'd like to|just|now|hey|ok|okay|uh+|um+|so)[,\s]+)+",
+        r"^(?:(?:please|can you|could you|would you|will you|let['’]?s|i want to|i'd like to|just|now|hey|ok|okay|uh+|um+|so)[,\s]+)+",
         "",
         s,
         flags=re.IGNORECASE,
     )
-    s = re.sub(r"^(?:请|請|帮我|幫我|麻烦|麻煩|我想|我要|给我|給我|现在|現在|先|那个|那個)+", "", s)
-    s = re.sub(r"(?:[,\s]+(?:please|thanks|thank you|now|right now))+$", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"(?:一下|吧|呀|啊|哦|呢|好吗|可以吗)+$", "", s)
+    s = re.sub(r"^(?:请|請|帮我|幫我|麻烦|麻煩|我想|我要|给我|給我|现在|現在|先|那个|那個|可以|能不能|能否)+", "", s)
+    s = re.sub(r"(?:[,\s]+(?:please|thanks|thank you|for me|now|right now))+$", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"(?:一下|吧|呀|啊|哦|呢|好吗|可以吗|吗|嗎)+$", "", s)
     return s.strip(" .!?。！？,，")
 
 
@@ -922,16 +923,18 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
 
     # 1. Turn in place (English & Chinese)
     en_turn = re.fullmatch(
-        r"(?:turn|look|rotate\s+(?:my\s+view|camera|myself))\s+(around|back|left|right)"
-        r"(?:\s+(?:by\s+)?(?P<deg>\d+(?:\.\d+)?|ninety|forty[- ]five|thirty|sixty|one\s+eighty)(?:\s*(?:degrees?|deg|°))?)?",
+        r"(?:turn|look|rotate\s+(?:my\s+view|camera|myself))\s+"
+        r"(?:(?:to\s+(?:the\s+)?)?(?P<dir>around|back|left|right))"
+        r"(?:\s+(?:by\s+)?(?P<deg>\d+(?:\.\d+)?|ninety|forty[- ]five|thirty|sixty|one\s+eighty)(?:\s*(?:degrees?|deg|°))?)?"
+        r"(?:\s+a\s+(?:little\s+bit|little|bit))?",
         low,
     )
     if en_turn:
-        d = en_turn.group(1)
+        d = en_turn.group("dir")
         if d in ("around", "back"):
             deg = 180.0
         else:
-            mag = _parse_number(en_turn.group("deg") or "") or 90.0
+            mag = _parse_number(en_turn.group("deg") or "") or (45.0 if ("little" in low or "bit" in low) else 90.0)
             deg = -abs(mag) if d == "left" else abs(mag)
         if not (5.0 <= abs(deg) <= 360.0):
             return None
@@ -939,7 +942,7 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
         return RouteDecision("direct", "direct:walk_turn", 0.97, f"Turn {d}", (step,))
 
     zh_turn = re.fullmatch(
-        r"(?:转身|轉身|回头|回頭|向后转|向後轉|往后转|往後轉|(?:向|往)?(?P<dir>左|右)转(?:(?P<deg>[零〇一二两兩三四五六七八九十百\d]+(?:\.\d+)?)[度°]?)?)",
+        r"(?:转身|轉身|回头|回頭|向后转|向後轉|往后转|往後轉|(?:向|往)?(?P<dir>左|右)(?:边|邊|侧|側)?转(?:(?P<deg>[零〇一二两兩三四五六七八九十百\d]+(?:\.\d+)?)[度°]?)?)",
         s,
     )
     if zh_turn:
@@ -956,16 +959,18 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
 
     # 2. Relative directional walk (English & Chinese)
     en_dir = re.fullmatch(
-        r"(?:walk|go|move|step|head|come|back)\s+(?:a\s+(?:little|bit)\s+)?"
-        r"(?P<dir>forward|forwards|ahead|closer|back|backward|backwards|away|left|right|up|down)"
-        r"(?:\s+(?:by\s+)?(?P<amt>\d+(?:\.\d+)?|half|one|two|three|four|five|a\s+little|a\s+bit|one\s+step))?"
+        r"(?:walk|go|move|step|head|come|back)\s+(?:a\s+(?:little\s+bit|little|bit)\s+)?"
+        r"(?:to\s+(?:the\s+)?)?"
+        r"(?P<dir>straight(?:\s+ahead)?|forward|forwards|ahead|closer|back|backward|backwards|away|left|right|up|down)"
+        r"(?:\s+(?:by\s+)?(?P<amt>\d+(?:\.\d+)?|half|one|two|three|four|five|a\s+little\s+bit|a\s+little|a\s+bit|one\s+step))?"
         r"(?:\s*(?P<unit>meters?|metres?|m|cm|steps?))?"
-        r"(?:\s+a\s+(?:little|bit))?",
+        r"(?:\s+a\s+(?:little\s+bit|little|bit))?",
         low,
     )
     if en_dir and not _EN_DEMONSTRATIVE_OBJ_RE.search(low):
-        raw_dir = en_dir.group("dir")
+        raw_dir = re.sub(r"\s+", " ", en_dir.group("dir").strip())
         dir_map = {
+            "straight": "forward", "straight ahead": "forward",
             "forward": "forward", "forwards": "forward", "ahead": "forward", "closer": "forward",
             "back": "back", "backward": "back", "backwards": "back", "away": "back",
             "left": "left", "right": "right", "up": "up", "down": "down",
@@ -987,7 +992,7 @@ def _parse_walk(clause: str, focus: dict | None, scene_names: Sequence[str], gaz
         return RouteDecision("direct", "direct:walk_dir", 0.96, f"Walk {direction}", (step,))
 
     zh_dir = re.fullmatch(
-        r"(?:(?:往|向)?(?P<dir>前|后|後|左|右|上|下)(?:走|移|移动|退|步)|(?P<back>后退|後退|退后|退後)|(?P<close>走近|靠近|往前靠))"
+        r"(?:(?:往|向)?(?P<dir>前|后|後|左|右|上|下)(?:边|邊|侧|側|面)?(?:走|移|移动|退|步)|(?P<back>后退|後退|退后|退後)|(?P<close>走近|靠近|往前靠))"
         r"(?:(?P<amt>[零〇一二两兩三四五六七八九十百\d]+(?:\.\d+)?|一点|一點|一点点|一步)(?P<unit>米|公尺|厘米|公分|步)?)?",
         s,
     )
@@ -1145,22 +1150,24 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
         return None
     low = s.lower()
 
-    # English: "rotate this 90 degrees", "rotate it clockwise 45 degrees", "turn this left 90 degrees", "rotate this on x 90 degrees"
+    # English: "rotate this 90 degrees", "rotate it to the right", "turn this 45 degrees to the left", "rotate this a little bit"
     num_pat = r"-?\d+(?:\.\d+)?|ninety|forty[- ]five|thirty|sixty|fifteen|twenty|one\s+eighty|one\s+hundred(?:\s+and)?\s+eighty"
     en = re.fullmatch(
-        rf"(?:rotate|turn|spin)\s+(?P<tgt>.+?)\s+"
-        rf"(?:(?P<dir1>clockwise|counter-?clockwise|anti-?clockwise|left|right|around)\s+)?"
-        rf"(?:(?:by\s+)?(?P<deg>{num_pat})(?:\s*(?:degrees?|deg|°))?)?"
-        rf"(?:\s+(?P<dir2>clockwise|counter-?clockwise|anti-?clockwise|left|right))?"
+        rf"(?:rotate|turn|spin)\s+(?P<tgt>.+?)"
+        rf"(?:\s+(?:(?:to\s+(?:the\s+)?)?(?P<dir1>clockwise|counter-?clockwise|anti-?clockwise|left|right|around)))?"
+        rf"(?:\s+(?:by\s+)?(?P<deg>{num_pat})(?:\s*(?:degrees?|deg|°))?)?"
+        rf"(?:\s+(?:(?:to\s+(?:the\s+)?)?(?P<dir2>clockwise|counter-?clockwise|anti-?clockwise|left|right)))?"
+        rf"(?:\s+(?P<qual>a\s+little\s+bit|a\s+little|a\s+bit|slightly))?"
         rf"(?:\s+(?:on|around|along)\s+(?:the\s+)?(?P<axis>[xyz])(?:\s+axis)?)?",
         low,
     )
     if en:
         target_phrase = en.group("tgt").strip()
-        if not target_phrase or target_phrase in ("left", "right", "around", "back"):
+        if not target_phrase or target_phrase in ("left", "right", "around", "back", "to the left", "to the right"):
             return None  # That's a camera walk_turn, not object rotate
         direction = (en.group("dir1") or en.group("dir2") or "").strip()
         deg_raw = (en.group("deg") or "").strip()
+        qual = (en.group("qual") or "").strip()
         if direction == "around":
             delta = 180.0
         elif deg_raw:
@@ -1172,7 +1179,10 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
             else:
                 delta = val
         elif direction in ("left", "right", "clockwise", "counterclockwise", "counter-clockwise"):
-            delta = -90.0 if direction in ("left", "counterclockwise", "counter-clockwise") else 90.0
+            mag = 30.0 if qual else 90.0
+            delta = -mag if direction in ("left", "counterclockwise", "counter-clockwise") else mag
+        elif qual:
+            delta = 30.0
         else:
             return None
         axis = (en.group("axis") or "y").lower()
@@ -1180,13 +1190,13 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
         step = ToolStep("rotate", {"delta": vec}, f"Rotate {delta:+.0f}° on {axis.upper()}", mutates=True)
         return step, target_phrase
 
-    # Chinese: "把这个旋转90度", "把花瓶顺时针转90度", "逆时针旋转45度", "转180度"
+    # Chinese: "把这个旋转90度", "把花瓶顺时针转90度", "逆时针旋转45度", "转180度", "帮我把这个转一下"
     zh = re.fullmatch(
         r"(?:(?:把|将)?(?P<tgt>[^旋转向顺逆]{0,16}?))?"
         r"(?:(?P<dir>顺时针|順時針|逆时针|逆時針|向左|向右|往左|往右))?"
         r"(?:旋转|旋轉|转|轉)(?:动|動)?"
         r"(?:(?P<dir2>顺时针|順時針|逆时针|逆時針|向左|向右))?"
-        r"(?:(?P<deg>-?\d+(?:\.\d+)?|[零〇一二两兩三四五六七八九十百]+(?:\.\d+)?)[度°]|(?P<half>半圈))",
+        r"(?:(?P<deg>-?\d+(?:\.\d+)?|[零〇一二两兩三四五六七八九十百]+(?:\.\d+)?)[度°]|(?P<half>半圈)|(?P<qual>一点|一點))?",
         s,
     )
     if zh:
@@ -1194,8 +1204,12 @@ def _parse_rotate(clause: str) -> tuple[ToolStep, str] | None:
         direction = (zh.group("dir") or zh.group("dir2") or "").strip()
         if zh.group("half"):
             val = 180.0
-        else:
+        elif zh.group("deg"):
             val = _parse_number(zh.group("deg") or "")
+        elif zh.group("qual") or "一下" in clause or direction:
+            val = 30.0 if (zh.group("qual") or "一下" in clause) else 90.0
+        else:
+            return None
         if val is None or val == 0 or abs(val) > 360:
             return None
         if direction in ("逆时针", "逆時針", "向左", "往左"):
@@ -1217,17 +1231,32 @@ def _parse_scale(clause: str) -> tuple[ToolStep, str] | None:
 
     # English explicit multiplier: "make this 1.5x taller", "make it twice as tall", "scale this 2x", "make this half the size"
     en_size_of = re.fullmatch(
-        r"(?P<fac>double|triple|halve|half)\s+(?:the\s+)?(?P<dim>size|height|width|scale)\s+of\s+(?P<tgt>.+)",
+        r"(?P<fac>double|triple|halve|half)\s+(?:the\s+)?(?:(?P<dim>size|height|width|scale)\s+of\s+)?(?P<tgt>.+)",
         low,
     )
     if en_size_of:
         fac_word = en_size_of.group("fac")
         val = 0.5 if fac_word in ("halve", "half") else (3.0 if fac_word == "triple" else 2.0)
-        dim = en_size_of.group("dim")
+        dim = en_size_of.group("dim") or "size"
         mult = [1.0, val, 1.0] if dim == "height" else ([val, 1.0, 1.0] if dim == "width" else [val, val, val])
         return ToolStep("scale", {"multiplier": mult}, f"Scale {dim} {val:.2g}x", mutates=True), en_size_of.group("tgt").strip()
 
-    factor_pat = r"\d+(?:\.\d+)?x?|\d+(?:\.\d+)?\s*times|twice|double|triple|half"
+    # English direct verb scale: "scale it up", "scale this down", "shrink this", "enlarge this"
+    en_verb_scale = re.fullmatch(
+        r"(?:(?P<verb>shrink|enlarge|grow)\s+(?P<tgt1>.+?)(?:\s+(?P<mod1>a\s+little\s+bit|a\s+bit|a\s+little|slightly|much|a\s+lot))?"
+        r"|(?:scale|size)\s+(?P<tgt2>.+?)\s+(?P<dir>up|down)(?:\s+(?P<mod2>a\s+little\s+bit|a\s+bit|a\s+little|slightly|much|a\s+lot))?)",
+        low,
+    )
+    if en_verb_scale:
+        verb = (en_verb_scale.group("verb") or en_verb_scale.group("dir") or "").strip()
+        tgt = (en_verb_scale.group("tgt1") or en_verb_scale.group("tgt2") or "").strip()
+        mod = (en_verb_scale.group("mod1") or en_verb_scale.group("mod2") or "").strip()
+        up = 1.15 if mod in ("a little bit", "a bit", "a little", "slightly") else (1.5 if mod in ("much", "a lot") else 1.25)
+        val = (1.0 / up) if verb in ("shrink", "down") else up
+        mult = [round(val, 4)] * 3
+        return ToolStep("scale", {"multiplier": mult}, f"Scale {val:.2g}x", mutates=True), tgt
+
+    factor_pat = r"\d+(?:\.\d+)?x?|(?:\d+(?:\.\d+)?|two|three|four|five|half)\s*times|twice|double|triple|half"
     en_explicit = re.fullmatch(
         rf"(?:make|scale|resize|stretch|grow|shrink)\s+(?P<tgt>.+?)\s+"
         rf"(?:(?:by|to)\s+)?(?P<fac>{factor_pat})"
@@ -1257,9 +1286,9 @@ def _parse_scale(clause: str) -> tuple[ToolStep, str] | None:
             desc = f"Scale {val:.2g}x"
         return ToolStep("scale", {"multiplier": mult}, desc, mutates=True), target_phrase
 
-    # English qualitative: "make this bigger", "make it slightly taller", "shrink this"
+    # English qualitative: "make this bigger", "make it slightly taller", "make it a little bit bigger"
     en_qual = re.fullmatch(
-        r"(?:make|scale|resize)\s+(?P<tgt>.+?)\s+(?:(?P<mod>a\s+bit|a\s+little|slightly|much|way|a\s+lot)\s+)?"
+        r"(?:make|scale|resize)\s+(?P<tgt>.+?)\s+(?:(?P<mod>a\s+little\s+bit|a\s+bit|a\s+little|slightly|much|way|a\s+lot)\s+)?"
         r"(?P<dim>bigger|larger|smaller|taller|higher|shorter|wider|narrower|thicker|thinner)",
         low,
     )
@@ -1267,7 +1296,7 @@ def _parse_scale(clause: str) -> tuple[ToolStep, str] | None:
         target_phrase = en_qual.group("tgt").strip()
         mod = (en_qual.group("mod") or "").strip()
         dim = en_qual.group("dim").strip()
-        up = 1.15 if mod in ("a bit", "a little", "slightly") else (1.5 if mod in ("much", "way", "a lot") else 1.25)
+        up = 1.15 if mod in ("a little bit", "a bit", "a little", "slightly") else (1.5 if mod in ("much", "way", "a lot") else 1.25)
         down = 1.0 / up
         if dim in ("bigger", "larger"):
             mult = [up, up, up]
@@ -1329,10 +1358,10 @@ def _parse_move(clause: str, focus: dict | None, gaze_mode: str) -> tuple[ToolSt
         return None
     low = s.lower()
 
-    # 1. Camera-independent vertical relative move ("move this up 0.5 meters", "raise this", "lower it", "向上移0.5米")
+    # 1. Camera-independent vertical relative move ("move this up 0.5 meters", "raise this", "put this down", "向上移0.5米")
     en_vert = re.fullmatch(
-        r"(?:(?P<verb>move|shift|lift|raise|lower|drop)\s+(?P<tgt>.+?)\s*(?P<dir>up|down)?)"
-        r"(?:\s+(?:by\s+)?(?P<amt>\d+(?:\.\d+)?|half|one|two|a\s+little|a\s+bit)(?:\s*(?P<unit>meters?|metres?|m|cm))?)?",
+        r"(?:(?P<verb>move|shift|lift|raise|lower|drop|put)\s+(?P<tgt>.+?)\s*(?P<dir>up|down)?)"
+        r"(?:\s+(?:by\s+)?(?P<amt>\d+(?:\.\d+)?|half|one|two|a\s+little\s+bit|a\s+little|a\s+bit)(?:\s*(?P<unit>meters?|metres?|m|cm))?)?",
         low,
     )
     if en_vert:
@@ -1533,7 +1562,7 @@ def plan_direct_unity_action(
             fast_prob = float(laya_verdict.probabilities.get("simple_edit", 0.0)) + float(
                 laya_verdict.probabilities.get("walk", 0.0)
             )
-        if laya_verdict.intent == "complex_llm" or complex_prob >= 0.40:
+        if laya_verdict.intent == "complex_llm" or complex_prob >= (0.50 if action_probs else 0.40):
             return RouteDecision("llm", "laya_escalate:complex_llm", round(max(complex_prob, laya_verdict.intent_confidence), 4))
         if laya_verdict.intent == "ignore":
             if not action_probs or fast_prob < 0.60:
@@ -1548,11 +1577,11 @@ def plan_direct_unity_action(
         return RouteDecision("llm", "complex_guard", 1.0)
 
     # 1. Navigation / walking (never modifies scene objects or Undo history).
+    # If `_parse_walk` does not match (e.g. Laya tagged "move this up" or "move this over there"
+    # as walk), fall through to single-object parsers below instead of prematurely escalating.
     walk = _parse_walk(raw, focus, scene_names, gaze_mode)
     if walk is not None:
         return walk
-    if laya_verdict is not None and laya_verdict.intent == "walk":
-        return RouteDecision("llm", "laya_walk_unparsed", round(laya_verdict.intent_confidence, 4))
 
     # Do not mutate the scene directly while ML-Agents training has Unity in Play mode.
     if notice and "Unity is in Play mode" in notice:

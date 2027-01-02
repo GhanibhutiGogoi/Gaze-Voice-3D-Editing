@@ -389,6 +389,78 @@ class Tier1DirectPlannerTest(unittest.TestCase):
         self.assertEqual(w6.tier, "direct")
         self.assertEqual(w6.steps[0].arguments, {"turn_degrees": 180.0})
 
+        # Natural / polite EN & 中文 walk and turn phrasings
+        for text, expected_args in [
+            ("can you please walk to the right", {"direction": "right", "distance": 2.0}),
+            ("could you walk to the right a little bit", {"direction": "right", "distance": 1.0}),
+            ("walk to the right two meters", {"direction": "right", "distance": 2.0}),
+            ("go straight", {"direction": "forward", "distance": 2.0}),
+            ("walk straight ahead", {"direction": "forward", "distance": 2.0}),
+            ("please turn around", {"turn_degrees": 180.0}),
+            ("can you turn to the right", {"turn_degrees": 90.0}),
+            ("look to the left", {"turn_degrees": -90.0}),
+            ("往右边走", {"direction": "right", "distance": 2.0}),
+            ("往左边走一点", {"direction": "left", "distance": 1.0}),
+            ("可以往右走两米吗", {"direction": "right", "distance": 2.0}),
+        ]:
+            with self.subTest(text=text):
+                d = plan_direct_unity_action(text, floor_focus, gaze_mode="on")
+                self.assertEqual(d.tier, "direct", d)
+                self.assertEqual(d.steps[0].kind, "walk_to")
+                self.assertEqual(d.steps[0].arguments, expected_args)
+
+        for text, expected_pos in [
+            ("let's walk over there", [2.0, 0.0, 5.0]),
+            ("take me over there", [2.0, 0.0, 5.0]),
+        ]:
+            with self.subTest(text=text):
+                d = plan_direct_unity_action(text, floor_focus, gaze_mode="on")
+                self.assertEqual(d.tier, "direct", d)
+                self.assertEqual(d.steps[0].arguments, {"position": expected_pos})
+
+    def test_natural_scale_rotate_and_move_phrasings(self):
+        focus = self._gaze_focus(
+            uid=42,
+            name="Vase_Middle",
+            misses=[{"word": "there", "at": 0.8, "point": [2.0, 0.0, 5.0], "plane": "surface", "on": "Floor"}],
+        )
+        for text, expected_kind in [
+            ("scale it up", "scale"),
+            ("scale it down", "scale"),
+            ("shrink this", "scale"),
+            ("enlarge this", "scale"),
+            ("double this", "scale"),
+            ("make this two times bigger", "scale"),
+            ("please rotate it to the right", "rotate"),
+            ("turn this 45 degrees to the left", "rotate"),
+            ("rotate this a little bit", "rotate"),
+            ("帮我把这个转一下", "rotate"),
+            ("put this down", "move_rel"),
+            ("let's make this yellow", "set_color"),
+            ("能不能把这个变成绿色", "set_color"),
+        ]:
+            with self.subTest(text=text):
+                d = plan_direct_unity_action(text, focus, ["Vase_Middle"], gaze_mode="on")
+                self.assertEqual(d.tier, "direct", d)
+                self.assertEqual(d.steps[0].kind, expected_kind)
+
+        # When Laya tags an object move ("can you move this up" / "can you move this over there") as walk,
+        # Tier 1 must fall through from `_parse_walk` to `_parse_move` instead of escalating to LLM.
+        walk_verdict = LayaVerdict(
+            is_command=0.82,
+            intent="walk",
+            intent_confidence=0.93,
+            probabilities={"ignore": 0.18, "simple_edit": 0.03, "walk": 0.77, "complex_llm": 0.02},
+            action_probabilities={"simple_edit": 0.04, "walk": 0.93, "complex_llm": 0.03},
+        )
+        mv_up = plan_direct_unity_action("can you move this up", focus, gaze_mode="on", laya_verdict=walk_verdict)
+        self.assertEqual(mv_up.tier, "direct")
+        self.assertEqual(mv_up.steps[0].kind, "move_rel")
+
+        mv_there = plan_direct_unity_action("can you move this over there", focus, gaze_mode="on", laya_verdict=walk_verdict)
+        self.assertEqual(mv_there.tier, "direct")
+        self.assertEqual(mv_there.steps[0].kind, "move_to_point")
+
     def test_complex_multi_object_and_creation_escalate_to_llm(self):
         focus = self._gaze_focus(uid=42, name="Desk")
         must_escalate = [
@@ -397,6 +469,8 @@ class Tier1DirectPlannerTest(unittest.TestCase):
             "move both chairs to flank and face the coffee table",
             "align all vases evenly",
             "make this look like brushed metallic gold",
+            "can you make this look like brushed gold",
+            "please arrange the two chairs around the table",
             "change material to wood",
             "write a script to spin this continuously",
             "在书桌上创建一个现代台灯",
@@ -601,7 +675,7 @@ class LayaIntegrationTest(unittest.TestCase):
         self.assertEqual(parsed["probabilities"]["simple_edit"], 0.89)
 
     def test_parse_laya_result_two_choice_schema_and_build_state_request_key(self):
-        state = laya_worker.build_state("create a modern desk lamp on the desk")
+        state = laya_worker.build_state("create a modern desk lamp on the desk", scene_objects=["Desk", "Lamp"])
         self.assertEqual(state, {"request": "create a modern desk lamp on the desk"})
 
         raw_complex = {
